@@ -5,6 +5,12 @@
 # - A tag "v<version>" (e.g. v0.1.0): additionally push the image to
 #   ghcr.io/clausfriedrich/virtual-housekeeper and create a GitHub release with the fat JAR.
 #   The tag must match the version in pom.xml (without -SNAPSHOT).
+#
+# Maven runs only in the "test" job. It hands the fat JAR to the other jobs as an artifact:
+# the image build puts it into the image instead of running Maven in the Dockerfile's build
+# stage (whose cache mount is empty on every runner, so each build would download all
+# dependencies from Maven Central again and could hit its rate limit, HTTP 429), and the
+# release attaches the same JAR.
 
 name: Build
 
@@ -48,6 +54,14 @@ jobs:
             exit 1
           fi
 
+      - name: Hand the fat JAR to the other jobs
+        uses: actions/upload-artifact@v7
+        with:
+          name: fat-jar
+          path: target/virtual-housekeeper-*-all.jar
+          if-no-files-found: error
+          retention-days: 7
+
   image:
     name: Container image
     needs: test
@@ -57,6 +71,16 @@ jobs:
       packages: write
     steps:
       - uses: actions/checkout@v7
+
+      - name: Fetch the fat JAR from the test job
+        uses: actions/download-artifact@v8
+        with:
+          name: fat-jar
+          path: ${{ runner.temp }}/jar
+
+      # The Dockerfile's "jar" stage expects the file as /virtual-housekeeper.jar
+      - name: Give the JAR its name in the image
+        run: mv "$RUNNER_TEMP"/jar/virtual-housekeeper-*-all.jar "$RUNNER_TEMP/jar/virtual-housekeeper.jar"
 
       - uses: docker/setup-buildx-action@v4
 
@@ -84,6 +108,8 @@ jobs:
         uses: docker/build-push-action@v7
         with:
           context: .
+          # Replaces the Dockerfile's "jar" stage, so the build stage (Maven) is skipped
+          build-contexts: jar=${{ runner.temp }}/jar
           platforms: linux/amd64
           push: ${{ env.IS_RELEASE == 'true' }}
           tags: ${{ steps.meta.outputs.tags }}
@@ -101,15 +127,12 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: actions/setup-java@v6
+      # The same JAR the "test" job built and tested and the image contains
+      - name: Fetch the fat JAR from the test job
+        uses: actions/download-artifact@v8
         with:
-          distribution: temurin
-          java-version: '25'
-          cache: maven
-
-      # The tests already ran in the "test" job for the same commit.
-      - name: Build the fat JAR
-        run: mvn --batch-mode --no-transfer-progress package -DskipTests
+          name: fat-jar
+          path: target
 
       - name: Create the release
         env:

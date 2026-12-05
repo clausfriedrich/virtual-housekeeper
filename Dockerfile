@@ -18,6 +18,13 @@ RUN --mount=type=cache,target=/root/.m2 \
     mvn --batch-mode --no-transfer-progress package \
  && cp target/virtual-housekeeper-*-all.jar /virtual-housekeeper.jar
 
+# --- JAR stage: the fat JAR that goes into the image -----------------------------------------
+# Locally this is simply the JAR from the build stage. The GitHub Actions workflow replaces this
+# stage with the JAR its test job already built ("build-contexts: jar=..." of
+# docker/build-push-action, a directory containing virtual-housekeeper.jar). BuildKit then skips
+# the build stage: no second download from Maven Central and no second test run.
+FROM build AS jar
+
 # --- Runtime stage: JRE 25 only --------------------------------------------------------------
 FROM eclipse-temurin:25-jre
 
@@ -30,7 +37,7 @@ LABEL org.opencontainers.image.title="virtual-housekeeper" \
 RUN useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin mcp
 
 WORKDIR /app
-COPY --from=build /virtual-housekeeper.jar /app/virtual-housekeeper.jar
+COPY --from=jar /virtual-housekeeper.jar /app/virtual-housekeeper.jar
 
 ENV MCP_TRANSPORT=http \
     MCP_PORT=8765 \

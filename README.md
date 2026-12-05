@@ -154,6 +154,12 @@ address to a public repository.
 The workflow `.github/workflows/build.yml` runs the tests and builds the container image for
 every push to `main` and every pull request; the image is not published then.
 
+Maven runs only in the test job. The image build and the release take the fat JAR it built:
+the workflow replaces the Dockerfile's `jar` stage with that JAR (`build-contexts`), so the
+Maven build stage is skipped in CI. Its cache mount would be empty on every runner, and the
+repeated downloads from Maven Central can fail with HTTP 429 (Too Many Requests). A local
+`docker build` still builds the JAR in the container.
+
 A tag `v<version>` that matches the version in `pom.xml` creates a release:
 
 1. Set the version in `pom.xml` to the release version (e.g. `0.1.0`, without `-SNAPSHOT`), commit.
