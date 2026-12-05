@@ -164,6 +164,27 @@ docker run -d --name virtual-housekeeper -p 8766:8766 -p 80:8080 -p 443:8443 -v 
 Released images are published as `ghcr.io/clausfriedrich/virtual-housekeeper:<version>`
 (and `:latest`), see [Releases](#releases).
 
+### Running with Docker Compose behind a Cloudflare Tunnel
+
+`docker-compose.yml` runs the server together with `cloudflared`; no port has to be opened on
+the router. Copy `.env.example` to `.env`, fill in the token, the admin password and the tunnel
+token, then `docker compose up -d`. In the Cloudflare dashboard, add two public hostnames to the
+tunnel:
+
+| Hostname | Service |
+|---|---|
+| `housekeeper-mcp.<domain>` | `http://virtual-housekeeper:8766` |
+| `housekeeper.<domain>` | `https://virtual-housekeeper:8443`, TLS setting "No TLS Verify" on (self-signed certificate) |
+
+- Do not route the admin hostname to port 8080: it only redirects to HTTPS, which loops.
+- Both hostnames are reachable from the internet. Protect the admin hostname additionally with a
+  Cloudflare Access application (e.g. one-time PIN to your e-mail address).
+- The container runs with a read-only file system, a tmpfs on `/tmp`, no capabilities and
+  `no-new-privileges`. This does not work together with `USE_SYSTEM_CA_CERTS=1`, which rewrites
+  the Java trust store at start.
+- The file uses the latest release (`:latest`). To run unreleased changes from `main`, use the
+  commented `build:` line instead of `image:`.
+
 ### Using it with Claude Code
 
 ```powershell
