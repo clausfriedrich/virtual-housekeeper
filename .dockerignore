@@ -1,0 +1,12 @@
+# Only pom.xml and src/ are needed to build the image.
+.git
+.gitignore
+.dockerignore
+target/
+bin/
+.settings/
+.classpath
+.project
+.env
+*.md
+Dockerfile

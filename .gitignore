@@ -22,3 +22,22 @@
 # virtual machine crash logs, see http://www.java.com/en/download/help/error_hotspot.xml
 hs_err_pid*
 replay_pid*
+
+# Eclipse
+.project
+.classpath
+.settings/
+.metadata/
+.factorypath
+.apt_generated/
+.apt_generated_tests/
+
+# Build output
+bin/
+target/
+build/
+out/
+.gradle/
+
+# Local settings (addresses, tokens), never in the public repository
+.env
