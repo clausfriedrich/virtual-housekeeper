@@ -4,8 +4,17 @@ A virtual housekeeper: an MCP server for Claude.
 
 The server infrastructure (transports, bearer token, health check, container image, build
 pipeline) follows [ccu-historian-mcp](https://github.com/clausfriedrich/ccu-historian-mcp).
-The housekeeper logic itself is still to come: tools are registered in
-`VirtualHousekeeperServer.configure`.
+The housekeeper logic itself is still to come.
+
+## Tools
+
+| Tool | Purpose |
+|---|---|
+| `get_version` | Name and version of the running server, plus the Java version |
+
+New tools get their own class in the package `tools` and are registered in
+`VirtualHousekeeperServer.configure`. Errors are returned as tool results with `isError`,
+so that Claude sees the message.
 
 Transports: STDIO (default, for Claude Desktop) and Streamable HTTP with a bearer token
 (for running in a container, e.g. for Claude Code in the home network).
@@ -33,6 +42,31 @@ Environment variables only, so that no addresses or keys end up in the repositor
 | `MCP_PORT` | no | HTTP port, default `8765` |
 | `MCP_BIND_ADDRESS` | no | Address the HTTP server listens on, default `0.0.0.0` (all interfaces) |
 | `MCP_AUTH_TOKEN` | for `http` | Bearer token clients must send; at least 32 characters |
+
+## Using it with Claude Desktop
+
+Add an entry to `claude_desktop_config.json` (adjust paths). Claude Desktop writes to this
+file itself; make a backup before editing and do not remove existing content.
+
+```json
+{
+  "mcpServers": {
+    "virtual-housekeeper": {
+      "command": "C:\\Program Files\\Eclipse Adoptium\\jdk-25.0.3.9-hotspot\\bin\\java.exe",
+      "args": [
+        "-Djdk.net.unixdomain.tmpdir=C:\\Windows\\Temp",
+        "-jar",
+        "C:\\path\\to\\virtual-housekeeper-<version>-all.jar"
+      ]
+    }
+  }
+}
+```
+
+- Use the full path to Java 25; an older Java on the `PATH` fails with `UnsupportedClassVersionError`.
+- Server messages (stderr) end up in the MCP log of Claude Desktop. stdout is reserved for the
+  MCP protocol.
+- Claude Desktop reads this file only at startup: restart it after changes.
 
 ## Running over HTTP
 
@@ -136,11 +170,13 @@ If the tag does not match the version in `pom.xml`, the workflow fails before an
 de.clausfriedrich.virtualhousekeeper
 ├── VirtualHousekeeperServer   startup, transport selection, tool registration
 ├── ServerConfig               MCP_TRANSPORT, MCP_PORT, MCP_BIND_ADDRESS, MCP_AUTH_TOKEN
-└── http                       HTTP transport (embedded Jetty)
-    ├── HttpTransportServer    Jetty setup, /mcp and /health
-    ├── BearerTokenFilter      token check for /mcp
-    ├── HealthServlet          /health
-    └── HealthCheck            container health check, calls /health
+├── http                       HTTP transport (embedded Jetty)
+│   ├── HttpTransportServer    Jetty setup, /mcp and /health
+│   ├── BearerTokenFilter      token check for /mcp
+│   ├── HealthServlet          /health
+│   └── HealthCheck            container health check, calls /health
+└── tools                      thin MCP layer, one class per tool, ToolSupport for shared parts
+    └── GetVersionTool         get_version
 ```
 
 ## License

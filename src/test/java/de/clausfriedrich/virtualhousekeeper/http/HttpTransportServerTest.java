@@ -2,7 +2,6 @@ package de.clausfriedrich.virtualhousekeeper.http;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.net.URI;
@@ -10,6 +9,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
+import java.util.List;
 import java.util.Map;
 
 import org.junit.jupiter.api.AfterAll;
@@ -22,6 +22,10 @@ import io.modelcontextprotocol.client.McpSyncClient;
 import io.modelcontextprotocol.client.transport.HttpClientStreamableHttpTransport;
 import io.modelcontextprotocol.json.McpJsonDefaults;
 import io.modelcontextprotocol.json.McpJsonMapper;
+import io.modelcontextprotocol.spec.McpSchema.CallToolRequest;
+import io.modelcontextprotocol.spec.McpSchema.CallToolResult;
+import io.modelcontextprotocol.spec.McpSchema.ListToolsResult;
+import io.modelcontextprotocol.spec.McpSchema.TextContent;
 
 /**
  * Starts the real HTTP server (Jetty + SDK transport) on a free local port and
@@ -60,11 +64,19 @@ class HttpTransportServerTest {
 	}
 
 	@Test
-	void mcpClientCanConnectAndListTools() {
+	void mcpClientCanListAndCallTools() {
 		try (McpSyncClient client = client(TOKEN)) {
 			assertEquals("virtual-housekeeper", client.initialize().serverInfo().name());
-			// TODO check the tool names once the housekeeper tools are registered
-			assertNotNull(client.listTools().tools());
+
+			ListToolsResult tools = client.listTools();
+			assertEquals(List.of("get_version"), tools.tools().stream().map(t -> t.name()).toList());
+
+			CallToolResult result = client
+				.callTool(CallToolRequest.builder().name("get_version").arguments(Map.of()).build());
+			assertFalse(Boolean.TRUE.equals(result.isError()));
+			String json = ((TextContent) result.content().get(0)).text();
+			assertTrue(json.contains("\"name\":\"virtual-housekeeper\""), json);
+			assertTrue(json.contains("\"version\":\"dev\""), json);
 		}
 	}
 

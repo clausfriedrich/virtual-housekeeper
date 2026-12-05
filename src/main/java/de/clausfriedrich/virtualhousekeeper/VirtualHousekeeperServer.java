@@ -4,6 +4,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import de.clausfriedrich.virtualhousekeeper.http.HttpTransportServer;
+import de.clausfriedrich.virtualhousekeeper.tools.GetVersionTool;
 import io.modelcontextprotocol.json.McpJsonDefaults;
 import io.modelcontextprotocol.json.McpJsonMapper;
 import io.modelcontextprotocol.server.McpServer;
@@ -28,8 +29,9 @@ public final class VirtualHousekeeperServer {
 
 	static final String SERVER_NAME = "virtual-housekeeper";
 
-	// TODO describe the tools and the intended workflow once the housekeeper logic exists
-	private static final String INSTRUCTIONS = "Virtual housekeeper.";
+	private static final String INSTRUCTIONS = """
+			Virtual housekeeper. \
+			'get_version' returns the name and version of the running server.""";
 
 	private VirtualHousekeeperServer() {
 	}
@@ -91,7 +93,8 @@ public final class VirtualHousekeeperServer {
 		spec.serverInfo(SERVER_NAME, version());
 		spec.instructions(INSTRUCTIONS);
 		spec.capabilities(ServerCapabilities.builder().tools(false).build());
-		// TODO register the housekeeper tools here: spec.tools(new SomeTool(..., jsonMapper).specification(), ...);
+		// New housekeeper tools are added to this list.
+		spec.tools(new GetVersionTool(SERVER_NAME, version(), jsonMapper).specification());
 		return spec;
 	}
 
