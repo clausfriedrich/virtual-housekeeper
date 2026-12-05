@@ -39,9 +39,40 @@ Environment variables only, so that no addresses or keys end up in the repositor
 | Variable | Required | Meaning |
 |---|---|---|
 | `MCP_TRANSPORT` | no | `stdio` (default) or `http` |
-| `MCP_PORT` | no | HTTP port, default `8765` |
+| `MCP_PORT` | no | HTTP port, default `8766` |
 | `MCP_BIND_ADDRESS` | no | Address the HTTP server listens on, default `0.0.0.0` (all interfaces) |
 | `MCP_AUTH_TOKEN` | for `http` | Bearer token clients must send; at least 32 characters |
+| `ADMIN_PASSWORD` | for the admin interface | Login password; at least 12 characters. Without it the admin interface does not start |
+| `ADMIN_USER` | no | Login user name, default `admin` |
+| `ADMIN_HTTP_PORT` | no | HTTP port of the admin interface (redirects only), default `8080` |
+| `ADMIN_HTTPS_PORT` | no | HTTPS port of the admin interface, default `8443` |
+| `ADMIN_PUBLIC_HTTPS_PORT` | no | HTTPS port the browser uses, for the redirect; default `ADMIN_HTTPS_PORT` (image: `443`) |
+| `ADMIN_BIND_ADDRESS` | no | Address the admin interface listens on, default `0.0.0.0` |
+| `DATA_DIR` | no | Directory for persistent data (TLS certificate), default `data` (image: `/data`) |
+
+## Admin interface
+
+A web interface for configuring the housekeeper, separate from the MCP endpoint. It starts
+when `ADMIN_PASSWORD` is set, independent of `MCP_TRANSPORT`. So far it only has the login and a
+start page with the version; the settings follow with the housekeeper logic.
+
+| Port | Purpose |
+|---|---|
+| `ADMIN_HTTPS_PORT` (8443) | HTTPS: `/login`, start page `/`, `/logout` |
+| `ADMIN_HTTP_PORT` (8080) | HTTP: only redirects to `https://<host>:<ADMIN_PUBLIC_HTTPS_PORT>/`, so the password never travels unencrypted |
+
+- **Login:** user name and password from `ADMIN_USER`/`ADMIN_PASSWORD`, independent of the MCP
+  token. A failed attempt is answered after one second. Sessions end after 30 minutes without
+  activity or on logout.
+- **Session cookie:** `HttpOnly`, `Secure` and `SameSite=Strict`, so other web pages cannot send
+  forms with it. The pages contain no scripts and may not be shown in frames.
+- **Certificate:** an own certificate in `<DATA_DIR>/tls/cert.pem` (certificate chain, PEM) and
+  `<DATA_DIR>/tls/key.pem` (unencrypted private key, PKCS#8, `BEGIN PRIVATE KEY`) takes precedence.
+  Otherwise a self-signed certificate is created on the first start
+  (`self-signed-cert.pem`/`self-signed-key.pem`, EC P-256, valid 10 years) and reused, so that the
+  browser exception you confirm once stays valid. A key in the older format (`BEGIN RSA PRIVATE KEY`,
+  `BEGIN EC PRIVATE KEY`) can be converted with
+  `openssl pkcs8 -topk8 -nocrypt -in old-key.pem -out key.pem`.
 
 ## Using it with Claude Desktop
 
@@ -111,10 +142,17 @@ addresses or the token is part of the image; everything is passed at runtime:
 
 ```powershell
 docker build --platform linux/amd64 -t virtual-housekeeper .
-docker run -d --name virtual-housekeeper -p 8765:8765 -e MCP_AUTH_TOKEN=<token> virtual-housekeeper
+docker run -d --name virtual-housekeeper -p 8766:8766 -p 80:8080 -p 443:8443 -v virtual-housekeeper-data:/data -e MCP_AUTH_TOKEN=<token> -e ADMIN_PASSWORD=<password> virtual-housekeeper
 ```
 
-- The image sets `MCP_TRANSPORT=http`, `MCP_PORT=8765` and `MCP_BIND_ADDRESS=0.0.0.0`.
+- The image sets `MCP_TRANSPORT=http`, `MCP_PORT=8766`, `MCP_BIND_ADDRESS=0.0.0.0`,
+  `ADMIN_HTTP_PORT=8080`, `ADMIN_HTTPS_PORT=8443`, `ADMIN_PUBLIC_HTTPS_PORT=443` and `DATA_DIR=/data`.
+- **Ports 80/443:** the server runs as an unprivileged user, which cannot bind ports below 1024
+  everywhere, so the admin interface listens on 8080/8443 inside the container and is published
+  as 80/443. If you publish the HTTPS port as something other than 443, set
+  `ADMIN_PUBLIC_HTTPS_PORT` to it, otherwise the redirect from HTTP points to the wrong port.
+- **`/data`** is a volume and keeps the TLS certificate across container updates. For an own
+  certificate, put `cert.pem` and `key.pem` into `/data/tls/` (readable for UID 10001).
 - The build uses a BuildKit cache mount for the Maven repository (BuildKit is the default
   since Docker 23).
 - Health check: the runtime image contains neither curl nor wget, so `HEALTHCHECK` runs the
@@ -129,7 +167,7 @@ Released images are published as `ghcr.io/clausfriedrich/virtual-housekeeper:<ve
 ### Using it with Claude Code
 
 ```powershell
-claude mcp add --transport http virtual-housekeeper http://<host>:8765/mcp --header "Authorization: Bearer <token>" --scope user
+claude mcp add --transport http virtual-housekeeper http://<host>:8766/mcp --header "Authorization: Bearer <token>" --scope user
 ```
 
 Alternatively in a `.mcp.json`, where `${VAR}` is expanded, so the token stays out of the file:
@@ -139,7 +177,7 @@ Alternatively in a `.mcp.json`, where `${VAR}` is expanded, so the token stays o
   "mcpServers": {
     "virtual-housekeeper": {
       "type": "http",
-      "url": "http://<host>:8765/mcp",
+      "url": "http://<host>:8766/mcp",
       "headers": { "Authorization": "Bearer ${VIRTUAL_HOUSEKEEPER_TOKEN}" }
     }
   }
@@ -176,6 +214,14 @@ If the tag does not match the version in `pom.xml`, the workflow fails before an
 de.clausfriedrich.virtualhousekeeper
 ├── VirtualHousekeeperServer   startup, transport selection, tool registration
 ├── ServerConfig               MCP_TRANSPORT, MCP_PORT, MCP_BIND_ADDRESS, MCP_AUTH_TOKEN
+├── admin                      admin web interface (own embedded Jetty, HTTPS)
+│   ├── AdminConfig            ADMIN_*, DATA_DIR
+│   ├── AdminServer            Jetty setup, HTTP-to-HTTPS redirect, sessions
+│   ├── TlsCertificates        own or self-signed certificate
+│   ├── AdminFilter            login check, security headers
+│   ├── Credentials            constant-time comparison of user and password
+│   ├── LoginServlet, LogoutServlet, StartPageServlet
+│   └── Html                   page frame, escaping
 ├── http                       HTTP transport (embedded Jetty)
 │   ├── HttpTransportServer    Jetty setup, /mcp and /health
 │   ├── BearerTokenFilter      token check for /mcp

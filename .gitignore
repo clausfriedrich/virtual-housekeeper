@@ -41,3 +41,6 @@ out/
 
 # Local settings (addresses, tokens), never in the public repository
 .env
+
+# Local data directory (DATA_DIR default): TLS certificate and key
+/data/

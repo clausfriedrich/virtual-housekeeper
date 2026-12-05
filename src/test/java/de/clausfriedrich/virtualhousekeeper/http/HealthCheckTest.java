@@ -21,13 +21,13 @@ class HealthCheckTest {
 
 	@Test
 	void usesLoopbackWhenListeningOnAllInterfaces() throws Exception {
-		assertEquals("http://127.0.0.1:8765/health", HealthCheck.healthUri(http("0.0.0.0", "8765")).toString());
+		assertEquals("http://127.0.0.1:8766/health", HealthCheck.healthUri(http("0.0.0.0", "8766")).toString());
 		assertEquals("http://[::1]:9000/health", HealthCheck.healthUri(http("::", "9000")).toString());
 	}
 
 	@Test
 	void usesConfiguredAddressOtherwise() throws Exception {
-		assertEquals("http://192.0.2.10:8765/health", HealthCheck.healthUri(http("192.0.2.10", "8765")).toString());
+		assertEquals("http://192.0.2.10:8766/health", HealthCheck.healthUri(http("192.0.2.10", "8766")).toString());
 	}
 
 	@Test

@@ -31,7 +31,7 @@ public record ServerConfig(Transport transport, String bindAddress, int port, St
 	public static final String ENV_BIND_ADDRESS = "MCP_BIND_ADDRESS";
 	public static final String ENV_AUTH_TOKEN = "MCP_AUTH_TOKEN";
 
-	public static final int DEFAULT_PORT = 8765;
+	public static final int DEFAULT_PORT = 8766;
 	public static final String DEFAULT_BIND_ADDRESS = "0.0.0.0";
 	public static final int MIN_TOKEN_LENGTH = 32;
 

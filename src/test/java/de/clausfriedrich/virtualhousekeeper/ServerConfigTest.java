@@ -28,7 +28,7 @@ class ServerConfigTest {
 
 		assertEquals(Transport.HTTP, config.transport());
 		assertEquals("0.0.0.0", config.bindAddress());
-		assertEquals(8765, config.port());
+		assertEquals(8766, config.port());
 		assertEquals(TOKEN, config.authToken());
 	}
 

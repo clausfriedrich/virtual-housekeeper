@@ -33,18 +33,29 @@ LABEL org.opencontainers.image.title="virtual-housekeeper" \
       org.opencontainers.image.source="https://github.com/clausfriedrich/virtual-housekeeper" \
       org.opencontainers.image.licenses="MIT"
 
-# Unprivileged system user without a login shell; the server needs no write access.
-RUN useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin mcp
+# Unprivileged system user without a login shell. It writes only to /data (TLS certificate,
+# later the configuration); everything else is read-only for it.
+RUN useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin mcp \
+ && mkdir /data \
+ && chown mcp /data
 
 WORKDIR /app
 COPY --from=jar /virtual-housekeeper.jar /app/virtual-housekeeper.jar
 
+# MCP endpoint on 8766. Admin interface (starts only with ADMIN_PASSWORD) on 8080 (HTTP, redirects
+# only) and 8443 (HTTPS): an unprivileged user cannot always bind 80/443, so map them with
+# "-p 80:8080 -p 443:8443". ADMIN_PUBLIC_HTTPS_PORT is the port the redirect sends browsers to.
 ENV MCP_TRANSPORT=http \
-    MCP_PORT=8765 \
-    MCP_BIND_ADDRESS=0.0.0.0
+    MCP_PORT=8766 \
+    MCP_BIND_ADDRESS=0.0.0.0 \
+    ADMIN_HTTP_PORT=8080 \
+    ADMIN_HTTPS_PORT=8443 \
+    ADMIN_PUBLIC_HTTPS_PORT=443 \
+    DATA_DIR=/data
 
 USER mcp
-EXPOSE 8765
+EXPOSE 8766 8080 8443
+VOLUME /data
 
 # The image contains neither curl nor wget; the check runs as a small Java class from the JAR.
 # SerialGC and C1 only keep this short-lived JVM small and fast.

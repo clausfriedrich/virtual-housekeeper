@@ -1,0 +1,143 @@
+package de.clausfriedrich.virtualhousekeeper.admin;
+
+import java.time.Duration;
+import java.util.EnumSet;
+
+import org.eclipse.jetty.ee11.servlet.FilterHolder;
+import org.eclipse.jetty.ee11.servlet.ServletContextHandler;
+import org.eclipse.jetty.ee11.servlet.ServletHolder;
+import org.eclipse.jetty.ee11.servlet.SessionHandler;
+import org.eclipse.jetty.http.HttpCookie;
+import org.eclipse.jetty.http.HttpVersion;
+import org.eclipse.jetty.server.Connector;
+import org.eclipse.jetty.server.HttpConfiguration;
+import org.eclipse.jetty.server.HttpConnectionFactory;
+import org.eclipse.jetty.server.SecureRequestCustomizer;
+import org.eclipse.jetty.server.Server;
+import org.eclipse.jetty.server.ServerConnector;
+import org.eclipse.jetty.server.SslConnectionFactory;
+import org.eclipse.jetty.server.handler.SecuredRedirectHandler;
+import org.eclipse.jetty.util.ssl.SslContextFactory;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import jakarta.servlet.DispatcherType;
+
+/**
+ * Admin web interface for configuring the housekeeper, served by its own embedded Jetty,
+ * separate from the MCP endpoint:
+ * <ul>
+ * <li>HTTPS port: login ({@code /login}), start page ({@code /}), logout ({@code /logout})</li>
+ * <li>HTTP port: only redirects to the HTTPS port, so the password never travels unencrypted</li>
+ * </ul>
+ * The session cookie is {@code HttpOnly}, {@code Secure} and {@code SameSite=Strict}; the
+ * latter keeps other web pages from sending forms with the session (CSRF).
+ */
+public final class AdminServer implements AutoCloseable {
+
+	private static final Logger log = LoggerFactory.getLogger(AdminServer.class);
+
+	private static final Duration LOGIN_FAILURE_DELAY = Duration.ofSeconds(1);
+
+	private static final int SESSION_TIMEOUT_SECONDS = 30 * 60;
+
+	private final Server jetty;
+
+	private final ServerConnector httpConnector;
+
+	private final ServerConnector httpsConnector;
+
+	private AdminServer(Server jetty, ServerConnector httpConnector, ServerConnector httpsConnector) {
+		this.jetty = jetty;
+		this.httpConnector = httpConnector;
+		this.httpsConnector = httpsConnector;
+	}
+
+	/**
+	 * Loads (or creates) the TLS certificate and starts Jetty.
+	 *
+	 * @param config     ports, login and data directory; must be enabled
+	 * @param serverName shown on the pages
+	 * @param version    shown on the start page
+	 * @throws Exception if the certificate cannot be loaded or a port is in use
+	 */
+	public static AdminServer start(AdminConfig config, String serverName, String version) throws Exception {
+		if (!config.enabled()) {
+			throw new IllegalArgumentException("The admin interface is disabled.");
+		}
+		TlsCertificates.Loaded tls = TlsCertificates.load(config.tlsDirectory());
+		SslContextFactory.Server ssl = new SslContextFactory.Server();
+		ssl.setKeyStore(tls.keyStore());
+		ssl.setKeyStorePassword(tls.password());
+		ssl.setKeyManagerPassword(tls.password());
+
+		Server jetty = new Server();
+
+		HttpConfiguration httpConfig = new HttpConfiguration();
+		httpConfig.setSendServerVersion(false);
+		// Target of the redirect from HTTP to HTTPS
+		httpConfig.setSecureScheme("https");
+		httpConfig.setSecurePort(config.publicHttpsPort());
+		ServerConnector http = new ServerConnector(jetty, new HttpConnectionFactory(httpConfig));
+		http.setHost(config.bindAddress());
+		http.setPort(config.httpPort());
+
+		HttpConfiguration httpsConfig = new HttpConfiguration(httpConfig);
+		SecureRequestCustomizer secure = new SecureRequestCustomizer();
+		// The interface is usually opened by IP address, which the certificate does not name.
+		secure.setSniHostCheck(false);
+		httpsConfig.addCustomizer(secure);
+		ServerConnector https = new ServerConnector(jetty,
+				new SslConnectionFactory(ssl, HttpVersion.HTTP_1_1.asString()), new HttpConnectionFactory(httpsConfig));
+		https.setHost(config.bindAddress());
+		https.setPort(config.httpsPort());
+
+		jetty.setConnectors(new Connector[] { http, https });
+
+		ServletContextHandler context = new ServletContextHandler(ServletContextHandler.SESSIONS);
+		context.setContextPath("/");
+		SessionHandler sessions = context.getSessionHandler();
+		sessions.setHttpOnly(true);
+		sessions.setSecureRequestOnly(true);
+		sessions.setSameSite(HttpCookie.SameSite.STRICT);
+		sessions.setMaxInactiveInterval(SESSION_TIMEOUT_SECONDS);
+
+		context.addFilter(new FilterHolder(new AdminFilter()), "/*", EnumSet.of(DispatcherType.REQUEST));
+		Credentials credentials = new Credentials(config.user(), config.password());
+		context.addServlet(new ServletHolder(new LoginServlet(credentials, serverName, LOGIN_FAILURE_DELAY)),
+				AdminFilter.LOGIN_PATH);
+		context.addServlet(new ServletHolder(new LogoutServlet()), "/logout");
+		// "" maps exactly the root "/"; any other path is answered with 404
+		context.addServlet(new ServletHolder(new StartPageServlet(serverName, version)), "");
+
+		// Requests on the HTTP connector (not secure) are redirected to HTTPS before reaching the context.
+		jetty.setHandler(new SecuredRedirectHandler(context));
+		try {
+			jetty.start();
+		}
+		catch (Exception e) {
+			jetty.stop();
+			throw e;
+		}
+		log.info("Admin interface on https://{}:{}/ (http://{}:{} redirects to HTTPS port {})",
+				config.bindAddress(), https.getLocalPort(), config.bindAddress(), http.getLocalPort(),
+				config.publicHttpsPort());
+		return new AdminServer(jetty, http, https);
+	}
+
+	/** The HTTP port actually used (relevant when started with port 0). */
+	public int httpPort() {
+		return httpConnector.getLocalPort();
+	}
+
+	/** The HTTPS port actually used (relevant when started with port 0). */
+	public int httpsPort() {
+		return httpsConnector.getLocalPort();
+	}
+
+	@Override
+	public void close() throws Exception {
+		jetty.stop();
+	}
+
+}

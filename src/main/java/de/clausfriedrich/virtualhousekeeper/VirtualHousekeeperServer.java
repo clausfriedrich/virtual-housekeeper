@@ -3,6 +3,8 @@ package de.clausfriedrich.virtualhousekeeper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import de.clausfriedrich.virtualhousekeeper.admin.AdminConfig;
+import de.clausfriedrich.virtualhousekeeper.admin.AdminServer;
 import de.clausfriedrich.virtualhousekeeper.http.HttpTransportServer;
 import de.clausfriedrich.virtualhousekeeper.tools.GetVersionTool;
 import io.modelcontextprotocol.json.McpJsonDefaults;
@@ -21,6 +23,8 @@ import io.modelcontextprotocol.spec.McpSchema.ServerCapabilities;
  * <li>{@code http}: Streamable HTTP with bearer token, for the container
  * (see {@link HttpTransportServer}).</li>
  * </ul>
+ * Independent of the transport, the admin web interface for configuring the housekeeper starts
+ * when {@code ADMIN_PASSWORD} is set (see {@link AdminConfig}, {@link AdminServer}).
  * Protocol: "legacy" generation of the SDK (specification up to 2025-11-25).
  */
 public final class VirtualHousekeeperServer {
@@ -38,8 +42,10 @@ public final class VirtualHousekeeperServer {
 
 	public static void main(String[] args) {
 		ServerConfig serverConfig;
+		AdminConfig adminConfig;
 		try {
 			serverConfig = ServerConfig.fromEnvironment(System.getenv());
+			adminConfig = AdminConfig.fromEnvironment(System.getenv());
 		}
 		catch (IllegalArgumentException e) {
 			log.error("Configuration error: {}", e.getMessage());
@@ -80,7 +86,33 @@ public final class VirtualHousekeeperServer {
 				// Jetty's threads keep the process alive until it is stopped.
 			}
 		}
-		log.info("{} {} started, {}", SERVER_NAME, version(), serverConfig);
+		startAdminInterface(adminConfig);
+		log.info("{} {} started, {}, {}", SERVER_NAME, version(), serverConfig, adminConfig);
+	}
+
+	/** Starts the admin web interface if a password is configured; exits if that fails. */
+	private static void startAdminInterface(AdminConfig adminConfig) {
+		if (!adminConfig.enabled()) {
+			log.info("Admin interface disabled: {} is not set.", AdminConfig.ENV_PASSWORD);
+			return;
+		}
+		AdminServer admin;
+		try {
+			admin = AdminServer.start(adminConfig, SERVER_NAME, version());
+		}
+		catch (Exception e) {
+			log.error("Could not start the admin interface: {}", e.getMessage());
+			System.exit(1);
+			return;
+		}
+		Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+			try {
+				admin.close();
+			}
+			catch (Exception e) {
+				log.warn("Error while stopping the admin interface: {}", e.getMessage());
+			}
+		}, "admin-shutdown"));
 	}
 
 	/**

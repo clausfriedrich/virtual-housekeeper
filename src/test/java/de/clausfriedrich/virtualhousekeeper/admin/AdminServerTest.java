@@ -1,0 +1,167 @@
+package de.clausfriedrich.virtualhousekeeper.admin;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.io.InputStream;
+import java.net.CookieManager;
+import java.net.URI;
+import java.net.URLEncoder;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.KeyStore;
+import java.security.cert.CertificateFactory;
+
+import javax.net.ssl.SSLContext;
+import javax.net.ssl.TrustManagerFactory;
+
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/**
+ * Starts the real admin server on free local ports with a self-signed certificate and talks
+ * to it like a browser: HTTPS (trusting exactly that certificate), cookies, no automatic redirects.
+ */
+class AdminServerTest {
+
+	private static final String USER = "admin";
+
+	private static final String PASSWORD = "correct-horse-battery";
+
+	@TempDir
+	static Path dataDir;
+
+	private static AdminServer server;
+
+	private static SSLContext trustServerCertificate;
+
+	private static String httpsBase;
+
+	@BeforeAll
+	static void start() throws Exception {
+		AdminConfig config = new AdminConfig(true, "127.0.0.1", 0, 0, 443, USER, PASSWORD, dataDir);
+		server = AdminServer.start(config, "virtual-housekeeper", "1.2.3");
+		httpsBase = "https://127.0.0.1:" + server.httpsPort();
+
+		KeyStore trustStore = KeyStore.getInstance("PKCS12");
+		trustStore.load(null, null);
+		try (InputStream in = Files
+			.newInputStream(config.tlsDirectory().resolve(TlsCertificates.SELF_SIGNED_CERT_FILE))) {
+			trustStore.setCertificateEntry("admin", CertificateFactory.getInstance("X.509").generateCertificate(in));
+		}
+		TrustManagerFactory tmf = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());
+		tmf.init(trustStore);
+		trustServerCertificate = SSLContext.getInstance("TLS");
+		trustServerCertificate.init(null, tmf.getTrustManagers(), null);
+	}
+
+	@AfterAll
+	static void stop() throws Exception {
+		server.close();
+	}
+
+	/** A "browser" with its own cookies. */
+	private static HttpClient browser() {
+		return HttpClient.newBuilder()
+			.sslContext(trustServerCertificate)
+			.cookieHandler(new CookieManager())
+			.followRedirects(HttpClient.Redirect.NEVER)
+			.build();
+	}
+
+	private static HttpResponse<String> get(HttpClient client, String url) throws Exception {
+		return client.send(HttpRequest.newBuilder(URI.create(url)).GET().build(), HttpResponse.BodyHandlers.ofString());
+	}
+
+	private static HttpResponse<String> post(HttpClient client, String url, String form) throws Exception {
+		return client.send(HttpRequest.newBuilder(URI.create(url))
+			.header("Content-Type", "application/x-www-form-urlencoded")
+			.POST(HttpRequest.BodyPublishers.ofString(form))
+			.build(), HttpResponse.BodyHandlers.ofString());
+	}
+
+	private static HttpResponse<String> login(HttpClient client, String user, String password) throws Exception {
+		return post(client, httpsBase + "/login", "user=" + URLEncoder.encode(user, StandardCharsets.UTF_8)
+				+ "&password=" + URLEncoder.encode(password, StandardCharsets.UTF_8));
+	}
+
+	private static String location(HttpResponse<?> response) {
+		return response.headers().firstValue("Location").orElse("");
+	}
+
+	@Test
+	void httpRedirectsToPublicHttpsPort() throws Exception {
+		HttpResponse<String> response = get(browser(), "http://127.0.0.1:" + server.httpPort() + "/login");
+
+		assertTrue(response.statusCode() >= 300 && response.statusCode() < 400, "status " + response.statusCode());
+		assertTrue(location(response).startsWith("https://127.0.0.1"), location(response));
+		assertFalse(location(response).contains(":" + server.httpPort()), location(response));
+		assertTrue(location(response).endsWith("/login"), location(response));
+	}
+
+	@Test
+	void startPageRequiresLogin() throws Exception {
+		HttpResponse<String> response = get(browser(), httpsBase + "/");
+
+		assertEquals(303, response.statusCode());
+		assertTrue(location(response).endsWith("/login"), location(response));
+	}
+
+	@Test
+	void loginPageIsShownWithSecurityHeaders() throws Exception {
+		HttpResponse<String> response = get(browser(), httpsBase + "/login");
+
+		assertEquals(200, response.statusCode());
+		assertTrue(response.body().contains("type=\"password\""), response.body());
+		assertEquals("DENY", response.headers().firstValue("X-Frame-Options").orElse(""));
+		assertTrue(response.headers().firstValue("Content-Security-Policy").orElse("").contains("default-src 'none'"));
+		assertEquals("no-store", response.headers().firstValue("Cache-Control").orElse(""));
+	}
+
+	@Test
+	void wrongPasswordIsRejected() throws Exception {
+		HttpClient client = browser();
+
+		HttpResponse<String> response = login(client, USER, "wrong-password-123");
+
+		assertEquals(401, response.statusCode());
+		assertTrue(response.body().contains("Wrong user name or password"), response.body());
+		assertEquals(303, get(client, httpsBase + "/").statusCode(), "still not logged in");
+	}
+
+	@Test
+	void loginShowsStartPageAndLogoutEndsSession() throws Exception {
+		HttpClient client = browser();
+
+		HttpResponse<String> login = login(client, USER, PASSWORD);
+		assertEquals(303, login.statusCode());
+		String cookie = login.headers().firstValue("Set-Cookie").orElse("");
+		assertTrue(cookie.contains("HttpOnly"), cookie);
+		assertTrue(cookie.contains("Secure"), cookie);
+		assertTrue(cookie.contains("SameSite=Strict"), cookie);
+
+		HttpResponse<String> start = get(client, httpsBase + "/");
+		assertEquals(200, start.statusCode());
+		assertTrue(start.body().contains("Version 1.2.3"), start.body());
+		assertTrue(start.body().contains("Logged in as admin"), start.body());
+
+		assertEquals(303, post(client, httpsBase + "/logout", "").statusCode());
+		assertEquals(303, get(client, httpsBase + "/").statusCode(), "session ended");
+	}
+
+	@Test
+	void unknownPathAfterLoginIsNotFound() throws Exception {
+		HttpClient client = browser();
+		login(client, USER, PASSWORD);
+
+		assertEquals(404, get(client, httpsBase + "/does-not-exist").statusCode());
+	}
+
+}
