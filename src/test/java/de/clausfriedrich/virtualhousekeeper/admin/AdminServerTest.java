@@ -16,8 +16,12 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.KeyStore;
 import java.security.cert.CertificateFactory;
+import java.util.List;
 
+import javax.net.ssl.SNIHostName;
 import javax.net.ssl.SSLContext;
+import javax.net.ssl.SSLParameters;
+import javax.net.ssl.SSLSocket;
 import javax.net.ssl.TrustManagerFactory;
 
 import org.junit.jupiter.api.AfterAll;
@@ -94,6 +98,29 @@ class AdminServerTest {
 
 	private static String location(HttpResponse<?> response) {
 		return response.headers().firstValue("Location").orElse("");
+	}
+
+	/**
+	 * A reverse proxy or Cloudflare Tunnel connects with a host name (SNI) the self-signed
+	 * certificate does not name, e.g. the Docker service name. The handshake must still succeed.
+	 */
+	@Test
+	void tlsHandshakeAcceptsUnknownSniHostName() throws Exception {
+		try (SSLSocket socket = (SSLSocket) trustServerCertificate.getSocketFactory()
+			.createSocket("127.0.0.1", server.httpsPort())) {
+			SSLParameters parameters = socket.getSSLParameters();
+			parameters.setServerNames(List.of(new SNIHostName("housekeeper.example.org")));
+			socket.setSSLParameters(parameters);
+			socket.setSoTimeout(10_000);
+
+			socket.startHandshake();
+
+			socket.getOutputStream()
+				.write("GET /login HTTP/1.1\r\nHost: housekeeper.example.org\r\nConnection: close\r\n\r\n"
+					.getBytes(StandardCharsets.US_ASCII));
+			String statusLine = new String(socket.getInputStream().readNBytes(12), StandardCharsets.US_ASCII);
+			assertEquals("HTTP/1.1 200", statusLine);
+		}
 	}
 
 	@Test
