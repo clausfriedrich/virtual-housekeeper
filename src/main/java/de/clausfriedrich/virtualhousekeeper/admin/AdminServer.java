@@ -1,6 +1,7 @@
 package de.clausfriedrich.virtualhousekeeper.admin;
 
 import java.time.Duration;
+import java.time.ZoneId;
 import java.util.EnumSet;
 
 import org.eclipse.jetty.ee11.servlet.FilterHolder;
@@ -21,13 +22,15 @@ import org.eclipse.jetty.util.ssl.SslContextFactory;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import de.clausfriedrich.virtualhousekeeper.variables.VariableRegistry;
 import jakarta.servlet.DispatcherType;
 
 /**
  * Admin web interface for configuring the housekeeper, served by its own embedded Jetty,
  * separate from the MCP endpoint:
  * <ul>
- * <li>HTTPS port: login ({@code /login}), start page ({@code /}), logout ({@code /logout})</li>
+ * <li>HTTPS port: login ({@code /login}), start page ({@code /}), variables ({@code /variables}),
+ * global settings ({@code /settings}), change log ({@code /changes}), logout ({@code /logout})</li>
  * <li>HTTP port: only redirects to the HTTPS port, so the password never travels unencrypted</li>
  * </ul>
  * The session cookie is {@code HttpOnly}, {@code Secure} and {@code SameSite=Strict}; the
@@ -59,9 +62,11 @@ public final class AdminServer implements AutoCloseable {
 	 * @param config     ports, login and data directory; must be enabled
 	 * @param serverName shown on the pages
 	 * @param version    shown on the start page
+	 * @param registry   the variables and settings shown and edited
 	 * @throws Exception if the certificate cannot be loaded or a port is in use
 	 */
-	public static AdminServer start(AdminConfig config, String serverName, String version) throws Exception {
+	public static AdminServer start(AdminConfig config, String serverName, String version,
+			VariableRegistry registry) throws Exception {
 		if (!config.enabled()) {
 			throw new IllegalArgumentException("The admin interface is disabled.");
 		}
@@ -108,7 +113,11 @@ public final class AdminServer implements AutoCloseable {
 				AdminFilter.LOGIN_PATH);
 		context.addServlet(new ServletHolder(new LogoutServlet()), "/logout");
 		// "" maps exactly the root "/"; any other path is answered with 404
-		context.addServlet(new ServletHolder(new StartPageServlet(serverName, version)), "");
+		context.addServlet(new ServletHolder(new StartPageServlet(serverName, version, registry)), "");
+		context.addServlet(new ServletHolder(new VariablesServlet(serverName, registry)), VariablesServlet.PATH);
+		context.addServlet(new ServletHolder(new SettingsServlet(serverName, registry)), SettingsServlet.PATH);
+		context.addServlet(new ServletHolder(new ChangeLogServlet(serverName, registry, ZoneId.systemDefault())),
+				ChangeLogServlet.PATH);
 
 		// Requests on the HTTP connector (not secure) are redirected to HTTPS before reaching the context.
 		jetty.setHandler(new SecuredRedirectHandler(context));
