@@ -1,0 +1,75 @@
+# Tag a release automatically.
+#
+# On every push to main: if the version in pom.xml has no -SNAPSHOT and the tag
+# "v<version>" does not exist yet, create the annotated tag "v<version>" on that commit
+# and start build.yml for the tag, which pushes the image and creates the GitHub release.
+#
+# A tag pushed with the workflow's GITHUB_TOKEN does not start other workflows, so this
+# workflow starts build.yml itself (workflow_dispatch is the exception to that rule).
+#
+# Release flow: merge a PR that sets the release version in pom.xml, then a PR that sets
+# the next -SNAPSHOT version. A tag pushed by hand still works; the tag then exists and
+# this workflow does nothing.
+
+name: Tag release
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tag-release
+  cancel-in-progress: false
+
+jobs:
+  tag:
+    name: Tag release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Read the version from pom.xml
+        id: version
+        run: |
+          version=$(python3 - <<'PY'
+          import xml.etree.ElementTree as ET
+          ns = {"m": "http://maven.apache.org/POM/4.0.0"}
+          print(ET.parse("pom.xml").getroot().find("m:version", ns).text.strip())
+          PY
+          )
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if [[ "$version" == *-SNAPSHOT ]]; then
+            echo "Version $version is a snapshot, nothing to tag."
+            echo "release=false" >> "$GITHUB_OUTPUT"
+          elif git rev-parse -q --verify "refs/tags/v$version" > /dev/null; then
+            echo "Tag v$version exists already, nothing to tag."
+            echo "release=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "release=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Create and push the tag
+        if: steps.version.outputs.release == 'true'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "v$VERSION" -m "Release $VERSION" "$GITHUB_SHA"
+          git push origin "v$VERSION"
+
+      - name: Start the release build for the tag
+        if: steps.version.outputs.release == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: gh workflow run build.yml --repo "$GITHUB_REPOSITORY" --ref "v$VERSION"

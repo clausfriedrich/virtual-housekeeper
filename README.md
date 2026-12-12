@@ -484,13 +484,19 @@ Maven build stage is skipped in CI. Its cache mount would be empty on every runn
 repeated downloads from Maven Central can fail with HTTP 429 (Too Many Requests). A local
 `docker build` still builds the JAR in the container.
 
-A tag `v<version>` that matches the version in `pom.xml` creates a release:
+A tag `v<version>` that matches the version in `pom.xml` creates a release. The workflow
+`.github/workflows/tag-release.yml` sets this tag automatically:
 
-1. Set the version in `pom.xml` to the release version (e.g. `0.1.0`, without `-SNAPSHOT`), commit.
-2. `git tag -a v0.1.0 -m "Release 0.1.0"` and `git push origin main v0.1.0`.
+1. Merge a PR that sets the version in `pom.xml` to the release version (e.g. `0.1.0`, without `-SNAPSHOT`).
+2. On that push to `main`, `tag-release.yml` creates the tag `v0.1.0` and starts `build.yml` for it
+   (a tag pushed with the workflow token does not start other workflows on its own).
+   It does nothing if the version ends in `-SNAPSHOT` or the tag exists already.
 3. The workflow pushes the image to `ghcr.io` (tags `0.1.0`, `0.1`, `latest`, `sha-<commit>`)
    and creates a GitHub release with `virtual-housekeeper-0.1.0-all.jar`.
-4. Set the next development version (e.g. `0.2.0-SNAPSHOT`) and commit.
+   Do not create the GitHub release by hand beforehand, or this step fails.
+4. Merge a PR that sets the next development version (e.g. `0.2.0-SNAPSHOT`).
+
+Tagging by hand still works: `git tag -a v0.1.0 -m "Release 0.1.0"` and `git push origin v0.1.0`.
 
 If the tag does not match the version in `pom.xml`, the workflow fails before anything is published.
 
