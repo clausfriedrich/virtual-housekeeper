@@ -8,6 +8,7 @@
 #   housekeeper.<domain>      ->  https://virtual-housekeeper:8443  (TLS: "No TLS Verify" on,
 #                                 the container uses a self-signed certificate)
 # Do not route the admin hostname to port 8080: it only redirects to HTTPS, which loops.
+# Never add the webhook port 8768 to the tunnel: the camera webhook is for the home network only.
 
 services:
   virtual-housekeeper:
@@ -29,10 +30,15 @@ services:
       # Location for sunrise and sunset (optional, from .env)
       LOCATION_LATITUDE: ${LOCATION_LATITUDE:-}
       LOCATION_LONGITUDE: ${LOCATION_LONGITUDE:-}
+      REOLINK_WEBHOOK_PORT: 8768        # webhook of the Reolink cameras, plain HTTP
     volumes:
-      - housekeeper-data:/data          # configuration, values, triggers, change log, TLS certificate
+      - housekeeper-data:/data          # configuration, values, triggers, change log, TLS certificate, logs/reolink-raw.*.log
+    ports:
+      # Camera webhook, reachable from the home network on this host. Plain HTTP without login:
+      # never publish it through the tunnel or a reverse proxy.
+      - "8768:8768"
     # Only needed for direct access from the home network; the tunnel does not use them.
-    # ports:
+    # Add them to the list under "ports" above:
     #   - "8766:8766"                   # MCP
     #   - "80:8080"                     # admin, redirects to HTTPS
     #   - "443:8443"                    # admin, HTTPS
