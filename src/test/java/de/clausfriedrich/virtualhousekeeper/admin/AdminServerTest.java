@@ -17,8 +17,10 @@ import java.nio.file.Path;
 import java.security.KeyStore;
 import java.security.cert.CertificateFactory;
 import java.time.Clock;
+import java.time.Instant;
 import java.time.ZoneId;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Random;
 
@@ -34,11 +36,14 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import de.clausfriedrich.virtualhousekeeper.VirtualHousekeeperServer.Housekeeper;
+import de.clausfriedrich.virtualhousekeeper.ccu.CcuStatus;
+import de.clausfriedrich.virtualhousekeeper.ccu.CcuSync;
 import de.clausfriedrich.virtualhousekeeper.triggers.TriggerRepository;
 import de.clausfriedrich.virtualhousekeeper.triggers.TriggerScheduler;
 import de.clausfriedrich.virtualhousekeeper.variables.ChangeSource;
 import de.clausfriedrich.virtualhousekeeper.variables.VariableDefinition;
 import de.clausfriedrich.virtualhousekeeper.variables.VariableRegistry;
+import de.clausfriedrich.virtualhousekeeper.variables.VariableSettings;
 import de.clausfriedrich.virtualhousekeeper.variables.VariableType;
 import de.clausfriedrich.virtualhousekeeper.variables.Visibility;
 
@@ -63,6 +68,39 @@ class AdminServerTest {
 
 	private static String httpsBase;
 
+	/** A CCU that cannot be reached, with one variable in error and one warning. */
+	private static final CcuStatus CCU = new CcuStatus() {
+
+		@Override
+		public boolean enabled() {
+			return true;
+		}
+
+		@Override
+		public boolean reachable() {
+			return false;
+		}
+
+		@Override
+		public Instant lastContact() {
+			return null;
+		}
+
+		@Override
+		public Optional<CcuSync.Status> status(String key) {
+			return "presence.away".equals(key)
+					? Optional.of(new CcuSync.Status(CcuSync.State.ERROR,
+							"System variable 'Abwesend' does not exist in the CCU.", Instant.now()))
+					: Optional.empty();
+		}
+
+		@Override
+		public List<CcuSync.Warning> warnings() {
+			return List.of(new CcuSync.Warning(Instant.now(), "presence.away", "Change to true dropped <late>."));
+		}
+
+	};
+
 	@BeforeAll
 	static void start() throws Exception {
 		AdminConfig config = new AdminConfig(true, "127.0.0.1", 0, 0, 443, USER, PASSWORD, dataDir);
@@ -79,7 +117,7 @@ class AdminServerTest {
 		server = AdminServer.start(config, "virtual-housekeeper", "1.2.3", new Housekeeper(registry, triggers,
 				new TriggerScheduler(registry, triggers, date -> Optional.empty(), Clock.systemUTC(), zone,
 						new Random(1)),
-				zone));
+				zone, CCU));
 		httpsBase = "https://127.0.0.1:" + server.httpsPort();
 
 		KeyStore trustStore = KeyStore.getInstance("PKCS12");
@@ -325,6 +363,22 @@ class AdminServerTest {
 		HttpResponse<String> deleted = post(client, httpsBase + "/triggers", "action=delete&id=terrace-evening");
 		assertEquals(303, deleted.statusCode());
 		assertFalse(get(client, httpsBase + "/triggers").body().contains("Terrace evening"));
+	}
+
+	@Test
+	void pagesShowTheCcuState() throws Exception {
+		HttpClient client = browser();
+		login(client, USER, PASSWORD);
+		registry.updateSettings(Map.of("presence.away", new VariableSettings(false, true, "Abwesend", null, null, null)));
+
+		String variables = get(client, httpsBase + "/variables").body();
+		assertTrue(variables.contains("<th>CCU</th>"), variables);
+		assertTrue(variables.contains("error: System variable &#39;Abwesend&#39; does not exist in the CCU."), variables);
+
+		String start = get(client, httpsBase + "/").body();
+		assertTrue(start.contains("<h2>CCU</h2>"), start);
+		assertTrue(start.contains("not reached yet"), start);
+		assertTrue(start.contains("Change to true dropped &lt;late&gt;."), start);
 	}
 
 }
