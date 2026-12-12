@@ -94,6 +94,8 @@ Environment variables only, so that no addresses or keys end up in the repositor
 | `ADMIN_PUBLIC_HTTPS_PORT` | no | HTTPS port the browser uses, for the redirect; default `ADMIN_HTTPS_PORT` (image: `443`) |
 | `ADMIN_BIND_ADDRESS` | no | Address the admin interface listens on, default `0.0.0.0` |
 | `DATA_DIR` | no | Directory for persistent data (configuration, values, change log, TLS certificate), default `data` (image: `/data`) |
+| `CCU_URL` | no | Address of the CCU WebUI, e.g. `https://ccu.example`. Without it the housekeeper does not talk to the CCU |
+| `CCU_USER`, `CCU_PASSWORD` | when the CCU requires authentication | CCU user of the housekeeper; level "user" is enough |
 | `LOCATION_LATITUDE`, `LOCATION_LONGITUDE` | no | Location in degrees (north and east positive, decimal point) for the own sunrise and sunset calculation, the fallback for the astro data points of the CCU-Historian. Both or neither. Not used yet: the presence simulation that needs it is still to come |
 
 ## Admin interface
@@ -110,8 +112,8 @@ localisation follows later.
 - **Variables** (`/variables`): one row per variable with type, current value and what the admin
   decides: "AI may set", "Send to CCU" with the name of the CCU system variable (empty = the key),
   fallback time and value, and the expiry time of pending changes (empty = global default).
-  Secret and read-only variables cannot be released to the AI. Sending to the CCU is not
-  implemented yet; these fields are only stored.
+  Secret and read-only variables cannot be released to the AI. Fallback time and value are
+  stored but not used yet (see [CCU](#ccu)).
 - **Settings** (`/settings`): "The AI may use the variable tools over MCP" and "The AI may change
   the configuration over MCP", both off by default. No tool changes the configuration yet.
 - **Change log** (`/changes`): the newest 200 value changes with time, variable, source (`ADMIN`,
@@ -129,6 +131,25 @@ localisation follows later.
   browser exception you confirm once stays valid. A key in the older format (`BEGIN RSA PRIVATE KEY`,
   `BEGIN EC PRIVATE KEY`) can be converted with
   `openssl pkcs8 -topk8 -nocrypt -in old-key.pem -out key.pem`.
+
+## CCU
+
+With `CCU_URL` set, every variable with "Send to CCU" is kept in step with a system variable in
+the CCU over the JSON-RPC interface of the WebUI (`/api/homematic.cgi`). The housekeeper never
+creates system variables: create them in the CCU first.
+
+- **Types:** boolean variables need a system variable of type logic, number variables one of type
+  number. Strings cannot be written: the JSON-RPC interface has no method for that.
+- **Writing:** a change by the admin, the AI or the housekeeper is written at once and read back.
+- **Reading:** every 10 seconds all system variables are read. The CCU leads: a different value
+  there is taken over with the source `CCU`. After a restart the values come from the CCU.
+- **CCU not reachable:** changes stay allowed; the last value per variable is written once the
+  CCU is back ("written late"), even if the CCU value changed meanwhile. Changes older than the
+  expiry time (per variable, default 15 minutes) are dropped. Both are logged as warnings.
+- A missing system variable or a wrong type is logged as an error; the variable is then not synchronised.
+
+Not yet: fallback time and keep-alive, showing the state on the pages, the warning in the
+answer of `set_variable`, and device values pushed by the CCU over XML-RPC.
 
 ## Variables and data files
 
@@ -325,6 +346,10 @@ de.clausfriedrich.virtualhousekeeper
 │   ├── Credentials            constant-time comparison of user and password
 │   ├── LoginServlet, LogoutServlet, StartPageServlet
 │   └── Html                   page frame, escaping
+├── ccu                        CCU access
+│   ├── CcuConfig              CCU_URL, CCU_USER, CCU_PASSWORD
+│   ├── JsonRpcCcuClient       system variables over the WebUI's JSON-RPC interface
+│   └── CcuSync                keeps variables with "Send to CCU" in step with the CCU
 ├── http                       HTTP transport (embedded Jetty)
 │   ├── HttpTransportServer    Jetty setup, /mcp and /health
 │   ├── BearerTokenFilter      token check for /mcp
