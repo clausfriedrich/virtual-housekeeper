@@ -1,6 +1,7 @@
 package de.clausfriedrich.virtualhousekeeper.triggers;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -105,6 +106,16 @@ class TriggerSchedulerTest {
 	private void at(int hour, int minute) {
 		clock.now = local(DAY, hour, minute);
 		scheduler.tick();
+	}
+
+	@Test
+	void lastTickIsNotedAfterEachTick() {
+		assertNull(scheduler.lastTick());
+		scheduler.tick();
+		assertEquals(local(DAY, 12, 0), scheduler.lastTick());
+		at(13, 0);
+		scheduler.tick();
+		assertEquals(local(DAY, 13, 0), scheduler.lastTick());
 	}
 
 	@Test

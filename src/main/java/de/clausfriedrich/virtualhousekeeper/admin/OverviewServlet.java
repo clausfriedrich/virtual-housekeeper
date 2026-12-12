@@ -17,6 +17,8 @@ import de.clausfriedrich.virtualhousekeeper.variables.Variable;
 import de.clausfriedrich.virtualhousekeeper.variables.VariableDefinition;
 import de.clausfriedrich.virtualhousekeeper.variables.VariableRegistry;
 import de.clausfriedrich.virtualhousekeeper.variables.Visibility;
+import de.clausfriedrich.virtualhousekeeper.status.StatusServlet;
+import de.clausfriedrich.virtualhousekeeper.status.SystemStatus;
 import jakarta.servlet.http.HttpServlet;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -25,7 +27,7 @@ import jakarta.servlet.http.HttpServletResponse;
  * {@code GET /}: overview readable without login, meant for the home network only (never route
  * this port through the Cloudflare Tunnel). Shows only public variables, grouped, with their
  * state towards the CCU, and on top the warnings about public variables and whether the CCU is
- * reachable. Reloads itself every {@value #REFRESH_SECONDS} seconds. Links to the admin login.
+ * reachable, at the bottom the state of the parts (as {@code /status}). Reloads itself every {@value #REFRESH_SECONDS} seconds. Links to the admin login.
  */
 class OverviewServlet extends HttpServlet {
 
@@ -46,12 +48,15 @@ class OverviewServlet extends HttpServlet {
 
 	private final transient CcuStatus ccu;
 
+	private final transient SystemStatus status;
+
 	private final ZoneId zone;
 
-	OverviewServlet(String serverName, VariableRegistry registry, CcuStatus ccu) {
+	OverviewServlet(String serverName, VariableRegistry registry, CcuStatus ccu, SystemStatus status) {
 		this.serverName = serverName;
 		this.registry = registry;
 		this.ccu = ccu;
+		this.status = status;
 		this.zone = ZoneId.systemDefault();
 	}
 
@@ -68,7 +73,8 @@ class OverviewServlet extends HttpServlet {
 		Html.send(response, HttpServletResponse.SC_OK, serverName + " – Overview", """
 				<h1>%s</h1>
 				%s
-				%s%s""".formatted(Html.escape(serverName), account, warnings(visible), variables(visible)), true,
+				%s%s
+				%s""".formatted(Html.escape(serverName), account, warnings(visible), variables(visible), system()), true,
 				REFRESH_SECONDS);
 	}
 
@@ -136,6 +142,36 @@ class OverviewServlet extends HttpServlet {
 		});
 		return html.toString();
 	}
+
+	/** The checks of {@code /status}, one row per part, below the variables. */
+	private String system() {
+		SystemStatus.Report report = status.report();
+		StringBuilder html = new StringBuilder("<h2>System</h2>\n<p>Overall: <strong>")
+			.append(Html.escape(report.level().id()))
+			.append("</strong> · started ")
+			.append(Html.escape(TIME.format(report.startedAt().atZone(zone))))
+			.append(" · <a href=\"")
+			.append(StatusServlet.PATH)
+			.append("\">JSON</a></p>\n");
+		html.append("<table style=\"table-layout:fixed\"><tr><th style=\"width:25%\">Part</th>"
+				+ "<th style=\"width:15%\">State</th><th>Details</th></tr>");
+		for (SystemStatus.Check check : report.checks()) {
+			html.append("<tr")
+				.append(check.level() == SystemStatus.Level.OK ? "" : " class=\"warning\"")
+				.append("><td>")
+				.append(Html.escape(PART_NAMES.getOrDefault(check.name(), check.name())))
+				.append("</td><td>")
+				.append(Html.escape(check.level().id()))
+				.append("</td><td>")
+				.append(Html.escape(check.message()))
+				.append("</td></tr>");
+		}
+		html.append("</table>\n");
+		return html.toString();
+	}
+
+	private static final Map<String, String> PART_NAMES = Map.of("scheduler", "Trigger scheduler", "ccu", "CCU",
+			"webhook", "Camera webhook", "dataDirectory", "Data directory");
 
 	/** State towards the CCU: empty if the variable is not sent to the CCU. */
 	private String ccuState(Variable v) {

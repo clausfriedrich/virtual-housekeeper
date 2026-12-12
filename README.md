@@ -119,14 +119,15 @@ Cloudflare Tunnel or any other way to the internet (see
 
 | Port | Purpose |
 |---|---|
-| `ADMIN_HTTPS_PORT` (8443) | HTTPS: overview `/` (no login), `/login`, admin start page `/admin`, `/variables`, `/triggers`, `/settings`, `/changes`, `/logout` |
+| `ADMIN_HTTPS_PORT` (8443) | HTTPS: overview `/` and `/status` (no login), `/login`, admin start page `/admin`, `/variables`, `/triggers`, `/settings`, `/changes`, `/logout` |
 | `ADMIN_HTTP_PORT` (8080) | HTTP: only redirects to `https://<host>:<ADMIN_PUBLIC_HTTPS_PORT>/`, so the password never travels unencrypted |
 
 - **Overview** (`/`, no login): the public variables, one table per group, with value, unit,
   state towards the CCU ("in sync", "not in sync", "error") and description. On top: "The CCU is
   not reachable" and the newest 10 CCU warnings about public variables. Admin and secret
   variables, error details and the version are not shown. The page reloads every 10 seconds and
-  has a "Sign in" link to the admin login; after login it links to the admin start page.
+  has a "Sign in" link to the admin login; after login it links to the admin start page. At the
+  bottom the section "System" shows the checks of [`/status`](#status-for-monitoring-uptime-kuma).
 - **Start page** (`/admin`): version, number of variables, MCP access, CCU connection and the
   newest CCU warnings about all variables. Login leads here, logout back to the overview.
 - **Variables** (`/variables`): one row per variable with type, current value and what the admin
@@ -156,6 +157,53 @@ Cloudflare Tunnel or any other way to the internet (see
   browser exception you confirm once stays valid. A key in the older format (`BEGIN RSA PRIVATE KEY`,
   `BEGIN EC PRIVATE KEY`) can be converted with
   `openssl pkcs8 -topk8 -nocrypt -in old-key.pem -out key.pem`.
+
+## Status for monitoring (Uptime Kuma)
+
+`GET /status` on the HTTPS port of the admin interface (8443, no login, home network only) tells
+monitoring tools such as [Uptime Kuma](https://github.com/louislam/uptime-kuma) whether the parts
+of the housekeeper work. `/health` stays as it is: it only says that the MCP server answers, because
+it is reachable through the tunnel and must reveal nothing.
+
+The answer is JSON. HTTP 200 unless the overall state is `down`, then HTTP 503, so that a plain
+HTTP monitor also notices an outage:
+
+```json
+{
+  "status": "ok",
+  "version": "0.5.0",
+  "startedAt": "2026-12-12T08:00:00+01:00",
+  "time": "2026-12-12T11:49:05+01:00",
+  "checks": {
+    "scheduler":     { "status": "ok", "message": "running", "lastTick": "2026-12-12T11:49:00+01:00" },
+    "ccu":           { "status": "ok", "message": "reachable", "enabled": true, "reachable": true,
+                       "lastContact": "2026-12-12T11:48:58+01:00", "recentWarnings": 0,
+                       "variablesInError": 0 },
+    "webhook":       { "status": "ok", "message": "running", "enabled": true, "running": true,
+                       "lastRequest": "2026-12-12T10:12:03+01:00" },
+    "dataDirectory": { "status": "ok", "message": "writable", "writable": true, "freeMegabytes": 51200 }
+  }
+}
+```
+
+Each check is `ok`, `warn` or `down`; `status` is the worst of them. No variable values, addresses
+or camera names are shown. The overview at `/` shows the same checks in a section "System" at the
+bottom.
+
+| Check | `warn` | `down` |
+|---|---|---|
+| `scheduler` | – | no tick for more than 60 s (the scheduler ticks every 10 s) |
+| `ccu` | not reachable for more than 5 minutes, a variable sent to the CCU in state "error", or a CCU warning in the last 15 minutes | – |
+| `webhook` | – | the webhook server does not run |
+| `dataDirectory` | less than 500 MB free | a test file cannot be written (tested at most every 30 s) |
+
+Without `CCU_URL` or `REOLINK_WEBHOOK_PORT` the check says `ok` with `"enabled": false`.
+
+**Uptime Kuma:** monitor type "HTTP(s) - Json Query", URL `https://<host>:<port>/status`, JSON
+query `status`, expected value `ok`. Switch on the option to ignore TLS errors if the admin interface uses the
+self-signed certificate. A monitor per part is possible with the query `checks.ccu.status` and so on.
+Uptime Kuma only knows up and down: with expected value `ok` a `warn` counts as down; to be told
+only about `down`, use the monitor type "HTTP(s)" instead, which goes by the HTTP status code.
 
 ## CCU
 
@@ -533,6 +581,10 @@ de.clausfriedrich.virtualhousekeeper
 │   ├── LoginServlet, LogoutServlet, StartPageServlet
 │   ├── VariablesServlet, TriggersServlet, SettingsServlet, EventLogServlet
 │   └── Html                   page frame, escaping
+├── status                     state of the parts for monitoring
+│   ├── SystemStatus           checks scheduler, CCU, webhook, data directory
+│   ├── StatusThresholds       limits for warn and down
+│   └── StatusServlet          /status as JSON, 503 when down
 ├── ccu                        CCU access
 │   ├── CcuConfig              CCU_URL, CCU_USER, CCU_PASSWORD
 │   ├── JsonRpcCcuClient       system variables over the WebUI's JSON-RPC interface
@@ -555,6 +607,7 @@ de.clausfriedrich.virtualhousekeeper
 └── webhook                    camera webhooks (own embedded Jetty, plain HTTP, home network only)
     ├── WebhookConfig          REOLINK_WEBHOOK_PORT, REOLINK_WEBHOOK_BIND_ADDRESS
     ├── WebhookServer          Jetty setup, /hooks/reolink/*
+    ├── WebhookActivity        running and last request, for /status
     ├── ReolinkWebhookServlet  answers 200 at once, hands the request to the raw log and the pipeline
     ├── ReolinkWebhookSource   the webhook as CameraEventSource
     ├── ReolinkPayload         alarm.type and alarm.alarmTime from the body

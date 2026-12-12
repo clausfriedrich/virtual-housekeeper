@@ -52,16 +52,26 @@ public class ReolinkWebhookServlet extends HttpServlet {
 
 	private final transient BooleanSupplier rawLogEnabled;
 
+	private final transient WebhookActivity activity;
+
 	/**
 	 * @param sink          receives the detections; must not block
 	 * @param rawLogEnabled whether a request goes to the raw log
+	 * @param activity      notes the time of each request with a valid camera path
 	 */
 	public ReolinkWebhookServlet(RawWebhookLog rawLog, Clock clock, Consumer<CameraDetection> sink,
-			BooleanSupplier rawLogEnabled) {
+			BooleanSupplier rawLogEnabled, WebhookActivity activity) {
 		this.rawLog = rawLog;
 		this.clock = clock;
 		this.sink = sink;
 		this.rawLogEnabled = rawLogEnabled;
+		this.activity = activity;
+	}
+
+	/** Without activity tracking, for tests. */
+	public ReolinkWebhookServlet(RawWebhookLog rawLog, Clock clock, Consumer<CameraDetection> sink,
+			BooleanSupplier rawLogEnabled) {
+		this(rawLog, clock, sink, rawLogEnabled, new WebhookActivity());
 	}
 
 	@Override
@@ -72,6 +82,7 @@ public class ReolinkWebhookServlet extends HttpServlet {
 			response.sendError(HttpServletResponse.SC_NOT_FOUND);
 			return;
 		}
+		activity.requestReceived(receivedAt);
 		List<List<String>> headers = new ArrayList<>();
 		for (String name : Collections.list(request.getHeaderNames())) {
 			for (String value : Collections.list(request.getHeaders(name))) {

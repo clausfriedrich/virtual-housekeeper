@@ -211,6 +211,28 @@ class AdminServerTest {
 	}
 
 	@Test
+	void statusIsReadableWithoutLoginAsJson() throws Exception {
+		HttpResponse<String> response = get(browser(), httpsBase + "/status");
+		assertEquals(200, response.statusCode());
+		assertEquals("application/json;charset=utf-8",
+				response.headers().firstValue("Content-Type").orElse("").toLowerCase().replace(" ", ""));
+		String body = response.body();
+		assertTrue(body.startsWith("{\"status\":\"warn\",\"version\":\"1.2.3\""), body);
+		assertTrue(body.contains("\"ccu\":{\"status\":\"warn\""), body);
+		assertTrue(body.contains("\"scheduler\":{\"status\":\"ok\""), body);
+		assertTrue(body.contains("\"dataDirectory\":{\"status\":\"ok\""), body);
+		assertFalse(body.contains("presence.away"), "no variable names: " + body);
+	}
+
+	@Test
+	void overviewShowsSystemSection() throws Exception {
+		String body = get(browser(), httpsBase + "/").body();
+		assertTrue(body.contains("<h2>System</h2>"), body);
+		assertTrue(body.contains("Overall: <strong>warn</strong>"), body);
+		assertTrue(body.contains("<td>Trigger scheduler</td><td>ok</td>"), body);
+	}
+
+	@Test
 	void httpRedirectsToPublicHttpsPort() throws Exception {
 		HttpResponse<String> response = get(browser(), "http://127.0.0.1:" + server.httpPort() + "/login");
 

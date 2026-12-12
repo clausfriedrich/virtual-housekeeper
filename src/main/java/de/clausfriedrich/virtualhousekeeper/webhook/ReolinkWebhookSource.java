@@ -19,21 +19,26 @@ public final class ReolinkWebhookSource implements CameraEventSource {
 
 	private final BooleanSupplier rawLogEnabled;
 
+	private final WebhookActivity activity;
+
 	private WebhookServer server;
 
 	/**
 	 * @param rawLogEnabled asked for every request: whether it goes to the raw log
+	 * @param activity      what the status endpoint shows about the webhook server
 	 */
-	public ReolinkWebhookSource(WebhookConfig config, Clock clock, ZoneId zone, BooleanSupplier rawLogEnabled) {
+	public ReolinkWebhookSource(WebhookConfig config, Clock clock, ZoneId zone, BooleanSupplier rawLogEnabled,
+			WebhookActivity activity) {
 		this.config = config;
 		this.clock = clock;
 		this.zone = zone;
 		this.rawLogEnabled = rawLogEnabled;
+		this.activity = activity;
 	}
 
 	@Override
 	public void start(Consumer<CameraDetection> sink) throws Exception {
-		server = WebhookServer.start(config, clock, zone, sink, rawLogEnabled);
+		server = WebhookServer.start(config, clock, zone, sink, rawLogEnabled, activity);
 	}
 
 	@Override

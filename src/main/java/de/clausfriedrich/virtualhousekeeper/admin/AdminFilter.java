@@ -2,6 +2,7 @@ package de.clausfriedrich.virtualhousekeeper.admin;
 
 import java.io.IOException;
 
+import de.clausfriedrich.virtualhousekeeper.status.StatusServlet;
 import jakarta.servlet.Filter;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
@@ -46,9 +47,10 @@ class AdminFilter implements Filter {
 		response.sendRedirect(LOGIN_PATH, HttpServletResponse.SC_SEE_OTHER);
 	}
 
-	/** The overview (exactly {@code /}) and the login page are readable without login. */
+	/** The overview (exactly {@code /}), the status for monitoring and the login page are readable without login. */
 	private static boolean isPublic(HttpServletRequest request) {
-		return LOGIN_PATH.equals(request.getServletPath()) || OverviewServlet.PATH.equals(request.getRequestURI());
+		return LOGIN_PATH.equals(request.getServletPath()) || OverviewServlet.PATH.equals(request.getRequestURI())
+				|| StatusServlet.PATH.equals(request.getRequestURI());
 	}
 
 	static String loggedInUser(HttpServletRequest request) {
