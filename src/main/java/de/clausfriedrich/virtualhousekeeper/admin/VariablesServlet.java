@@ -136,7 +136,9 @@ class VariablesServlet extends HttpServlet {
 					<tr><th>Variable</th><th>Type</th><th>Value</th><th>AI may set</th><th>Send to CCU</th>\
 					<th>CCU name</th><th>Fallback (min)</th><th>Fallback value</th><th>Expiry (min)</th></tr>
 					%s</table>
-					<p class="muted">Sending to the CCU is not implemented yet; the settings are stored for later. \
+					<p class="muted">With "Send to CCU" the value is written to the CCU system variable (logic or number) \
+					and taken over from the CCU when it changes there; this needs CCU_URL. \
+					Fallback time and value are not used yet. \
 					An empty CCU name means the variable key, an empty expiry time the global default.</p>
 					<button type="submit">Save</button>
 					</form>""".formatted(PATH, table);

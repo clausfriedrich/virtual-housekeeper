@@ -5,7 +5,7 @@ package de.clausfriedrich.virtualhousekeeper.variables;
  * {@link #DEFAULT}: nothing allowed, nothing sent to the CCU.
  *
  * @param aiMaySet             the AI may set the value directly (MCP {@code set_variable})
- * @param sendToCcu            the value is written to a system variable in the CCU (not implemented yet, stored only)
+ * @param sendToCcu            the value is kept in step with a system variable in the CCU (see CcuSync)
  * @param ccuName              name of the system variable in the CCU; {@code null} means the key
  * @param fallbackMinutes      fallback time of the CCU program in minutes; {@code null} when not set
  * @param fallbackValue        fallback value of the CCU program; {@code null} when not set
