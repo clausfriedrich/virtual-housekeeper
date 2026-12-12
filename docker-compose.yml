@@ -21,9 +21,18 @@ services:
       MCP_AUTH_TOKEN: ${MCP_AUTH_TOKEN:?set MCP_AUTH_TOKEN in .env}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:?set ADMIN_PASSWORD in .env}
       ADMIN_USER: ${ADMIN_USER:-admin}
+      # CCU access; leave CCU_URL empty to run without the CCU.
+      CCU_URL: ${CCU_URL:-}
+      CCU_USER: ${CCU_USER:-}
+      CCU_PASSWORD: ${CCU_PASSWORD:-}
+      # Time zone of the trigger times and of the pages
+      TZ: ${TZ:-Europe/Berlin}
+      # Location for sunrise and sunset (optional, from .env)
+      LOCATION_LATITUDE: ${LOCATION_LATITUDE:-}
+      LOCATION_LONGITUDE: ${LOCATION_LONGITUDE:-}
       REOLINK_WEBHOOK_PORT: 8768        # webhook of the Reolink cameras, plain HTTP
     volumes:
-      - housekeeper-data:/data          # TLS certificate, configuration, logs/reolink-raw.*.log
+      - housekeeper-data:/data          # configuration, values, triggers, change log, TLS certificate, logs/reolink-raw.*.log
     ports:
       # Camera webhook, reachable from the home network on this host. Plain HTTP without login:
       # never publish it through the tunnel or a reverse proxy.

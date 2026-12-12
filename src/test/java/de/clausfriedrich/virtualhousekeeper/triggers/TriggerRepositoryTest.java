@@ -1,0 +1,113 @@
+package de.clausfriedrich.virtualhousekeeper.triggers;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Clock;
+import java.time.DayOfWeek;
+import java.time.LocalTime;
+import java.util.EnumSet;
+import java.util.List;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import de.clausfriedrich.virtualhousekeeper.variables.VariableDefinition;
+import de.clausfriedrich.virtualhousekeeper.variables.VariableRegistry;
+import de.clausfriedrich.virtualhousekeeper.variables.VariableType;
+import de.clausfriedrich.virtualhousekeeper.variables.Visibility;
+
+class TriggerRepositoryTest {
+
+	@TempDir
+	Path dataDir;
+
+	private VariableRegistry registry;
+
+	private TriggerRepository triggers;
+
+	@BeforeEach
+	void setUp() {
+		registry = VariableRegistry.open(dataDir, List.of(
+				new VariableDefinition("light.living", "Light", VariableType.BOOLEAN, null, true, Visibility.PUBLIC,
+						"false", null),
+				new VariableDefinition("dimmer", "Light", VariableType.NUMBER, null, true, Visibility.PUBLIC, null,
+						null),
+				new VariableDefinition("astro.sunset", "Astro", VariableType.STRING, null, false, Visibility.PUBLIC,
+						null, null)),
+				Clock.systemUTC());
+		triggers = TriggerRepository.open(dataDir, registry);
+	}
+
+	private static Trigger trigger(String id, String variable, String value, String endValue, Pauses pauses) {
+		return new Trigger(id, "Light living room", true, true, true, EnumSet.of(DayOfWeek.MONDAY, DayOfWeek.SUNDAY),
+				variable, value, endValue, new TimePoint(TimePoint.Kind.SUNSET, null, -30, 15),
+				new TimePoint(TimePoint.Kind.TIME, LocalTime.of(22, 30), 0, 10), pauses);
+	}
+
+	@Test
+	void booleanEndValueDefaultsToTheOpposite() {
+		Trigger saved = triggers.save(trigger("light", "light.living", "TRUE", "", null));
+
+		assertEquals("true", saved.value());
+		assertEquals("false", saved.endValue());
+	}
+
+	@Test
+	void numberNeedsAnEndValue() {
+		assertThrows(IllegalArgumentException.class, () -> triggers.save(trigger("dim", "dimmer", "0.5", "", null)));
+		assertEquals("0", triggers.save(trigger("dim", "dimmer", "0.50", "0.0", null)).endValue());
+	}
+
+	@Test
+	void rejectsUnknownOrReadOnlyVariablesAndWrongValues() {
+		assertThrows(IllegalArgumentException.class, () -> triggers.save(trigger("a", "nope", "true", "", null)));
+		assertThrows(IllegalArgumentException.class,
+				() -> triggers.save(trigger("a", "astro.sunset", "x", "y", null)));
+		assertThrows(IllegalArgumentException.class,
+				() -> triggers.save(trigger("a", "light.living", "on", "", null)));
+		assertTrue(triggers.list().isEmpty());
+	}
+
+	@Test
+	void savesAndLoadsAllFields() {
+		Trigger saved = triggers.save(trigger("light", "light.living", "true", "", new Pauses(20, 60, 5, 15)));
+		assertTrue(Files.exists(dataDir.resolve(TriggerStore.FILE)));
+
+		List<Trigger> loaded = TriggerRepository.open(dataDir, registry).list();
+
+		assertEquals(List.of(saved), loaded);
+	}
+
+	@Test
+	void replacesAndDeletes() {
+		triggers.save(trigger("light", "light.living", "true", "", null));
+		triggers.save(trigger("light", "light.living", "false", "", null));
+		assertEquals(1, triggers.list().size());
+		assertEquals("false", triggers.list().getFirst().value());
+
+		triggers.delete("light");
+		assertTrue(TriggerRepository.open(dataDir, registry).list().isEmpty());
+	}
+
+	@Test
+	void newIdsAreDerivedFromTheNameAndUnique() {
+		assertEquals("licht-kueche-ost", triggers.newId("Licht Küche (Ost)"));
+		triggers.save(trigger("light", "light.living", "true", "", null));
+		assertEquals("light-2", triggers.newId("Light"));
+	}
+
+	@Test
+	void notifiesListeners() {
+		List<String> changed = new java.util.ArrayList<>();
+		triggers.addListener(changed::add);
+		triggers.save(trigger("light", "light.living", "true", "", null));
+		triggers.delete("light");
+		assertEquals(List.of("light", "light"), changed);
+	}
+
+}

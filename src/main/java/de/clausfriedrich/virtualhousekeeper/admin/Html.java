@@ -14,11 +14,15 @@ final class Html {
 			nav a{margin-right:1rem}
 			label{display:block;margin:.8rem 0 .2rem}
 			label.check{display:flex;gap:.5rem;align-items:center}
-			input{font:inherit;padding:.4rem;width:100%;box-sizing:border-box}
+			input,select{font:inherit;padding:.4rem;width:100%;box-sizing:border-box}
+			fieldset{border:1px solid #ddd;margin:1rem 0;padding:.5rem 1rem}
+			.row{display:flex;gap:.5rem;flex-wrap:wrap}
+			.row>*{flex:1;min-width:8rem}
+			.inline{display:inline}
 			input[type=checkbox]{width:auto}
 			table{border-collapse:collapse;width:100%}
 			th,td{border-bottom:1px solid #ddd;padding:.3rem .4rem;text-align:left;vertical-align:top}
-			td input{padding:.2rem;min-width:4rem}
+			td input,td select{padding:.2rem;min-width:4rem}
 			button{font:inherit;padding:.4rem 1rem;margin-top:1rem}
 			.error{color:#b00020}
 			.ok{color:#1b5e20}
@@ -56,7 +60,7 @@ final class Html {
 	/** Navigation between the pages of the admin interface, with the logout button. */
 	static String nav(String user) {
 		return """
-				<nav><a href="/">Start</a><a href="/variables">Variables</a><a href="/settings">Settings</a>\
+				<nav><a href="/">Start</a><a href="/variables">Variables</a><a href="/triggers">Triggers</a><a href="/settings">Settings</a>\
 				<a href="/changes">Change log</a></nav>
 				<form method="post" action="/logout">
 				<p class="muted">Logged in as %s <button type="submit">Log out</button></p>
