@@ -94,6 +94,8 @@ Environment variables only, so that no addresses or keys end up in the repositor
 | `ADMIN_PUBLIC_HTTPS_PORT` | no | HTTPS port the browser uses, for the redirect; default `ADMIN_HTTPS_PORT` (image: `443`) |
 | `ADMIN_BIND_ADDRESS` | no | Address the admin interface listens on, default `0.0.0.0` |
 | `DATA_DIR` | no | Directory for persistent data (configuration, values, change log, TLS certificate), default `data` (image: `/data`) |
+| `REOLINK_WEBHOOK_PORT` | for the camera webhook | Plain HTTP port of the webhook endpoint for camera events (Compose: `8768`). Without it the endpoint does not start |
+| `REOLINK_WEBHOOK_BIND_ADDRESS` | no | Address the webhook endpoint listens on, default `0.0.0.0` |
 | `LOCATION_LATITUDE`, `LOCATION_LONGITUDE` | no | Location in degrees (north and east positive, decimal point) for the own sunrise and sunset calculation, the fallback for the astro data points of the CCU-Historian. Both or neither. Not used yet: the presence simulation that needs it is still to come |
 
 ## Admin interface
@@ -129,6 +131,41 @@ localisation follows later.
   browser exception you confirm once stays valid. A key in the older format (`BEGIN RSA PRIVATE KEY`,
   `BEGIN EC PRIVATE KEY`) can be converted with
   `openssl pkcs8 -topk8 -nocrypt -in old-key.pem -out key.pem`.
+
+## Camera webhook
+
+The Reolink cameras report detections with an HTTP POST to `POST /hooks/reolink/<camera>` on
+`REOLINK_WEBHOOK_PORT`. The camera is identified by the path, not by the body. Camera names consist
+of `a-z`, `0-9` and `-`; other paths are answered with 404.
+
+**Stage 1 (current): raw log only.** Every request is answered with 200 at once, also when the body
+is not valid JSON, and written unchanged to its own log file. Nothing is sent to the CCU yet. The
+log shows what the cameras really send (values of `alarm.type`, repetitions, `secret`, `channel`).
+
+- File: `DATA_DIR/logs/reolink-raw.0.log` (image: `/data/logs/`). At 10 MB a new file starts; the
+  older ones move to `.1.log` ... `.4.log`, five files in all. After a restart the log is continued.
+- One JSON object per line: `receivedAt` (time of the container, UTC unless `TZ` is set),
+  `camera`, `remoteAddress`, `method`, `path`, `query` (if present), `headers` (list of
+  `[name, value]`), `bodyBytes`, `truncated`, `bodyIsJson` and `body` as text (or `bodyBase64` if the
+  body is not UTF-8). Bodies over 1 MB are cut off.
+- **Home network only.** The endpoint has no login and uses plain HTTP. It runs on its own port so
+  that the Cloudflare Tunnel, which forwards only the MCP and admin ports, never serves it. Do not
+  add port 8768 to the tunnel or to a reverse proxy.
+
+Test from another computer in the home network (replace `fca032` with the host name or IP of the
+Docker host):
+
+```bash
+curl -i -X POST "http://fca032:8768/hooks/reolink/einfahrt" \
+  -H "Content-Type: application/json" \
+  -d '{"alarm":{"alarmTime":"2026-12-12 06:30:00","channel":0,"channelName":"Einfahrt","device":"Reolink","deviceModel":"RLC-810A","message":"","name":"Einfahrt","time":"2026-12-12 06:30:00","type":"PEOPLE"},"secret":"","type":"alarm"}'
+```
+
+The answer is `200` with the text `ok`; the request then appears in the log:
+
+```bash
+docker compose exec virtual-housekeeper tail -n 5 /data/logs/reolink-raw.0.log
+```
 
 ## Variables and data files
 
@@ -330,8 +367,14 @@ de.clausfriedrich.virtualhousekeeper
 │   ├── BearerTokenFilter      token check for /mcp
 │   ├── HealthServlet          /health
 │   └── HealthCheck            container health check, calls /health
-└── tools                      thin MCP layer, one class per tool, ToolSupport for shared parts
-    └── GetVersionTool         get_version
+├── tools                      thin MCP layer, one class per tool, ToolSupport for shared parts
+│   └── GetVersionTool         get_version
+└── webhook                    camera webhooks (own embedded Jetty, plain HTTP, home network only)
+    ├── WebhookConfig          REOLINK_WEBHOOK_PORT, REOLINK_WEBHOOK_BIND_ADDRESS
+    ├── WebhookServer          Jetty setup, /hooks/reolink/*
+    ├── ReolinkWebhookServlet  answers 200 at once, hands the request to the raw log
+    ├── RawWebhookRequest      one request as received
+    └── RawWebhookLog          one JSON line per request, own file with rotation
 ```
 
 ## License

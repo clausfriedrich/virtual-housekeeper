@@ -54,7 +54,8 @@ ENV MCP_TRANSPORT=http \
     DATA_DIR=/data
 
 USER mcp
-EXPOSE 8766 8080 8443
+# Camera webhook (plain HTTP, home network only) on 8768, only when REOLINK_WEBHOOK_PORT is set.
+EXPOSE 8766 8080 8443 8768
 VOLUME /data
 
 # The image contains neither curl nor wget; the check runs as a small Java class from the JAR.

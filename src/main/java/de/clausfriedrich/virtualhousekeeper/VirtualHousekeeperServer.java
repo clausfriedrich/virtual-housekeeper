@@ -1,6 +1,7 @@
 package de.clausfriedrich.virtualhousekeeper;
 
 import java.time.Clock;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -14,6 +15,8 @@ import de.clausfriedrich.virtualhousekeeper.tools.GetVersionTool;
 import de.clausfriedrich.virtualhousekeeper.tools.VariableTools;
 import de.clausfriedrich.virtualhousekeeper.variables.VariableRegistry;
 import de.clausfriedrich.virtualhousekeeper.variables.Variables;
+import de.clausfriedrich.virtualhousekeeper.webhook.WebhookConfig;
+import de.clausfriedrich.virtualhousekeeper.webhook.WebhookServer;
 import io.modelcontextprotocol.json.McpJsonDefaults;
 import io.modelcontextprotocol.json.McpJsonMapper;
 import io.modelcontextprotocol.server.McpServer;
@@ -32,7 +35,9 @@ import io.modelcontextprotocol.spec.McpSchema.ServerCapabilities;
  * (see {@link HttpTransportServer}).</li>
  * </ul>
  * Independent of the transport, the admin web interface for configuring the housekeeper starts
- * when {@code ADMIN_PASSWORD} is set (see {@link AdminConfig}, {@link AdminServer}).
+ * when {@code ADMIN_PASSWORD} is set (see {@link AdminConfig}, {@link AdminServer}), and the webhook
+ * endpoint for camera events when {@code REOLINK_WEBHOOK_PORT} is set (see {@link WebhookConfig},
+ * {@link WebhookServer}).
  * Protocol: "legacy" generation of the SDK (specification up to 2025-11-25).
  */
 public final class VirtualHousekeeperServer {
@@ -54,9 +59,11 @@ public final class VirtualHousekeeperServer {
 	public static void main(String[] args) {
 		ServerConfig serverConfig;
 		AdminConfig adminConfig;
+		WebhookConfig webhookConfig;
 		try {
 			serverConfig = ServerConfig.fromEnvironment(System.getenv());
 			adminConfig = AdminConfig.fromEnvironment(System.getenv());
+			webhookConfig = WebhookConfig.fromEnvironment(System.getenv(), adminConfig.dataDir());
 		}
 		catch (IllegalArgumentException e) {
 			log.error("Configuration error: {}", e.getMessage());
@@ -108,7 +115,33 @@ public final class VirtualHousekeeperServer {
 			}
 		}
 		startAdminInterface(adminConfig, registry);
-		log.info("{} {} started, {}, {}", SERVER_NAME, version(), serverConfig, adminConfig);
+		startWebhookEndpoint(webhookConfig);
+		log.info("{} {} started, {}, {}, {}", SERVER_NAME, version(), serverConfig, adminConfig, webhookConfig);
+	}
+
+	/** Starts the webhook endpoint for camera events if a port is configured; exits if that fails. */
+	private static void startWebhookEndpoint(WebhookConfig webhookConfig) {
+		if (!webhookConfig.enabled()) {
+			log.info("Webhook endpoint disabled: {} is not set.", WebhookConfig.ENV_PORT);
+			return;
+		}
+		WebhookServer webhook;
+		try {
+			webhook = WebhookServer.start(webhookConfig, Clock.systemUTC(), ZoneId.systemDefault());
+		}
+		catch (Exception e) {
+			log.error("Could not start the webhook endpoint: {}", e.getMessage());
+			System.exit(1);
+			return;
+		}
+		Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+			try {
+				webhook.close();
+			}
+			catch (Exception e) {
+				log.warn("Error while stopping the webhook endpoint: {}", e.getMessage());
+			}
+		}, "webhook-shutdown"));
 	}
 
 	/** Starts the admin web interface if a password is configured; exits if that fails. */

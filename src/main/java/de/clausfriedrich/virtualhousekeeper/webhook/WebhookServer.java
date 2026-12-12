@@ -1,0 +1,87 @@
+package de.clausfriedrich.virtualhousekeeper.webhook;
+
+import java.time.Clock;
+import java.time.ZoneId;
+
+import org.eclipse.jetty.ee11.servlet.ServletContextHandler;
+import org.eclipse.jetty.ee11.servlet.ServletHolder;
+import org.eclipse.jetty.server.Server;
+import org.eclipse.jetty.server.ServerConnector;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+/**
+ * Plain HTTP server for camera webhooks on its own port (see {@link WebhookConfig}).
+ * <ul>
+ * <li>{@code POST /hooks/reolink/<camera>}: see {@link ReolinkWebhookServlet}</li>
+ * </ul>
+ * No authentication yet: the endpoint is for the home network only and must not be published
+ * through the Cloudflare Tunnel or a reverse proxy.
+ */
+public final class WebhookServer implements AutoCloseable {
+
+	public static final String REOLINK_PATH = "/hooks/reolink";
+
+	private static final Logger log = LoggerFactory.getLogger(WebhookServer.class);
+
+	private final Server jetty;
+
+	private final ServerConnector connector;
+
+	private final RawWebhookLog rawLog;
+
+	private WebhookServer(Server jetty, ServerConnector connector, RawWebhookLog rawLog) {
+		this.jetty = jetty;
+		this.connector = connector;
+		this.rawLog = rawLog;
+	}
+
+	/**
+	 * Opens the raw log and starts Jetty.
+	 *
+	 * @throws Exception if the log cannot be opened or Jetty cannot start, e.g. because the port is in use
+	 */
+	public static WebhookServer start(WebhookConfig config, Clock clock, ZoneId zone) throws Exception {
+		RawWebhookLog rawLog = new RawWebhookLog(config.logFile(), RawWebhookLog.DEFAULT_LIMIT_BYTES,
+				RawWebhookLog.DEFAULT_FILE_COUNT, zone);
+
+		Server jetty = new Server();
+		ServerConnector connector = new ServerConnector(jetty);
+		connector.setHost(config.bindAddress());
+		connector.setPort(config.port());
+		jetty.addConnector(connector);
+
+		ServletContextHandler context = new ServletContextHandler();
+		context.setContextPath("/");
+		context.addServlet(new ServletHolder(new ReolinkWebhookServlet(rawLog, clock)), REOLINK_PATH + "/*");
+		jetty.setHandler(context);
+		try {
+			jetty.start();
+		}
+		catch (Exception e) {
+			jetty.stop();
+			rawLog.close();
+			throw e;
+		}
+		log.info("Webhook endpoint listening on http://{}:{}{}/<camera>, raw log {}", config.bindAddress(),
+				connector.getLocalPort(), REOLINK_PATH, config.logFile());
+		return new WebhookServer(jetty, connector, rawLog);
+	}
+
+	/** The port actually used (relevant when started with port 0). */
+	public int port() {
+		return connector.getLocalPort();
+	}
+
+	/** Stops accepting requests, then writes what is still queued and closes the log. */
+	@Override
+	public void close() throws Exception {
+		try {
+			jetty.stop();
+		}
+		finally {
+			rawLog.close();
+		}
+	}
+
+}
