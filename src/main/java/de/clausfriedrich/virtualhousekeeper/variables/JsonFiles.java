@@ -13,7 +13,7 @@ import tools.jackson.core.JacksonException;
 import tools.jackson.databind.json.JsonMapper;
 
 /** Reading and atomic writing of the JSON files in the data directory (Jackson 3 from the MCP SDK). */
-final class JsonFiles {
+public final class JsonFiles {
 
 	static final JsonMapper JSON = JsonMapper.builder().build();
 
@@ -27,7 +27,7 @@ final class JsonFiles {
 	 *                               the file is then left untouched
 	 */
 	@SuppressWarnings("unchecked")
-	static Map<String, Object> read(Path file) {
+	public static Map<String, Object> read(Path file) {
 		if (!Files.exists(file)) {
 			return null;
 		}
@@ -50,7 +50,7 @@ final class JsonFiles {
 	 * Writes the object as formatted JSON. A temporary file is written first and then moved over
 	 * the target, so a crash never leaves a half-written file behind.
 	 */
-	static void write(Path file, Object content) {
+	public static void write(Path file, Object content) {
 		try {
 			Files.createDirectories(file.toAbsolutePath().getParent());
 			Path tmp = file.resolveSibling(file.getFileName() + ".tmp");
@@ -69,7 +69,7 @@ final class JsonFiles {
 	}
 
 	@SuppressWarnings("unchecked")
-	static Map<String, Object> object(Map<String, Object> parent, String name, Path file) {
+	public static Map<String, Object> object(Map<String, Object> parent, String name, Path file) {
 		Object value = parent.get(name);
 		if (value == null) {
 			return Map.of();
@@ -80,7 +80,7 @@ final class JsonFiles {
 		return (Map<String, Object>) value;
 	}
 
-	static boolean bool(Map<String, Object> parent, String name, boolean defaultValue, Path file) {
+	public static boolean bool(Map<String, Object> parent, String name, boolean defaultValue, Path file) {
 		Object value = parent.get(name);
 		if (value == null) {
 			return defaultValue;
@@ -91,7 +91,7 @@ final class JsonFiles {
 		return b;
 	}
 
-	static Integer integer(Map<String, Object> parent, String name, Path file) {
+	public static Integer integer(Map<String, Object> parent, String name, Path file) {
 		Object value = parent.get(name);
 		if (value == null) {
 			return null;
@@ -102,7 +102,7 @@ final class JsonFiles {
 		return i;
 	}
 
-	static String string(Map<String, Object> parent, String name, Path file) {
+	public static String string(Map<String, Object> parent, String name, Path file) {
 		Object value = parent.get(name);
 		if (value == null) {
 			return null;

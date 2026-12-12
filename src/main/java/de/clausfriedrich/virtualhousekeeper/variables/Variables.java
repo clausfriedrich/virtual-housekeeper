@@ -11,9 +11,15 @@ public final class Variables {
 	private Variables() {
 	}
 
-	/** All built-in variables. Still empty: the first variables come with the housekeeper logic. */
+	/** Key of the switch of the presence simulation. */
+	public static final String PRESENCE_SIMULATION = "presence.simulation";
+
+	/** All built-in variables. */
 	public static List<VariableDefinition> builtIn() {
-		return List.of();
+		return List.of(new VariableDefinition(PRESENCE_SIMULATION, "Presence", VariableType.BOOLEAN, null, true,
+				Visibility.PUBLIC, "false", "Presence simulation is running. Triggers marked 'only during "
+						+ "simulation' switch only while this is true; switching it off sets their running windows "
+						+ "to the end value."));
 	}
 
 }

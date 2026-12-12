@@ -1,0 +1,348 @@
+package de.clausfriedrich.virtualhousekeeper.admin;
+
+import java.io.IOException;
+import java.time.DayOfWeek;
+import java.time.LocalTime;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
+import java.util.EnumSet;
+import java.util.Locale;
+import java.util.Set;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import de.clausfriedrich.virtualhousekeeper.VirtualHousekeeperServer.Housekeeper;
+import de.clausfriedrich.virtualhousekeeper.triggers.Pauses;
+import de.clausfriedrich.virtualhousekeeper.triggers.TimePoint;
+import de.clausfriedrich.virtualhousekeeper.triggers.Trigger;
+import de.clausfriedrich.virtualhousekeeper.triggers.TriggerScheduler;
+import de.clausfriedrich.virtualhousekeeper.variables.Variable;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServlet;
+import jakarta.servlet.http.HttpServletResponse;
+
+/**
+ * {@code /triggers}: the triggers with today's planned switching times, the last executed actions,
+ * and a form to create, change and delete triggers. {@code /triggers?edit=<id>} fills the form with
+ * a trigger. If the form is invalid, nothing is saved and the form is shown again as entered.
+ */
+class TriggersServlet extends HttpServlet {
+
+	private static final long serialVersionUID = 1L;
+
+	private static final Logger log = LoggerFactory.getLogger(TriggersServlet.class);
+
+	static final String PATH = "/triggers";
+
+	private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("EEE HH:mm:ss", Locale.ENGLISH);
+
+	/** The form as text, either from a stored trigger or as entered. */
+	private record Form(String id, String name, boolean active, boolean aiMayEdit, boolean onlyDuringSimulation,
+			Set<DayOfWeek> weekdays, String variable, String value, String endValue, String startKind,
+			String startTime, String startOffset, String startRandom, String endKind, String endTime, String endOffset,
+			String endRandom, boolean pauses, String minOn, String maxOn, String minPause, String maxPause) {
+
+		static Form empty() {
+			return new Form("", "", true, false, true, EnumSet.allOf(DayOfWeek.class), "", "true", "", "sunset",
+					"", "0", "0", "time", "22:30", "0", "0", false, "20", "60", "5", "15");
+		}
+
+		static Form of(Trigger t) {
+			Pauses p = t.pauses();
+			return new Form(t.id(), t.name(), t.active(), t.aiMayEdit(), t.onlyDuringSimulation(), t.weekdays(),
+					t.variable(), t.value(), t.endValue(), kind(t.start()), time(t.start()),
+					Integer.toString(t.start().offsetMinutes()), Integer.toString(t.start().randomMinutes()),
+					kind(t.end()), time(t.end()), Integer.toString(t.end().offsetMinutes()),
+					Integer.toString(t.end().randomMinutes()), p != null, p == null ? "20" : text(p.minOnMinutes()),
+					p == null ? "60" : text(p.maxOnMinutes()), p == null ? "5" : text(p.minPauseMinutes()),
+					p == null ? "15" : text(p.maxPauseMinutes()));
+		}
+
+		static Form of(HttpServletRequest r) {
+			Set<DayOfWeek> days = EnumSet.noneOf(DayOfWeek.class);
+			for (DayOfWeek day : DayOfWeek.values()) {
+				if (r.getParameter("day:" + day.name()) != null) {
+					days.add(day);
+				}
+			}
+			return new Form(p(r, "id"), p(r, "name"), r.getParameter("active") != null,
+					r.getParameter("aiMayEdit") != null, r.getParameter("onlyDuringSimulation") != null, days,
+					p(r, "variable"), p(r, "value"), p(r, "endValue"), p(r, "startKind"), p(r, "startTime"),
+					p(r, "startOffset"), p(r, "startRandom"), p(r, "endKind"), p(r, "endTime"), p(r, "endOffset"),
+					p(r, "endRandom"), r.getParameter("pauses") != null, p(r, "minOn"), p(r, "maxOn"),
+					p(r, "minPause"), p(r, "maxPause"));
+		}
+
+		Trigger toTrigger(String newId) {
+			return new Trigger(id.isBlank() ? newId : id, name, active, aiMayEdit, onlyDuringSimulation, weekdays,
+					variable, value, endValue, timePoint("start", startKind, startTime, startOffset, startRandom),
+					timePoint("end", endKind, endTime, endOffset, endRandom),
+					pauses ? new Pauses(number("shortest on phase", minOn), number("longest on phase", maxOn),
+							number("shortest pause", minPause), number("longest pause", maxPause)) : null);
+		}
+
+		private static TimePoint timePoint(String what, String kind, String time, String offset, String random) {
+			TimePoint.Kind k;
+			try {
+				k = TimePoint.Kind.valueOf(kind.toUpperCase(Locale.ROOT));
+			}
+			catch (IllegalArgumentException e) {
+				throw new IllegalArgumentException("Unknown kind of " + what + " '" + kind + "'.");
+			}
+			LocalTime t = null;
+			if (k == TimePoint.Kind.TIME) {
+				try {
+					t = LocalTime.parse(time.strip());
+				}
+				catch (DateTimeParseException e) {
+					throw new IllegalArgumentException("The " + what + " time must look like 22:30.");
+				}
+			}
+			try {
+				return new TimePoint(k, t, number(what + " offset", offset), number(what + " random scatter", random));
+			}
+			catch (IllegalArgumentException e) {
+				throw new IllegalArgumentException("The " + what + ": " + e.getMessage());
+			}
+		}
+
+		private static int number(String what, String text) {
+			if (text.isBlank()) {
+				return 0;
+			}
+			try {
+				return Integer.parseInt(text.strip());
+			}
+			catch (NumberFormatException e) {
+				throw new IllegalArgumentException("The " + what + " must be a whole number of minutes.");
+			}
+		}
+
+		private static String kind(TimePoint p) {
+			return p.kind().name().toLowerCase(Locale.ROOT);
+		}
+
+		private static String time(TimePoint p) {
+			return p.time() == null ? "" : p.time().toString();
+		}
+
+		private static String text(int value) {
+			return Integer.toString(value);
+		}
+
+		private static String p(HttpServletRequest r, String name) {
+			String value = r.getParameter(name);
+			return value == null ? "" : value;
+		}
+
+	}
+
+	private final String serverName;
+
+	private final transient Housekeeper housekeeper;
+
+	TriggersServlet(String serverName, Housekeeper housekeeper) {
+		this.serverName = serverName;
+		this.housekeeper = housekeeper;
+	}
+
+	@Override
+	protected void doGet(HttpServletRequest request, HttpServletResponse response) throws IOException {
+		String edit = request.getParameter("edit");
+		Form form = edit == null ? Form.empty()
+				: housekeeper.triggers().get(edit).map(Form::of).orElse(Form.empty());
+		send(request, response, HttpServletResponse.SC_OK, request.getParameter("saved") != null ? "Saved." : null,
+				null, form);
+	}
+
+	@Override
+	protected void doPost(HttpServletRequest request, HttpServletResponse response) throws IOException {
+		String action = request.getParameter("action");
+		Form form = Form.of(request);
+		try {
+			if ("delete".equals(action)) {
+				housekeeper.triggers().delete(form.id());
+			}
+			else {
+				housekeeper.triggers().save(form.toTrigger(housekeeper.triggers().newId(form.name())));
+			}
+		}
+		catch (IllegalArgumentException e) {
+			send(request, response, HttpServletResponse.SC_BAD_REQUEST, null, "Not saved: " + e.getMessage(), form);
+			return;
+		}
+		catch (RuntimeException e) {
+			log.error("Could not save the triggers: {}", e.getMessage());
+			send(request, response, HttpServletResponse.SC_INTERNAL_SERVER_ERROR, null,
+					"Could not save: " + e.getMessage(), form);
+			return;
+		}
+		log.info("Trigger '{}' {} by '{}'", form.id().isBlank() ? form.name() : form.id(),
+				"delete".equals(action) ? "deleted" : "saved", AdminFilter.loggedInUser(request));
+		response.sendRedirect(PATH + "?saved", HttpServletResponse.SC_SEE_OTHER);
+	}
+
+	private void send(HttpServletRequest request, HttpServletResponse response, int status, String ok, String error,
+			Form form) throws IOException {
+		TriggerScheduler.Status s = housekeeper.scheduler().status();
+		Html.send(response, status, serverName + " – Triggers", """
+				<h1>Triggers</h1>
+				%s
+				%s%s<p>Presence simulation: <strong>%s</strong> \
+				<span class="muted">(variable presence.simulation, time zone %s)</span></p>
+				%s
+				<h2>Today</h2>
+				%s
+				<h2>Last actions</h2>
+				%s
+				%s""".formatted(Html.nav(AdminFilter.loggedInUser(request)), Html.message("ok", ok),
+				Html.message("error", error), s.simulationRunning() ? "running" : "stopped",
+				Html.escape(housekeeper.zone().getId()), triggerTable(), planTable(s), historyTable(s), form(form)),
+				true);
+	}
+
+	private String triggerTable() {
+		StringBuilder rows = new StringBuilder();
+		for (Trigger t : housekeeper.triggers().list()) {
+			rows.append("""
+					<tr><td><a href="%s?edit=%s">%s</a>%s</td><td>%s</td><td>%s</td><td>%s → %s</td><td>%s</td>\
+					<td>%s</td><td>%s</td><td>%s</td></tr>
+					""".formatted(PATH, Html.escape(t.id()), Html.escape(t.name()),
+					t.active() ? "" : " <span class=\"muted\">(inactive)</span>", Html.escape(t.describeWeekdays()),
+					Html.escape(t.variable()), Html.escape(t.value()), Html.escape(t.endValue()),
+					Html.escape(t.start().describe()), Html.escape(t.end().describe()),
+					t.pauses() == null ? "" : Html.escape(t.pauses().describe()),
+					t.onlyDuringSimulation() ? "only during simulation" : "always"));
+		}
+		if (rows.isEmpty()) {
+			return "<p class=\"muted\">No triggers yet.</p>";
+		}
+		return """
+				<table>
+				<tr><th>Trigger</th><th>Days</th><th>Variable</th><th>Value</th><th>Start</th><th>End</th>\
+				<th>Pauses</th><th>Switches</th></tr>
+				%s</table>""".formatted(rows);
+	}
+
+	private String planTable(TriggerScheduler.Status s) {
+		StringBuilder sb = new StringBuilder();
+		for (TriggerScheduler.Problem p : s.problems()) {
+			sb.append(Html.message("error", p.triggerName() + ", " + p.date() + ": " + p.message()));
+		}
+		StringBuilder rows = new StringBuilder();
+		ZoneId zone = housekeeper.zone();
+		for (TriggerScheduler.PlannedAction a : s.plan()) {
+			rows.append("<tr><td>").append(TIME.format(a.time().atZone(zone))).append("</td><td>")
+				.append(Html.escape(a.triggerName())).append("</td><td>").append(Html.escape(a.kind()))
+				.append("</td><td>").append(Html.escape(a.variable())).append(" = ").append(Html.escape(a.value()))
+				.append("</td><td>").append(a.done() ? "done" : "planned").append("</td></tr>\n");
+		}
+		sb.append(rows.isEmpty() ? "<p class=\"muted\">Nothing planned today.</p>" : """
+				<table>
+				<tr><th>Time</th><th>Trigger</th><th>Action</th><th>Sets</th><th>State</th></tr>
+				%s</table>
+				<p class="muted">Random times are drawn anew every day and after every change of a trigger.</p>"""
+			.formatted(rows));
+		return sb.toString();
+	}
+
+	private String historyTable(TriggerScheduler.Status s) {
+		StringBuilder rows = new StringBuilder();
+		ZoneId zone = housekeeper.zone();
+		for (TriggerScheduler.ExecutedAction a : s.history()) {
+			rows.append("<tr><td>").append(TIME.format(a.time().atZone(zone))).append("</td><td>")
+				.append(Html.escape(a.triggerName())).append("</td><td>").append(Html.escape(a.kind()))
+				.append("</td><td>").append(Html.escape(a.variable())).append(" = ").append(Html.escape(a.value()))
+				.append("</td><td>").append(Html.escape(a.result())).append("</td></tr>\n");
+		}
+		return rows.isEmpty() ? "<p class=\"muted\">None since the start.</p>" : """
+				<table>
+				<tr><th>Time</th><th>Trigger</th><th>Action</th><th>Sets</th><th>Result</th></tr>
+				%s</table>""".formatted(rows);
+	}
+
+	private String form(Form f) {
+		boolean existing = !f.id().isBlank();
+		StringBuilder days = new StringBuilder();
+		for (DayOfWeek day : DayOfWeek.values()) {
+			String name = day.name().charAt(0) + day.name().substring(1, 3).toLowerCase(Locale.ROOT);
+			days.append("<label class=\"check\"><input type=\"checkbox\" name=\"day:").append(day.name()).append('"')
+				.append(Html.checked(f.weekdays().contains(day))).append("> ").append(name).append("</label>");
+		}
+		StringBuilder variables = new StringBuilder();
+		for (Variable v : housekeeper.registry().list()) {
+			if (v.definition().writable()) {
+				String key = v.definition().key();
+				variables.append("<option value=\"").append(Html.escape(key)).append('"')
+					.append(key.equals(f.variable()) ? " selected" : "").append('>').append(Html.escape(key))
+					.append("</option>");
+			}
+		}
+		String delete = existing ? """
+				<form method="post" action="%s"><input type="hidden" name="action" value="delete">\
+				<input type="hidden" name="id" value="%s"><button type="submit">Delete trigger</button></form>"""
+			.formatted(PATH, Html.escape(f.id())) : "";
+		return """
+				<h2>%s</h2>
+				<form method="post" action="%s">
+				<input type="hidden" name="action" value="save">
+				<input type="hidden" name="id" value="%s">
+				<label>Name<input name="name" value="%s" required></label>
+				<label class="check"><input type="checkbox" name="active"%s> Active</label>
+				<label class="check"><input type="checkbox" name="onlyDuringSimulation"%s> \
+				Only during the presence simulation</label>
+				<label class="check"><input type="checkbox" name="aiMayEdit"%s> \
+				The AI may edit times and values (stored for later; no MCP tool edits triggers yet)</label>
+				<fieldset><legend>Weekdays (the day the window starts)</legend><div class="row">%s</div></fieldset>
+				<div class="row">
+				<label>Variable<select name="variable">%s</select></label>
+				<label>Value<input name="value" value="%s"></label>
+				<label>End value<input name="endValue" value="%s" placeholder="boolean: opposite of the value">\
+				</label>
+				</div>
+				%s
+				%s
+				<fieldset><legend>Random pauses</legend>
+				<label class="check"><input type="checkbox" name="pauses"%s> \
+				On phases and pauses of random length alternate within the window</label>
+				<div class="row">
+				<label>On phase from (min)<input name="minOn" value="%s" inputmode="numeric"></label>
+				<label>to (min)<input name="maxOn" value="%s" inputmode="numeric"></label>
+				<label>Pause from (min)<input name="minPause" value="%s" inputmode="numeric"></label>
+				<label>to (min)<input name="maxPause" value="%s" inputmode="numeric"></label>
+				</div></fieldset>
+				<p class="muted">If the end lies before the start, the window ends on the next day. The random \
+				scatter shifts a time by up to ± the given minutes.</p>
+				<button type="submit">Save trigger</button>
+				</form>
+				%s""".formatted(existing ? "Edit trigger " + Html.escape(f.name()) : "New trigger", PATH,
+				Html.escape(f.id()), Html.escape(f.name()), Html.checked(f.active()),
+				Html.checked(f.onlyDuringSimulation()), Html.checked(f.aiMayEdit()), days, variables,
+				Html.escape(f.value()), Html.escape(f.endValue()),
+				timeFields("start", "Start", f.startKind(), f.startTime(), f.startOffset(), f.startRandom()),
+				timeFields("end", "End", f.endKind(), f.endTime(), f.endOffset(), f.endRandom()),
+				Html.checked(f.pauses()), Html.escape(f.minOn()), Html.escape(f.maxOn()), Html.escape(f.minPause()),
+				Html.escape(f.maxPause()), delete);
+	}
+
+	private static String timeFields(String prefix, String legend, String kind, String time, String offset,
+			String random) {
+		StringBuilder options = new StringBuilder();
+		for (TimePoint.Kind k : TimePoint.Kind.values()) {
+			String name = k.name().toLowerCase(Locale.ROOT);
+			options.append("<option value=\"").append(name).append('"').append(name.equals(kind) ? " selected" : "")
+				.append('>').append(name).append("</option>");
+		}
+		return """
+				<fieldset><legend>%s</legend><div class="row">
+				<label>Based on<select name="%sKind">%s</select></label>
+				<label>Clock time (for time)<input name="%sTime" value="%s" placeholder="22:30"></label>
+				<label>Offset (min)<input name="%sOffset" value="%s" inputmode="numeric"></label>
+				<label>Random ± (min)<input name="%sRandom" value="%s" inputmode="numeric"></label>
+				</div></fieldset>""".formatted(legend, prefix, options, prefix, Html.escape(time), prefix,
+				Html.escape(offset), prefix, Html.escape(random));
+	}
+
+}

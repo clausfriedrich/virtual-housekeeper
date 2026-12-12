@@ -18,9 +18,11 @@ import java.security.KeyStore;
 import java.security.cert.CertificateFactory;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Random;
 
 import javax.net.ssl.SNIHostName;
 import javax.net.ssl.SSLContext;
@@ -33,8 +35,11 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import de.clausfriedrich.virtualhousekeeper.VirtualHousekeeperServer.Housekeeper;
 import de.clausfriedrich.virtualhousekeeper.ccu.CcuStatus;
 import de.clausfriedrich.virtualhousekeeper.ccu.CcuSync;
+import de.clausfriedrich.virtualhousekeeper.triggers.TriggerRepository;
+import de.clausfriedrich.virtualhousekeeper.triggers.TriggerScheduler;
 import de.clausfriedrich.virtualhousekeeper.variables.ChangeSource;
 import de.clausfriedrich.virtualhousekeeper.variables.VariableDefinition;
 import de.clausfriedrich.virtualhousekeeper.variables.VariableRegistry;
@@ -84,7 +89,8 @@ class AdminServerTest {
 		@Override
 		public Optional<CcuSync.Status> status(String key) {
 			return "presence.away".equals(key)
-					? Optional.of(new CcuSync.Status(CcuSync.State.ERROR, "System variable 'Abwesend' does not exist in the CCU.", Instant.now()))
+					? Optional.of(new CcuSync.Status(CcuSync.State.ERROR,
+							"System variable 'Abwesend' does not exist in the CCU.", Instant.now()))
 					: Optional.empty();
 		}
 
@@ -106,7 +112,12 @@ class AdminServerTest {
 				new VariableDefinition("astro.sunset", "Astro", VariableType.STRING, null, false,
 						Visibility.PUBLIC, null, "Read-only")),
 				Clock.systemUTC());
-		server = AdminServer.start(config, "virtual-housekeeper", "1.2.3", registry, CCU);
+		TriggerRepository triggers = TriggerRepository.open(dataDir, registry);
+		ZoneId zone = ZoneId.of("Europe/Berlin");
+		server = AdminServer.start(config, "virtual-housekeeper", "1.2.3", new Housekeeper(registry, triggers,
+				new TriggerScheduler(registry, triggers, date -> Optional.empty(), Clock.systemUTC(), zone,
+						new Random(1)),
+				zone, CCU));
 		httpsBase = "https://127.0.0.1:" + server.httpsPort();
 
 		KeyStore trustStore = KeyStore.getInstance("PKCS12");
@@ -315,11 +326,50 @@ class AdminServerTest {
 	}
 
 	@Test
+	void ownVariablesAndTriggersCanBeCreated() throws Exception {
+		HttpClient client = browser();
+		login(client, USER, PASSWORD);
+
+		HttpResponse<String> created = post(client, httpsBase + "/variables",
+				"action=create&key=light.terrace&group=Light&type=boolean&visibility=public&description=Terrace");
+		assertEquals(303, created.statusCode(), created.body());
+		assertTrue(registry.isCustom("light.terrace"));
+		HttpResponse<String> duplicate = post(client, httpsBase + "/variables",
+				"action=create&key=light.terrace&type=boolean&visibility=public");
+		assertEquals(400, duplicate.statusCode());
+
+		HttpResponse<String> page = get(client, httpsBase + "/triggers");
+		assertEquals(200, page.statusCode());
+		assertTrue(page.body().contains("<option value=\"light.terrace\">"), page.body());
+
+		String form = "action=save&id=&name=Terrace+evening&active=on&onlyDuringSimulation=on"
+				+ "&day%3AMONDAY=on&day%3AFRIDAY=on&variable=light.terrace&value=true&endValue="
+				+ "&startKind=time&startTime=18%3A00&startOffset=0&startRandom=15"
+				+ "&endKind=time&endTime=22%3A30&endOffset=0&endRandom=10"
+				+ "&pauses=on&minOn=20&maxOn=60&minPause=5&maxPause=15";
+		HttpResponse<String> saved = post(client, httpsBase + "/triggers", form);
+		assertEquals(303, saved.statusCode(), saved.body());
+		page = get(client, httpsBase + "/triggers");
+		assertTrue(page.body().contains("Terrace evening"), page.body());
+		assertTrue(page.body().contains("18:00 \u00b115 min"), page.body());
+		assertTrue(page.body().contains("Mon, Fri"), page.body());
+
+		HttpResponse<String> invalid = post(client, httpsBase + "/triggers",
+				form.replace("startTime=18%3A00", "startTime=six"));
+		assertEquals(400, invalid.statusCode());
+		assertTrue(invalid.body().contains("must look like 22:30"), invalid.body());
+		assertTrue(invalid.body().contains("value=\"six\""), "the form keeps what was entered");
+
+		HttpResponse<String> deleted = post(client, httpsBase + "/triggers", "action=delete&id=terrace-evening");
+		assertEquals(303, deleted.statusCode());
+		assertFalse(get(client, httpsBase + "/triggers").body().contains("Terrace evening"));
+	}
+
+	@Test
 	void pagesShowTheCcuState() throws Exception {
 		HttpClient client = browser();
 		login(client, USER, PASSWORD);
-		registry.updateSettings(Map.of("presence.away",
-				new VariableSettings(false, true, "Abwesend", null, null, null)));
+		registry.updateSettings(Map.of("presence.away", new VariableSettings(false, true, "Abwesend", null, null, null)));
 
 		String variables = get(client, httpsBase + "/variables").body();
 		assertTrue(variables.contains("<th>CCU</th>"), variables);
