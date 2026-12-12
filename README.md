@@ -185,9 +185,43 @@ The Reolink cameras report detections with an HTTP POST to `POST /hooks/reolink/
 `REOLINK_WEBHOOK_PORT`. The camera is identified by the path, not by the body. Camera names consist
 of `a-z`, `0-9` and `-`; other paths are answered with 404.
 
-**Stage 1 (current): raw log only.** Every request is answered with 200 at once, also when the body
-is not valid JSON, and written unchanged to its own log file. Nothing is sent to the CCU yet. The
-log shows what the cameras really send (values of `alarm.type`, repetitions, `secret`, `channel`).
+Every request is answered with 200 at once, also when the body is not valid JSON. The body is read
+as JSON whatever the `Content-Type` (the cameras send JSON with `application/x-www-form-urlencoded`).
+
+### Variables from camera events
+
+The admin page **Cameras** (`/cameras`) holds everything, stored in `DATA_DIR/cameras.json`:
+
+- **Cameras:** the names used in the path, e.g. `keller`, `terrasse`, `einfahrt`. Events from other
+  names are logged as a warning and ignored.
+- **Camera types:** `alarm.type` → category `PERSON`, `FAHRZEUG`, `TIER` or `SONSTIGES`. Preset:
+  `PEOPLE` → PERSON, `VEHICLE` → FAHRZEUG (seen at the cameras), `MD` (motion) and `TEST` →
+  SONSTIGES. A row with an empty type catches every type not listed. Without it, types not in the
+  table (e.g. the still unknown animal type) count as SONSTIGES and are logged with their type, so
+  the table can be completed from the log. Delete the `MD` row to let motion fall under the
+  catch-all row.
+- **Assignments:** a camera and a category (PERSON, FAHRZEUG or TIER) set a writable boolean
+  variable, with a hold time (default 60 s). On an event the variable becomes true; after the hold
+  time without a further event of the same camera and category it falls back to false. Every event
+  starts the hold time again. Several assignments may share one variable; it falls back when none of
+  them is active. Optionally a number variable counts: it goes up by one every time the variable
+  turns true (per visit, not per message) and is never reset; the CCU-Historian evaluates it like a
+  meter reading. The cameras send no end message and repeat about every 20–40 s while a detection
+  lasts, so the hold time must be longer than that.
+- The hold time should be longer than the CCU-Historian's cycle for system variables
+  (`devices.device1.sysVarDataCycle`, default 30 s), otherwise short pulses are missing in the
+  history; the page warns below 60 s.
+
+To reach the CCU, create the variable on the Variables page with "Send to CCU" and the system
+variable (type logic) in the CCU; the housekeeper creates neither. The CCU sync writes only on a
+change of state, on its own thread: CCU errors are logged and never hold up the webhook. At every
+start all assigned variables are set to false and written to the CCU again, so that no variable
+hangs after a crash or a backup. Camera events are not stored; the page shows the last 20 since the
+start.
+
+### Raw log
+
+Switch on the Cameras page, on by default. Every request is written unchanged to its own log file:
 
 - File: `DATA_DIR/logs/reolink-raw.0.log` (image: `/data/logs/`). At 10 MB a new file starts; the
   older ones move to `.1.log` ... `.4.log`, five files in all. After a restart the log is continued.
@@ -502,6 +536,12 @@ de.clausfriedrich.virtualhousekeeper
 │   ├── BearerTokenFilter      token check for /mcp
 │   ├── HealthServlet          /health
 │   └── HealthCheck            container health check, calls /health
+├── cameras                    camera events → variables (source-independent)
+│   ├── CameraEventSource      interface of an event source; the webhook is the only one so far
+│   ├── CameraPipeline         normalize, filter, hold time, reset at start
+│   ├── HoldTimers             hold times without threads or clock (testable)
+│   ├── CameraRepository, CameraStore, CameraSettings   cameras.json
+│   └── CameraCategory, CameraDetection, CameraEvent
 ├── tools                      thin MCP layer, one class per tool, ToolSupport for shared parts
 │   ├── GetVersionTool         get_version
 │   ├── VariableTools          list_variables, get_variable, set_variable
@@ -509,7 +549,9 @@ de.clausfriedrich.virtualhousekeeper
 └── webhook                    camera webhooks (own embedded Jetty, plain HTTP, home network only)
     ├── WebhookConfig          REOLINK_WEBHOOK_PORT, REOLINK_WEBHOOK_BIND_ADDRESS
     ├── WebhookServer          Jetty setup, /hooks/reolink/*
-    ├── ReolinkWebhookServlet  answers 200 at once, hands the request to the raw log
+    ├── ReolinkWebhookServlet  answers 200 at once, hands the request to the raw log and the pipeline
+    ├── ReolinkWebhookSource   the webhook as CameraEventSource
+    ├── ReolinkPayload         alarm.type and alarm.alarmTime from the body
     ├── RawWebhookRequest      one request as received
     └── RawWebhookLog          one JSON line per request, own file with rotation
 ```

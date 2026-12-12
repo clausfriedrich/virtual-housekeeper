@@ -122,6 +122,7 @@ public final class AdminServer implements AutoCloseable {
 		context.addServlet(new ServletHolder(new EventLogServlet(serverName, housekeeper.logDirectory(),
 				housekeeper.zone())), EventLogServlet.PATH);
 		context.addServlet(new ServletHolder(new TriggersServlet(serverName, housekeeper)), TriggersServlet.PATH);
+		context.addServlet(new ServletHolder(new CamerasServlet(serverName, housekeeper)), CamerasServlet.PATH);
 
 		// Requests on the HTTP connector (not secure) are redirected to HTTPS before reaching the context.
 		jetty.setHandler(new SecuredRedirectHandler(context));

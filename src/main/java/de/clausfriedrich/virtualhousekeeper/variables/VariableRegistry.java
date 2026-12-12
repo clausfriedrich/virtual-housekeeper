@@ -312,15 +312,37 @@ public final class VariableRegistry {
 		log.info("{} set '{}' to {}", triggerName == null ? source : source + " '" + triggerName + "'", key,
 				secret ? MASKED : newValue);
 		Variable result = snapshot(definition);
-		for (BiConsumer<Variable, ChangeSource> listener : changeListeners) {
-			try {
-				listener.accept(result, source);
-			}
-			catch (RuntimeException e) {
-				log.warn("Change listener failed for '{}': {}", key, e.toString());
+		notifyListeners(result, source);
+		return result;
+	}
+
+	/**
+	 * Like {@link #set(String, String, ChangeSource)}, but if the value does not change, the listeners
+	 * are told anyway (nothing is saved or logged). The CCU sync then writes the value again. Used at
+	 * the start to bring back values that may hang in the CCU, e.g. after a crash.
+	 */
+	public synchronized Variable setAndResend(String key, String rawValue, ChangeSource source) {
+		VariableDefinition definition = definitions.get(key);
+		if (definition != null && definition.writable()) {
+			String newValue = definition.type().normalize(rawValue);
+			if (newValue.equals(valueOf(definition).value())) {
+				Variable result = snapshot(definition);
+				notifyListeners(result, source);
+				return result;
 			}
 		}
-		return result;
+		return set(key, rawValue, source);
+	}
+
+	private void notifyListeners(Variable variable, ChangeSource source) {
+		for (BiConsumer<Variable, ChangeSource> listener : changeListeners) {
+			try {
+				listener.accept(variable, source);
+			}
+			catch (RuntimeException e) {
+				log.warn("Change listener failed for '{}': {}", variable.definition().key(), e.toString());
+			}
+		}
 	}
 
 	/**

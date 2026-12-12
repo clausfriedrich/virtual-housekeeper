@@ -15,6 +15,8 @@ import org.slf4j.LoggerFactory;
 import de.clausfriedrich.virtualhousekeeper.admin.AdminConfig;
 import de.clausfriedrich.virtualhousekeeper.admin.AdminServer;
 import de.clausfriedrich.virtualhousekeeper.astro.Location;
+import de.clausfriedrich.virtualhousekeeper.cameras.CameraPipeline;
+import de.clausfriedrich.virtualhousekeeper.cameras.CameraRepository;
 import de.clausfriedrich.virtualhousekeeper.ccu.CcuConfig;
 import de.clausfriedrich.virtualhousekeeper.ccu.CcuStatus;
 import de.clausfriedrich.virtualhousekeeper.ccu.CcuSync;
@@ -31,8 +33,8 @@ import de.clausfriedrich.virtualhousekeeper.triggers.TriggerRepository;
 import de.clausfriedrich.virtualhousekeeper.triggers.TriggerScheduler;
 import de.clausfriedrich.virtualhousekeeper.variables.VariableRegistry;
 import de.clausfriedrich.virtualhousekeeper.variables.Variables;
+import de.clausfriedrich.virtualhousekeeper.webhook.ReolinkWebhookSource;
 import de.clausfriedrich.virtualhousekeeper.webhook.WebhookConfig;
-import de.clausfriedrich.virtualhousekeeper.webhook.WebhookServer;
 import io.modelcontextprotocol.json.McpJsonDefaults;
 import io.modelcontextprotocol.json.McpJsonMapper;
 import io.modelcontextprotocol.server.McpServer;
@@ -74,19 +76,29 @@ public final class VirtualHousekeeperServer {
 	/**
 	 * Everything the MCP tools and the admin interface work on.
 	 *
-	 * @param ccu          state of the CCU connection, {@link CcuStatus#DISABLED} without CCU
-	 * @param logDirectory directory of the log files ({@code DATA_DIR/logs}), {@code null} if unknown
+	 * @param ccu            state of the CCU connection, {@link CcuStatus#DISABLED} without CCU
+	 * @param logDirectory   directory of the log files ({@code DATA_DIR/logs}), {@code null} if unknown
+	 * @param cameras        camera settings, {@code null} in tests without cameras
+	 * @param cameraPipeline camera events and hold times, {@code null} in tests without cameras
+	 * @param webhookEnabled whether the webhook endpoint for the cameras runs
 	 */
 	public record Housekeeper(VariableRegistry registry, TriggerRepository triggers, TriggerScheduler scheduler,
-			ZoneId zone, CcuStatus ccu, Path logDirectory) {
+			ZoneId zone, CcuStatus ccu, Path logDirectory, CameraRepository cameras, CameraPipeline cameraPipeline,
+			boolean webhookEnabled) {
 
-		/** Without log directory. */
+		/** Without cameras. */
+		public Housekeeper(VariableRegistry registry, TriggerRepository triggers, TriggerScheduler scheduler,
+				ZoneId zone, CcuStatus ccu, Path logDirectory) {
+			this(registry, triggers, scheduler, zone, ccu, logDirectory, null, null, false);
+		}
+
+		/** Without log directory and cameras. */
 		public Housekeeper(VariableRegistry registry, TriggerRepository triggers, TriggerScheduler scheduler,
 				ZoneId zone, CcuStatus ccu) {
 			this(registry, triggers, scheduler, zone, ccu, null);
 		}
 
-		/** Without CCU and log directory. */
+		/** Without CCU, log directory and cameras. */
 		public Housekeeper(VariableRegistry registry, TriggerRepository triggers, TriggerScheduler scheduler,
 				ZoneId zone) {
 			this(registry, triggers, scheduler, zone, CcuStatus.DISABLED, null);
@@ -151,8 +163,13 @@ public final class VirtualHousekeeperServer {
 			}
 			TriggerScheduler scheduler = new TriggerScheduler(registry, triggers,
 					SunTimesSource.calculated(location, zone.zone()), Clock.systemUTC(), zone.zone(), new Random());
-			housekeeper = new Housekeeper(registry, triggers, scheduler, zone.zone(),
-					startCcuSync(ccuConfig, registry, shutdown), adminConfig.dataDir().resolve(LOG_DIRECTORY));
+			CameraRepository cameras = CameraRepository.open(adminConfig.dataDir(), registry);
+			CcuStatus ccu = startCcuSync(ccuConfig, registry, shutdown);
+			// After the CCU sync, so that resetting the camera variables reaches the CCU.
+			CameraPipeline cameraPipeline = CameraPipeline.start(cameras, registry);
+			shutdown.add("camera events", cameraPipeline::close);
+			housekeeper = new Housekeeper(registry, triggers, scheduler, zone.zone(), ccu,
+					adminConfig.dataDir().resolve(LOG_DIRECTORY), cameras, cameraPipeline, webhookConfig.enabled());
 		}
 		catch (RuntimeException e) {
 			log.error("Cannot load the configuration from {}: {}", adminConfig.dataDir(),
@@ -188,7 +205,7 @@ public final class VirtualHousekeeperServer {
 			}
 		}
 		startAdminInterface(adminConfig, housekeeper, shutdown);
-		startWebhookEndpoint(webhookConfig, zone, shutdown);
+		startWebhookEndpoint(webhookConfig, zone, housekeeper, shutdown);
 		housekeeper.scheduler().start();
 		shutdown.add("trigger scheduler", housekeeper.scheduler()::close);
 		log.info("{} {} started, {}, {}, {}, {}", SERVER_NAME, version(), serverConfig, adminConfig, ccuConfig,
@@ -210,16 +227,20 @@ public final class VirtualHousekeeperServer {
 		return sync;
 	}
 
-	/** Starts the webhook endpoint for camera events if a port is configured; exits if that fails. */
+	/**
+	 * Starts the webhook endpoint for camera events if a port is configured; exits if that fails.
+	 * The detections go to the camera pipeline.
+	 */
 	private static void startWebhookEndpoint(WebhookConfig webhookConfig, TimeZoneSetting.Resolved zone,
-			ShutdownSequence shutdown) {
+			Housekeeper housekeeper, ShutdownSequence shutdown) {
 		if (!webhookConfig.enabled()) {
 			log.info("Webhook endpoint disabled: {} is not set.", WebhookConfig.ENV_PORT);
 			return;
 		}
-		WebhookServer webhook;
+		ReolinkWebhookSource webhook = new ReolinkWebhookSource(webhookConfig, Clock.systemUTC(), zone.zone(),
+				() -> housekeeper.cameras().settings().rawLog());
 		try {
-			webhook = WebhookServer.start(webhookConfig, Clock.systemUTC(), zone.zone());
+			webhook.start(housekeeper.cameraPipeline());
 		}
 		catch (Exception e) {
 			log.error("Could not start the webhook endpoint: {}", DataDirectory.describe(e));

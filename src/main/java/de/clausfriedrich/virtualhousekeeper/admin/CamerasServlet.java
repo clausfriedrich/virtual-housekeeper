@@ -1,0 +1,387 @@
+package de.clausfriedrich.virtualhousekeeper.admin;
+
+import java.io.IOException;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import de.clausfriedrich.virtualhousekeeper.VirtualHousekeeperServer.Housekeeper;
+import de.clausfriedrich.virtualhousekeeper.cameras.CameraCategory;
+import de.clausfriedrich.virtualhousekeeper.cameras.CameraEvent;
+import de.clausfriedrich.virtualhousekeeper.cameras.CameraPipeline;
+import de.clausfriedrich.virtualhousekeeper.cameras.CameraSettings;
+import de.clausfriedrich.virtualhousekeeper.variables.Variable;
+import de.clausfriedrich.virtualhousekeeper.variables.VariableType;
+import jakarta.servlet.http.HttpServlet;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+
+/**
+ * {@code /cameras}: the cameras, the table camera type → category, which variable a camera and
+ * category set with which hold time, the raw log switch, and what is active right now. Every form
+ * saves the whole settings; if they are invalid, nothing is saved.
+ */
+class CamerasServlet extends HttpServlet {
+
+	private static final long serialVersionUID = 1L;
+
+	private static final Logger log = LoggerFactory.getLogger(CamerasServlet.class);
+
+	static final String PATH = "/cameras";
+
+	private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("EEE HH:mm:ss", Locale.ENGLISH);
+
+	private final String serverName;
+
+	private final transient Housekeeper housekeeper;
+
+	CamerasServlet(String serverName, Housekeeper housekeeper) {
+		this.serverName = serverName;
+		this.housekeeper = housekeeper;
+	}
+
+	@Override
+	protected void doGet(HttpServletRequest request, HttpServletResponse response) throws IOException {
+		send(request, response, HttpServletResponse.SC_OK, request.getParameter("saved") != null ? "Saved." : null,
+				null);
+	}
+
+	@Override
+	protected void doPost(HttpServletRequest request, HttpServletResponse response) throws IOException {
+		if (housekeeper.cameras() == null) {
+			response.sendError(HttpServletResponse.SC_NOT_FOUND);
+			return;
+		}
+		String action = p(request, "action");
+		try {
+			housekeeper.cameras().save(apply(housekeeper.cameras().settings(), action, request));
+		}
+		catch (IllegalArgumentException e) {
+			send(request, response, HttpServletResponse.SC_BAD_REQUEST, null, "Not saved: " + e.getMessage());
+			return;
+		}
+		catch (RuntimeException e) {
+			log.error("Could not save the camera settings: {}", e.getMessage());
+			send(request, response, HttpServletResponse.SC_INTERNAL_SERVER_ERROR, null,
+					"Could not save: " + e.getMessage());
+			return;
+		}
+		log.info("Camera settings changed ({}) by '{}'", action, AdminFilter.loggedInUser(request));
+		response.sendRedirect(PATH + "?saved", HttpServletResponse.SC_SEE_OTHER);
+	}
+
+	/** The settings after one form; checks follow in the repository. */
+	static CameraSettings apply(CameraSettings s, String action, HttpServletRequest r) {
+		List<String> cameras = new ArrayList<>(s.cameras());
+		Map<String, CameraCategory> types = new LinkedHashMap<>(s.types());
+		List<CameraSettings.Assignment> assignments = new ArrayList<>(s.assignments());
+		boolean rawLog = s.rawLog();
+		switch (action) {
+			case "addCamera" -> {
+				String name = p(r, "camera").strip();
+				if (cameras.contains(name)) {
+					throw new IllegalArgumentException("Camera '" + name + "' exists already.");
+				}
+				cameras.add(name);
+			}
+			case "deleteCamera" -> {
+				String name = p(r, "camera");
+				cameras.remove(name);
+				assignments.removeIf(a -> a.camera().equals(name));
+			}
+			case "saveType" -> {
+				// An empty type is the catch-all row for every type not listed.
+				types.put(CameraSettings.normalizeType(p(r, "type")), category(p(r, "category")));
+			}
+			case "deleteType" -> types.remove(p(r, "type"));
+			case "saveAssignment" -> {
+				String camera = p(r, "camera");
+				CameraCategory category = category(p(r, "category"));
+				int hold;
+				try {
+					hold = Integer.parseInt(p(r, "holdSeconds").strip());
+				}
+				catch (NumberFormatException e) {
+					throw new IllegalArgumentException("The hold time must be a whole number of seconds.");
+				}
+				CameraSettings.Assignment assignment = new CameraSettings.Assignment(camera, category,
+						p(r, "variable"), hold, p(r, "counterVariable"));
+				int index = indexOf(assignments, camera, category);
+				if (index >= 0) {
+					assignments.set(index, assignment);
+				}
+				else {
+					assignments.add(assignment);
+				}
+			}
+			case "deleteAssignment" -> {
+				int index = indexOf(assignments, p(r, "camera"), category(p(r, "category")));
+				if (index >= 0) {
+					assignments.remove(index);
+				}
+			}
+			case "rawLog" -> rawLog = r.getParameter("rawLog") != null;
+			default -> throw new IllegalArgumentException("Unknown action '" + action + "'.");
+		}
+		return new CameraSettings(cameras, types, assignments, rawLog);
+	}
+
+	private static int indexOf(List<CameraSettings.Assignment> list, String camera, CameraCategory category) {
+		for (int i = 0; i < list.size(); i++) {
+			if (list.get(i).camera().equals(camera) && list.get(i).category() == category) {
+				return i;
+			}
+		}
+		return -1;
+	}
+
+	private static CameraCategory category(String name) {
+		try {
+			return CameraCategory.valueOf(name.strip().toUpperCase(Locale.ROOT));
+		}
+		catch (IllegalArgumentException e) {
+			throw new IllegalArgumentException("Unknown category '" + name + "'.");
+		}
+	}
+
+	private static String p(HttpServletRequest r, String name) {
+		String value = r.getParameter(name);
+		return value == null ? "" : value;
+	}
+
+	// --- page ------------------------------------------------------------------------------------
+
+	private void send(HttpServletRequest request, HttpServletResponse response, int status, String ok, String error)
+			throws IOException {
+		String body;
+		if (housekeeper.cameras() == null) {
+			body = "<h1>Cameras</h1>\n" + Html.nav(AdminFilter.loggedInUser(request))
+					+ "<p class=\"muted\">Cameras are not available.</p>";
+		}
+		else {
+			CameraSettings s = housekeeper.cameras().settings();
+			body = """
+					<h1>Cameras</h1>
+					%s
+					%s%s%s
+					<h2>Now</h2>
+					%s
+					<h2>Last events</h2>
+					%s
+					<h2>Cameras</h2>
+					%s
+					<h2>Assignments</h2>
+					%s
+					<h2>Camera types</h2>
+					%s
+					<h2>Raw log</h2>
+					%s""".formatted(Html.nav(AdminFilter.loggedInUser(request)), Html.message("ok", ok),
+					Html.message("error", error), endpointHint(), activeTable(), recentTable(), camerasSection(s),
+					assignmentsSection(s), typesSection(s), rawLogSection(s));
+		}
+		Html.send(response, status, serverName + " – Cameras", body, true);
+	}
+
+	private String endpointHint() {
+		if (!housekeeper.webhookEnabled()) {
+			return Html.message("warning",
+					"The webhook endpoint is off: set REOLINK_WEBHOOK_PORT (Compose: 8768) to receive camera events.");
+		}
+		return "<p class=\"muted\">Cameras send to http://&lt;host&gt;:&lt;port&gt;/hooks/reolink/&lt;camera&gt; "
+				+ "(home network only). Only PERSON, FAHRZEUG and TIER set variables.</p>\n";
+	}
+
+	private String activeTable() {
+		CameraPipeline pipeline = housekeeper.cameraPipeline();
+		List<CameraPipeline.ActiveHold> active = pipeline == null ? List.of() : pipeline.active();
+		if (active.isEmpty()) {
+			return "<p class=\"muted\">Nothing active.</p>";
+		}
+		StringBuilder rows = new StringBuilder();
+		Instant now = Instant.now();
+		for (CameraPipeline.ActiveHold a : active) {
+			long left = Math.max(0, Duration.between(now, a.until()).toSeconds());
+			rows.append("<tr><td>").append(Html.escape(a.camera())).append("</td><td>").append(a.category())
+				.append("</td><td>").append(Html.escape(a.variable())).append("</td><td>").append(left)
+				.append(" s</td></tr>\n");
+		}
+		return """
+				<table>
+				<tr><th>Camera</th><th>Category</th><th>Variable</th><th>Falls back in</th></tr>
+				%s</table>""".formatted(rows);
+	}
+
+	private String recentTable() {
+		CameraPipeline pipeline = housekeeper.cameraPipeline();
+		List<CameraEvent> events = pipeline == null ? List.of() : pipeline.recentEvents();
+		if (events.isEmpty()) {
+			return "<p class=\"muted\">None since the start.</p>";
+		}
+		ZoneId zone = housekeeper.zone();
+		StringBuilder rows = new StringBuilder();
+		for (CameraEvent e : events) {
+			rows.append("<tr><td>").append(TIME.format(e.receivedAt().atZone(zone))).append("</td><td>")
+				.append(Html.escape(e.camera())).append("</td><td>").append(Html.escape(e.type())).append("</td><td>")
+				.append(e.category()).append("</td><td class=\"muted\">").append(Html.escape(e.cameraTime()))
+				.append("</td></tr>\n");
+		}
+		return """
+				<table>
+				<tr><th>Received</th><th>Camera</th><th>Type</th><th>Category</th><th>Camera time</th></tr>
+				%s</table>
+				<p class="muted">Kept in memory only, not stored.</p>""".formatted(rows);
+	}
+
+	private String camerasSection(CameraSettings s) {
+		StringBuilder rows = new StringBuilder();
+		for (String camera : s.cameras()) {
+			rows.append("<tr><td>").append(Html.escape(camera)).append("</td><td>").append(hidden("deleteCamera",
+					"<input type=\"hidden\" name=\"camera\" value=\"" + Html.escape(camera) + "\">",
+					"Delete (and its assignments)")).append("</td></tr>\n");
+		}
+		String table = rows.isEmpty() ? "<p class=\"muted\">No cameras yet.</p>" : """
+				<table>
+				<tr><th>Name (last part of the webhook path)</th><th></th></tr>
+				%s</table>""".formatted(rows);
+		return table + """
+				<form method="post" action="%s"><input type="hidden" name="action" value="addCamera">
+				<div class="row"><label>New camera<input name="camera" placeholder="keller" required \
+				pattern="[a-z0-9\\-]{1,64}"></label></div>
+				<button type="submit">Add camera</button></form>""".formatted(PATH);
+	}
+
+	private String assignmentsSection(CameraSettings s) {
+		StringBuilder rows = new StringBuilder();
+		boolean shortHold = false;
+		for (CameraSettings.Assignment a : s.assignments()) {
+			Variable v = housekeeper.registry().get(a.variable()).orElse(null);
+			String note = v == null ? " <span class=\"error\">(unknown variable)</span>"
+					: v.settings().sendToCcu() ? "" : " <span class=\"muted\">(not sent to the CCU)</span>";
+			shortHold |= a.holdSeconds() < CameraSettings.DEFAULT_HOLD_SECONDS;
+			rows.append("<tr><td>").append(Html.escape(a.camera())).append("</td><td>").append(a.category())
+				.append("</td><td>").append(Html.escape(a.variable())).append(note).append("</td><td>")
+				.append(a.holdSeconds()).append(" s</td><td>")
+				.append(a.counterVariable() == null ? "<span class=\"muted\">none</span>"
+						: Html.escape(a.counterVariable()))
+				.append("</td><td>")
+				.append(hidden("deleteAssignment", "<input type=\"hidden\" name=\"camera\" value=\""
+						+ Html.escape(a.camera()) + "\"><input type=\"hidden\" name=\"category\" value=\""
+						+ a.category() + "\">", "Delete"))
+				.append("</td></tr>\n");
+		}
+		StringBuilder sb = new StringBuilder();
+		sb.append(rows.isEmpty() ? "<p class=\"muted\">No assignments yet.</p>" : """
+				<table>
+				<tr><th>Camera</th><th>Category</th><th>Variable</th><th>Hold time</th><th>Counter</th><th></th></tr>
+				%s</table>""".formatted(rows));
+		if (shortHold) {
+			sb.append(Html.message("warning", "A hold time below " + CameraSettings.DEFAULT_HOLD_SECONDS
+					+ " s may be shorter than the CCU-Historian's cycle for system variables "
+					+ "(sysVarDataCycle, default 30 s): short pulses can then be missing in the history."));
+		}
+		if (s.cameras().isEmpty()) {
+			sb.append("<p class=\"muted\">Add a camera first.</p>");
+			return sb.toString();
+		}
+		StringBuilder cameras = new StringBuilder();
+		for (String camera : s.cameras()) {
+			cameras.append(option(camera, camera));
+		}
+		StringBuilder categories = new StringBuilder();
+		for (CameraCategory c : CameraCategory.values()) {
+			if (c.triggers()) {
+				categories.append(option(c.name(), c.name()));
+			}
+		}
+		StringBuilder variables = new StringBuilder();
+		for (Variable v : housekeeper.registry().list()) {
+			if (v.definition().writable() && v.definition().type() == VariableType.BOOLEAN) {
+				String key = v.definition().key();
+				variables.append(option(key, key + (v.settings().sendToCcu() ? "" : " (not sent to the CCU)")));
+			}
+		}
+		if (variables.isEmpty()) {
+			sb.append("<p class=\"muted\">No writable boolean variable yet: create one on the Variables page.</p>");
+			return sb.toString();
+		}
+		StringBuilder counters = new StringBuilder(option("", "none"));
+		for (Variable v : housekeeper.registry().list()) {
+			if (v.definition().writable() && v.definition().type() == VariableType.NUMBER) {
+				String key = v.definition().key();
+				counters.append(option(key, key + (v.settings().sendToCcu() ? "" : " (not sent to the CCU)")));
+			}
+		}
+		sb.append("""
+				<form method="post" action="%s"><input type="hidden" name="action" value="saveAssignment">
+				<div class="row">
+				<label>Camera<select name="camera">%s</select></label>
+				<label>Category<select name="category">%s</select></label>
+				<label>Variable (boolean)<select name="variable">%s</select></label>
+				<label>Hold time (s)<input name="holdSeconds" value="%d" inputmode="numeric"></label>
+				<label>Counter (number, optional)<select name="counterVariable">%s</select></label>
+				</div>
+				<p class="muted">The variable is set to true on a detection and falls back to false after the hold \
+				time without a further detection of the same camera and category. The counter goes up by one every time \
+				the variable turns true (per visit, not per message) and is never reset. An existing assignment of the \
+				same camera and category is replaced.</p>
+				<button type="submit">Save assignment</button></form>""".formatted(PATH, cameras, categories,
+				variables, CameraSettings.DEFAULT_HOLD_SECONDS, counters));
+		return sb.toString();
+	}
+
+	private String typesSection(CameraSettings s) {
+		StringBuilder rows = new StringBuilder();
+		s.types().entrySet().stream().sorted(Map.Entry.comparingByKey()).forEach(e -> rows.append("<tr><td>")
+			.append(e.getKey().equals(CameraSettings.ANY_OTHER_TYPE) ? "<em>any other type</em>"
+					: Html.escape(e.getKey()))
+			.append("</td><td>").append(e.getValue()).append("</td><td>")
+			.append(hidden("deleteType",
+					"<input type=\"hidden\" name=\"type\" value=\"" + Html.escape(e.getKey()) + "\">", "Delete"))
+			.append("</td></tr>\n"));
+		StringBuilder categories = new StringBuilder();
+		for (CameraCategory c : CameraCategory.values()) {
+			categories.append(option(c.name(), c.name()));
+		}
+		return """
+				<table>
+				<tr><th>Camera type (alarm.type)</th><th>Category</th><th></th></tr>
+				%s</table>
+				<p class="muted">Types not listed count as SONSTIGES and are only logged; the last events above \
+				show the type a camera sent. A row with an empty type catches every type not listed (MD and TEST \
+				are listed as SONSTIGES, so motion and test messages stay off unless you delete their rows).</p>
+				<form method="post" action="%s"><input type="hidden" name="action" value="saveType">
+				<div class="row">
+				<label>Type (empty: any other type)<input name="type" placeholder="DOG_CAT"></label>
+				<label>Category<select name="category">%s</select></label>
+				</div>
+				<button type="submit">Save type</button></form>""".formatted(rows, PATH, categories);
+	}
+
+	private String rawLogSection(CameraSettings s) {
+		return """
+				<form method="post" action="%s"><input type="hidden" name="action" value="rawLog">
+				<label class="check"><input type="checkbox" name="rawLog"%s> Write every webhook request unchanged \
+				to logs/reolink-raw.*.log</label>
+				<button type="submit">Save</button></form>""".formatted(PATH, Html.checked(s.rawLog()));
+	}
+
+	private static String hidden(String action, String fields, String label) {
+		return "<form class=\"inline\" method=\"post\" action=\"" + PATH + "\"><input type=\"hidden\" name=\"action\" "
+				+ "value=\"" + action + "\">" + fields + "<button type=\"submit\">" + Html.escape(label)
+				+ "</button></form>";
+	}
+
+	private static String option(String value, String label) {
+		return "<option value=\"" + Html.escape(value) + "\">" + Html.escape(label) + "</option>";
+	}
+
+}
