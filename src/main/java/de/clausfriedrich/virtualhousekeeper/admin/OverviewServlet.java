@@ -116,7 +116,9 @@ class OverviewServlet extends HttpServlet {
 		groups.forEach((group, list) -> {
 			list.sort(Comparator.comparing(v -> v.definition().key()));
 			html.append("<h2>").append(Html.escape(group.isEmpty() ? "Other" : group)).append("</h2>\n");
-			html.append("<table><tr><th>Variable</th><th>Value</th><th>CCU</th><th>Description</th></tr>");
+			// Same column widths in every group
+			html.append("<table style=\"table-layout:fixed\"><tr><th style=\"width:25%\">Variable</th>"
+					+ "<th style=\"width:15%\">Value</th><th style=\"width:15%\">CCU</th><th>Description</th></tr>");
 			for (Variable v : list) {
 				VariableDefinition d = v.definition();
 				String value = v.displayValue() + (d.unit().isEmpty() || v.displayValue().isEmpty() ? "" : " " + d.unit());
