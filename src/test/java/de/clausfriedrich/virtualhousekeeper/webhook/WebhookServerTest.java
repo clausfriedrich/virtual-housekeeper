@@ -50,9 +50,11 @@ class WebhookServerTest {
 
 	private volatile boolean rawLog = true;
 
+	private final WebhookActivity activity = new WebhookActivity();
+
 	private WebhookServer start() throws Exception {
 		WebhookConfig config = new WebhookConfig(true, "127.0.0.1", 0, dataDir.resolve("logs/reolink-raw.log"));
-		return WebhookServer.start(config, CLOCK, ZoneId.of("Europe/Berlin"), detections::add, () -> rawLog);
+		return WebhookServer.start(config, CLOCK, ZoneId.of("Europe/Berlin"), detections::add, () -> rawLog, activity);
 	}
 
 	private HttpResponse<String> post(WebhookServer server, String path, byte[] body) throws Exception {
@@ -103,6 +105,19 @@ class WebhookServerTest {
 		}
 		assertTrue(testHeader, "custom header logged");
 		assertTrue(contentType, "content type logged");
+	}
+
+	@Test
+	void activityShowsRunningServerAndLastRequest() throws Exception {
+		try (WebhookServer server = start()) {
+			assertTrue(activity.running());
+			assertNull(activity.lastRequest());
+			assertEquals(404, post(server, "/hooks/reolink/", new byte[0]).statusCode());
+			assertNull(activity.lastRequest(), "a request without camera does not count");
+			post(server, "/hooks/reolink/einfahrt", SAMPLE.getBytes(StandardCharsets.UTF_8));
+			assertEquals(CLOCK.instant(), activity.lastRequest());
+		}
+		assertFalse(activity.running());
 	}
 
 	@Test

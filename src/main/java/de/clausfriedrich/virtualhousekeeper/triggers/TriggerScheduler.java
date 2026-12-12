@@ -122,6 +122,9 @@ public final class TriggerScheduler implements AutoCloseable {
 
 	private ScheduledExecutorService executor;
 
+	/** End of the last tick that ran through without an error; {@code null} before the first one. */
+	private volatile Instant lastTick;
+
 	/**
 	 * @param registry the variables to set
 	 * @param triggers the triggers; changes are picked up at once
@@ -200,6 +203,16 @@ public final class TriggerScheduler implements AutoCloseable {
 			}
 			execute(w.trigger(), last, now);
 		}
+		lastTick = clock.instant();
+	}
+
+	/**
+	 * When the last tick ran through without an error, {@code null} before the first one. The status
+	 * endpoint uses it to see whether the scheduler still runs. Not synchronized, so that it answers
+	 * even while a tick hangs.
+	 */
+	public Instant lastTick() {
+		return lastTick;
 	}
 
 	/** Sets {@value Variables#PRESENCE_SIMULATION} and applies the change at once. */

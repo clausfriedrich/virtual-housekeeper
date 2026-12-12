@@ -34,19 +34,23 @@ public final class WebhookServer implements AutoCloseable {
 
 	private final RawWebhookLog rawLog;
 
-	private WebhookServer(Server jetty, ServerConnector connector, RawWebhookLog rawLog) {
+	private final WebhookActivity activity;
+
+	private WebhookServer(Server jetty, ServerConnector connector, RawWebhookLog rawLog, WebhookActivity activity) {
 		this.jetty = jetty;
 		this.connector = connector;
 		this.rawLog = rawLog;
+		this.activity = activity;
 	}
 
 	/**
 	 * Opens the raw log and starts Jetty.
 	 *
+	 * @param activity notes whether the server runs and when the last request arrived
 	 * @throws Exception if the log cannot be opened or Jetty cannot start, e.g. because the port is in use
 	 */
 	public static WebhookServer start(WebhookConfig config, Clock clock, ZoneId zone, Consumer<CameraDetection> sink,
-			BooleanSupplier rawLogEnabled) throws Exception {
+			BooleanSupplier rawLogEnabled, WebhookActivity activity) throws Exception {
 		RawWebhookLog rawLog = new RawWebhookLog(config.logFile(), RawWebhookLog.DEFAULT_LIMIT_BYTES,
 				RawWebhookLog.DEFAULT_FILE_COUNT, zone);
 
@@ -58,7 +62,7 @@ public final class WebhookServer implements AutoCloseable {
 
 		ServletContextHandler context = new ServletContextHandler();
 		context.setContextPath("/");
-		context.addServlet(new ServletHolder(new ReolinkWebhookServlet(rawLog, clock, sink, rawLogEnabled)), REOLINK_PATH + "/*");
+		context.addServlet(new ServletHolder(new ReolinkWebhookServlet(rawLog, clock, sink, rawLogEnabled, activity)), REOLINK_PATH + "/*");
 		jetty.setHandler(context);
 		try {
 			jetty.start();
@@ -68,9 +72,10 @@ public final class WebhookServer implements AutoCloseable {
 			rawLog.close();
 			throw e;
 		}
+		activity.running(true);
 		log.info("Webhook endpoint listening on http://{}:{}{}/<camera>, raw log {}", config.bindAddress(),
 				connector.getLocalPort(), REOLINK_PATH, config.logFile());
-		return new WebhookServer(jetty, connector, rawLog);
+		return new WebhookServer(jetty, connector, rawLog, activity);
 	}
 
 	/** The port actually used (relevant when started with port 0). */
@@ -81,6 +86,7 @@ public final class WebhookServer implements AutoCloseable {
 	/** Stops accepting requests, then writes what is still queued and closes the log. */
 	@Override
 	public void close() throws Exception {
+		activity.running(false);
 		try {
 			jetty.stop();
 		}

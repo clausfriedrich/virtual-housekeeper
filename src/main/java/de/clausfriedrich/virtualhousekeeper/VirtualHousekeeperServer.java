@@ -34,6 +34,7 @@ import de.clausfriedrich.virtualhousekeeper.triggers.TriggerScheduler;
 import de.clausfriedrich.virtualhousekeeper.variables.VariableRegistry;
 import de.clausfriedrich.virtualhousekeeper.variables.Variables;
 import de.clausfriedrich.virtualhousekeeper.webhook.ReolinkWebhookSource;
+import de.clausfriedrich.virtualhousekeeper.webhook.WebhookActivity;
 import de.clausfriedrich.virtualhousekeeper.webhook.WebhookConfig;
 import io.modelcontextprotocol.json.McpJsonDefaults;
 import io.modelcontextprotocol.json.McpJsonMapper;
@@ -84,7 +85,14 @@ public final class VirtualHousekeeperServer {
 	 */
 	public record Housekeeper(VariableRegistry registry, TriggerRepository triggers, TriggerScheduler scheduler,
 			ZoneId zone, CcuStatus ccu, Path logDirectory, CameraRepository cameras, CameraPipeline cameraPipeline,
-			boolean webhookEnabled) {
+			boolean webhookEnabled, WebhookActivity webhookActivity) {
+
+		/** Without activity of the webhook endpoint (shown as not configured on the status page). */
+		public Housekeeper(VariableRegistry registry, TriggerRepository triggers, TriggerScheduler scheduler,
+				ZoneId zone, CcuStatus ccu, Path logDirectory, CameraRepository cameras, CameraPipeline cameraPipeline,
+				boolean webhookEnabled) {
+			this(registry, triggers, scheduler, zone, ccu, logDirectory, cameras, cameraPipeline, webhookEnabled, null);
+		}
 
 		/** Without cameras. */
 		public Housekeeper(VariableRegistry registry, TriggerRepository triggers, TriggerScheduler scheduler,
@@ -169,7 +177,8 @@ public final class VirtualHousekeeperServer {
 			CameraPipeline cameraPipeline = CameraPipeline.start(cameras, registry);
 			shutdown.add("camera events", cameraPipeline::close);
 			housekeeper = new Housekeeper(registry, triggers, scheduler, zone.zone(), ccu,
-					adminConfig.dataDir().resolve(LOG_DIRECTORY), cameras, cameraPipeline, webhookConfig.enabled());
+					adminConfig.dataDir().resolve(LOG_DIRECTORY), cameras, cameraPipeline, webhookConfig.enabled(),
+					webhookConfig.enabled() ? new WebhookActivity() : null);
 		}
 		catch (RuntimeException e) {
 			log.error("Cannot load the configuration from {}: {}", adminConfig.dataDir(),
@@ -238,7 +247,7 @@ public final class VirtualHousekeeperServer {
 			return;
 		}
 		ReolinkWebhookSource webhook = new ReolinkWebhookSource(webhookConfig, Clock.systemUTC(), zone.zone(),
-				() -> housekeeper.cameras().settings().rawLog());
+				() -> housekeeper.cameras().settings().rawLog(), housekeeper.webhookActivity());
 		try {
 			webhook.start(housekeeper.cameraPipeline());
 		}

@@ -47,7 +47,7 @@ services:
     # Add them to the list under "ports" above:
     #   - "8766:8766"                   # MCP
     #   - "80:8080"                     # web interface, redirects to HTTPS
-    #   - "443:8443"                    # web interface, HTTPS: overview without login, admin
+    #   - "443:8443"                    # web interface, HTTPS: overview and /status without login, admin
     read_only: true                     # writes only to /data and /tmp
     tmpfs:
       - /tmp                            # JVM working files
