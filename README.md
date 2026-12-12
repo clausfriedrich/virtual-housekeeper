@@ -44,6 +44,44 @@ mvn clean verify
 
 Result: `target/virtual-housekeeper-<version>-all.jar`, a JAR with all dependencies.
 
+### Testing the access to a real CCU
+
+`CcuJsonRpcAccessTest` talks to a real CCU over the JSON-RPC interface of the WebUI
+(`/api/homematic.cgi`). It runs only when `CCU_URL` is set, so it is skipped in CI and in a normal build.
+
+| Variable | Meaning |
+|---|---|
+| `CCU_URL` | Address of the CCU, e.g. `http://ccu.local` |
+| `CCU_USER`, `CCU_PASSWORD` | CCU user of the housekeeper |
+| `CCU_TEST_SYSVAR` | Optional: name of a system variable to read |
+| `CCU_TEST_WRITE` | Optional: `true` flips that variable (type logic only) and sets it back |
+
+```powershell
+$env:CCU_URL = "http://ccu.local"; $env:CCU_USER = "housekeeper"; $env:CCU_PASSWORD = "..."
+$env:CCU_TEST_SYSVAR = "VH_Test"
+mvn test -Dtest=CcuJsonRpcAccessTest
+```
+
+The test logs in, checks that the CCU offers the methods the housekeeper needs, lists all system
+variables, reads the test variable and always logs out again. Without HTTPS the password travels
+unencrypted through the home network.
+
+`CcuXmlRpcEventTest` tests the event registration ("push") over XML-RPC. It starts a callback
+server on this computer, registers it with `init` at each interface, prints the events that arrive
+and deregisters again. It runs only when `CCU_XMLRPC_HOST` is set.
+
+| Variable | Meaning |
+|---|---|
+| `CCU_XMLRPC_HOST` | Host name or IP of the CCU itself; the XML-RPC ports do not go through a web proxy |
+| `CCU_USER`, `CCU_PASSWORD` | CCU user, sent as HTTP Basic authentication when authentication is on |
+| `CCU_CALLBACK_HOST` | IP of this computer as the CCU reaches it |
+| `CCU_CALLBACK_PORT` | Optional, port of the callback server, default `8767` |
+| `CCU_EVENT_SECONDS` | Optional, how long to wait for events, default `60` |
+| `CCU_INTERFACES` | Optional, default `BidCos-RF:2001,HmIP-RF:2010` |
+
+The CCU must reach the callback port (local firewall), and the CCU firewall must allow this
+computer to use the XML-RPC API.
+
 ## Configuration
 
 Environment variables only, so that no addresses or keys end up in the repository:
@@ -61,6 +99,8 @@ Environment variables only, so that no addresses or keys end up in the repositor
 | `ADMIN_PUBLIC_HTTPS_PORT` | no | HTTPS port the browser uses, for the redirect; default `ADMIN_HTTPS_PORT` (image: `443`) |
 | `ADMIN_BIND_ADDRESS` | no | Address the admin interface listens on, default `0.0.0.0` |
 | `DATA_DIR` | no | Directory for persistent data (configuration, values, change log, TLS certificate), default `data` (image: `/data`) |
+| `CCU_URL` | no | Address of the CCU WebUI, e.g. `https://ccu.example`. Without it the housekeeper does not talk to the CCU |
+| `CCU_USER`, `CCU_PASSWORD` | when the CCU requires authentication | CCU user of the housekeeper; level "user" is enough |
 | `LOCATION_LATITUDE`, `LOCATION_LONGITUDE` | no | Location in degrees (north and east positive, decimal point) for the own sunrise and sunset calculation, the fallback for the astro data points of the CCU-Historian. Both or neither. Needed for triggers at sunrise or sunset; without it they are reported as "cannot be planned" |
 | `TZ` | no | Time zone of the clock times and weekdays of the triggers and of the pages, e.g. `Europe/Berlin`; default the system's (UTC in the image) |
 
@@ -78,9 +118,10 @@ localisation follows later.
 - **Variables** (`/variables`): one row per variable with type, current value and what the admin
   decides: "AI may set", "Send to CCU" with the name of the CCU system variable (empty = the key),
   fallback time and value, and the expiry time of pending changes (empty = global default).
-  Secret and read-only variables cannot be released to the AI. Sending to the CCU is not
-  implemented yet; these fields are only stored. Below the table, **own variables** are created
-  (key, group, type, visibility, description), e.g. as targets of triggers, and deleted again.
+  Secret and read-only variables cannot be released to the AI. Fallback time and value are
+  stored but not used yet (see [CCU](#ccu)).
+  Below the table, **own variables** are created (key, group, type, visibility, description),
+  e.g. as targets of triggers, and deleted again.
 - **Triggers** (`/triggers`): the triggers, today's planned switching times and the last actions,
   plus the form to create, change and delete a trigger (see [Triggers](#triggers-and-presence-simulation)).
 - **Settings** (`/settings`): "The AI may use the variable tools over MCP" and "The AI may change
@@ -100,6 +141,25 @@ localisation follows later.
   browser exception you confirm once stays valid. A key in the older format (`BEGIN RSA PRIVATE KEY`,
   `BEGIN EC PRIVATE KEY`) can be converted with
   `openssl pkcs8 -topk8 -nocrypt -in old-key.pem -out key.pem`.
+
+## CCU
+
+With `CCU_URL` set, every variable with "Send to CCU" is kept in step with a system variable in
+the CCU over the JSON-RPC interface of the WebUI (`/api/homematic.cgi`). The housekeeper never
+creates system variables: create them in the CCU first.
+
+- **Types:** boolean variables need a system variable of type logic, number variables one of type
+  number. Strings cannot be written: the JSON-RPC interface has no method for that.
+- **Writing:** a change by the admin, the AI or the housekeeper is written at once and read back.
+- **Reading:** every 10 seconds all system variables are read. The CCU leads: a different value
+  there is taken over with the source `CCU`. After a restart the values come from the CCU.
+- **CCU not reachable:** changes stay allowed; the last value per variable is written once the
+  CCU is back ("written late"), even if the CCU value changed meanwhile. Changes older than the
+  expiry time (per variable, default 15 minutes) are dropped. Both are logged as warnings.
+- A missing system variable or a wrong type is logged as an error; the variable is then not synchronised.
+
+Not yet: fallback time and keep-alive, showing the state on the pages, the warning in the
+answer of `set_variable`, and device values pushed by the CCU over XML-RPC.
 
 ## Variables and data files
 
@@ -331,6 +391,10 @@ de.clausfriedrich.virtualhousekeeper
 │   ├── LoginServlet, LogoutServlet, StartPageServlet
 │   ├── VariablesServlet, TriggersServlet, SettingsServlet, ChangeLogServlet
 │   └── Html                   page frame, escaping
+├── ccu                        CCU access
+│   ├── CcuConfig              CCU_URL, CCU_USER, CCU_PASSWORD
+│   ├── JsonRpcCcuClient       system variables over the WebUI's JSON-RPC interface
+│   └── CcuSync                keeps variables with "Send to CCU" in step with the CCU
 ├── http                       HTTP transport (embedded Jetty)
 │   ├── HttpTransportServer    Jetty setup, /mcp and /health
 │   ├── BearerTokenFilter      token check for /mcp

@@ -12,8 +12,11 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import de.clausfriedrich.virtualhousekeeper.admin.AdminConfig;
-import de.clausfriedrich.virtualhousekeeper.astro.Location;
 import de.clausfriedrich.virtualhousekeeper.admin.AdminServer;
+import de.clausfriedrich.virtualhousekeeper.astro.Location;
+import de.clausfriedrich.virtualhousekeeper.ccu.CcuConfig;
+import de.clausfriedrich.virtualhousekeeper.ccu.CcuSync;
+import de.clausfriedrich.virtualhousekeeper.ccu.JsonRpcCcuClient;
 import de.clausfriedrich.virtualhousekeeper.http.HttpTransportServer;
 import de.clausfriedrich.virtualhousekeeper.tools.GetVersionTool;
 import de.clausfriedrich.virtualhousekeeper.tools.PresenceTools;
@@ -70,10 +73,12 @@ public final class VirtualHousekeeperServer {
 	public static void main(String[] args) {
 		ServerConfig serverConfig;
 		AdminConfig adminConfig;
+		CcuConfig ccuConfig;
 		Optional<Location> location;
 		try {
 			serverConfig = ServerConfig.fromEnvironment(System.getenv());
 			adminConfig = AdminConfig.fromEnvironment(System.getenv());
+			ccuConfig = CcuConfig.fromEnvironment(System.getenv());
 			location = Location.fromEnvironment(System.getenv());
 		}
 		catch (IllegalArgumentException e) {
@@ -136,9 +141,20 @@ public final class VirtualHousekeeperServer {
 			}
 		}
 		startAdminInterface(adminConfig, housekeeper);
+		startCcuSync(ccuConfig, housekeeper.registry());
 		housekeeper.scheduler().start();
 		Runtime.getRuntime().addShutdownHook(new Thread(housekeeper.scheduler()::close, "scheduler-shutdown"));
-		log.info("{} {} started, {}, {}", SERVER_NAME, version(), serverConfig, adminConfig);
+		log.info("{} {} started, {}, {}, {}", SERVER_NAME, version(), serverConfig, adminConfig, ccuConfig);
+	}
+
+	/** Keeps the variables with "Send to CCU" in step with the CCU, if the CCU is configured. */
+	private static void startCcuSync(CcuConfig ccuConfig, VariableRegistry registry) {
+		if (!ccuConfig.enabled()) {
+			log.info("CCU disabled: {} is not set.", CcuConfig.ENV_URL);
+			return;
+		}
+		CcuSync sync = CcuSync.start(registry, new JsonRpcCcuClient(ccuConfig));
+		Runtime.getRuntime().addShutdownHook(new Thread(sync::close, "ccu-shutdown"));
 	}
 
 	/** Starts the admin web interface if a password is configured; exits if that fails. */

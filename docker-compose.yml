@@ -20,6 +20,10 @@ services:
       MCP_AUTH_TOKEN: ${MCP_AUTH_TOKEN:?set MCP_AUTH_TOKEN in .env}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:?set ADMIN_PASSWORD in .env}
       ADMIN_USER: ${ADMIN_USER:-admin}
+      # CCU access; leave CCU_URL empty to run without the CCU.
+      CCU_URL: ${CCU_URL:-}
+      CCU_USER: ${CCU_USER:-}
+      CCU_PASSWORD: ${CCU_PASSWORD:-}
       # Time zone of the trigger times and of the pages
       TZ: ${TZ:-Europe/Berlin}
       # Location for sunrise and sunset (optional, from .env)

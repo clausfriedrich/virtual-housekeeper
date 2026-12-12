@@ -10,6 +10,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.BiConsumer;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -48,6 +50,8 @@ public final class VariableRegistry {
 	private final Map<String, VariableValue> values;
 
 	private GlobalSettings global;
+
+	private final List<BiConsumer<Variable, ChangeSource>> changeListeners = new CopyOnWriteArrayList<>();
 
 	private VariableRegistry(ConfigStore store, ChangeLog changeLog, Clock clock, List<VariableDefinition> defs) {
 		this.store = store;
@@ -283,7 +287,25 @@ public final class VariableRegistry {
 		changeLog.append(new ChangeLogEntry(changed.changedAt(), key, source,
 				secret && oldValue.value() != null ? MASKED : oldValue.value(), secret ? MASKED : newValue));
 		log.info("{} set '{}' to {}", source, key, secret ? MASKED : newValue);
-		return snapshot(definition);
+		Variable result = snapshot(definition);
+		for (BiConsumer<Variable, ChangeSource> listener : changeListeners) {
+			try {
+				listener.accept(result, source);
+			}
+			catch (RuntimeException e) {
+				log.warn("Change listener failed for '{}': {}", key, e.toString());
+			}
+		}
+		return result;
+	}
+
+	/**
+	 * Registers a listener that is called after every change of a value, with the variable after
+	 * the change and who made it. It runs while the registry is locked, so it must be quick and
+	 * must not call the registry from another thread and wait for it.
+	 */
+	public void addChangeListener(BiConsumer<Variable, ChangeSource> listener) {
+		changeListeners.add(Objects.requireNonNull(listener, "listener"));
 	}
 
 	/** The change log of the values. */
