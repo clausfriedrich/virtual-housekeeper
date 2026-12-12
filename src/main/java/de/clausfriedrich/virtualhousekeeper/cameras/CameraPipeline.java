@@ -1,5 +1,6 @@
 package de.clausfriedrich.virtualhousekeeper.cameras;
 
+import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -36,6 +37,8 @@ import de.clausfriedrich.virtualhousekeeper.variables.VariableRegistry;
  * further event of the same camera and category it is set back to false; every event starts the
  * hold time again. If several assignments share one variable, it falls back only when none of them
  * is active any more.</li>
+ * <li><b>Count</b>: an optional number variable of the assignment is raised by one every time the
+ * pair becomes active, i.e. per visit, not per message. It is never reset.</li>
  * </ol>
  * The registry changes a value only if it differs, so the CCU is written only on a change of state.
  * Writing to the CCU happens on the CCU sync's own thread; errors there are logged and never reach
@@ -175,6 +178,9 @@ public final class CameraPipeline implements Consumer<CameraDetection>, AutoClos
 		if (timers.event(key, event.receivedAt(), Duration.ofSeconds(a.holdSeconds()))) {
 			log.info("Camera '{}': {} detected, '{}' on for {} s.", event.camera(), event.category(), a.variable(),
 					a.holdSeconds());
+			if (a.counterVariable() != null) {
+				count(a.counterVariable());
+			}
 		}
 		// Every event sets true again: if something else set false meanwhile, the event wins.
 		set(a.variable(), true);
@@ -228,6 +234,19 @@ public final class CameraPipeline implements Consumer<CameraDetection>, AutoClos
 		}
 		catch (RuntimeException e) {
 			log.warn("Could not set camera variable '{}' to {}: {}", variable, value, e.getMessage());
+		}
+	}
+
+	/** Raises a number variable by one; an empty value counts as 0. */
+	private void count(String variable) {
+		try {
+			String current = registry.get(variable).map(v -> v.value().value()).orElse(null);
+			BigDecimal next = (current == null || current.isBlank() ? BigDecimal.ZERO : new BigDecimal(current))
+				.add(BigDecimal.ONE);
+			registry.set(variable, next.toPlainString(), ChangeSource.CAMERA);
+		}
+		catch (RuntimeException e) {
+			log.warn("Could not raise camera counter '{}': {}", variable, e.getMessage());
 		}
 	}
 

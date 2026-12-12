@@ -258,6 +258,88 @@ class CameraPipelineTest {
 				clock.instant().plus(Duration.ofSeconds(60)))), pipeline.active());
 	}
 
+	// --- counter -----------------------------------------------------------------------------------
+
+	private void saveWithCounter() {
+		repository.save(new CameraSettings(List.of("keller"), repository.settings().types(),
+				List.of(new CameraSettings.Assignment("keller", CameraCategory.PERSON, "camera.keller_person", 60,
+						"camera.count")),
+				true));
+	}
+
+	@Test
+	void counterCountsVisitsNotMessages() {
+		saveWithCounter();
+		detect("keller", "PEOPLE");
+		for (int i = 0; i < 5; i++) {
+			clock.advance(25);
+			detect("keller", "PEOPLE");
+		}
+		assertEquals("1", value("camera.count"), "one visit, six messages");
+		clock.advance(60);
+		pipeline.tick();
+		detect("keller", "PEOPLE");
+		assertEquals("2", value("camera.count"));
+	}
+
+	@Test
+	void counterIsNotResetAtStart() {
+		saveWithCounter();
+		registry.set("camera.count", "41", ChangeSource.ADMIN);
+		pipeline.resetAll();
+		detect("keller", "PEOPLE");
+		assertEquals("42", value("camera.count"));
+	}
+
+	@Test
+	void counterMustBeAWritableNumberVariable() {
+		CameraSettings base = repository.settings();
+		assertThrows(IllegalArgumentException.class, () -> repository.save(new CameraSettings(base.cameras(),
+				base.types(), List.of(new CameraSettings.Assignment("keller", CameraCategory.PERSON,
+						"camera.keller_person", 60, "camera.keller_vehicle")), true)));
+		assertThrows(IllegalArgumentException.class, () -> repository.save(new CameraSettings(base.cameras(),
+				base.types(), List.of(new CameraSettings.Assignment("keller", CameraCategory.PERSON,
+						"camera.keller_person", 60, "camera.keller_person")), true)));
+	}
+
+	// --- catch-all row -------------------------------------------------------------------------------
+
+	@Test
+	void emptyTypeCatchesEveryTypeNotListed() {
+		Map<String, CameraCategory> types = new LinkedHashMap<>(CameraSettings.defaults().types());
+		types.put(CameraSettings.ANY_OTHER_TYPE, CameraCategory.PERSON);
+		repository.save(new CameraSettings(List.of("keller"), types, repository.settings().assignments(), true));
+		CameraSettings s = repository.settings();
+		assertEquals(CameraCategory.PERSON, s.categoryOf("SOMETHING_NEW"));
+		assertEquals(CameraCategory.PERSON, s.categoryOf(null));
+		assertEquals(CameraCategory.FAHRZEUG, s.categoryOf("VEHICLE"), "listed rows win");
+		assertEquals(CameraCategory.SONSTIGES, s.categoryOf("MD"), "motion is listed as SONSTIGES");
+		assertEquals(CameraCategory.SONSTIGES, s.categoryOf("TEST"));
+
+		detect("keller", "MD");
+		assertTrue(changes.isEmpty(), "pure motion sets nothing");
+		detect("keller", "SOMETHING_NEW");
+		assertEquals("true", value("camera.keller_person"));
+	}
+
+	@Test
+	void withoutMdRowMotionFallsUnderTheCatchAll() {
+		Map<String, CameraCategory> types = new LinkedHashMap<>(CameraSettings.defaults().types());
+		types.remove("MD");
+		types.put(CameraSettings.ANY_OTHER_TYPE, CameraCategory.PERSON);
+		repository.save(new CameraSettings(List.of("keller"), types, repository.settings().assignments(), true));
+		detect("keller", "MD");
+		assertEquals("true", value("camera.keller_person"));
+	}
+
+	@Test
+	void catchAllSurvivesARestart() {
+		Map<String, CameraCategory> types = new LinkedHashMap<>(CameraSettings.defaults().types());
+		types.put(CameraSettings.ANY_OTHER_TYPE, CameraCategory.TIER);
+		repository.save(new CameraSettings(List.of("keller"), types, List.of(), true));
+		assertEquals(CameraCategory.TIER, CameraRepository.open(dataDir, registry).settings().categoryOf("X"));
+	}
+
 	// --- start and errors --------------------------------------------------------------------------
 
 	@Test
@@ -316,6 +398,7 @@ class CameraPipelineTest {
 		assertEquals(CameraCategory.PERSON, s.categoryOf("PEOPLE"));
 		assertEquals(CameraCategory.FAHRZEUG, s.categoryOf("VEHICLE"));
 		assertEquals(CameraCategory.SONSTIGES, s.categoryOf("DOG_CAT"));
+		assertEquals(CameraCategory.SONSTIGES, s.categoryOf("MD"));
 		assertTrue(s.rawLog());
 		assertTrue(s.cameras().isEmpty());
 	}

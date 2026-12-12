@@ -99,11 +99,8 @@ class CamerasServlet extends HttpServlet {
 				assignments.removeIf(a -> a.camera().equals(name));
 			}
 			case "saveType" -> {
-				String type = p(r, "type");
-				if (type.isBlank()) {
-					throw new IllegalArgumentException("Enter the camera's type name, e.g. PEOPLE.");
-				}
-				types.put(CameraSettings.normalizeType(type), category(p(r, "category")));
+				// An empty type is the catch-all row for every type not listed.
+				types.put(CameraSettings.normalizeType(p(r, "type")), category(p(r, "category")));
 			}
 			case "deleteType" -> types.remove(p(r, "type"));
 			case "saveAssignment" -> {
@@ -117,7 +114,7 @@ class CamerasServlet extends HttpServlet {
 					throw new IllegalArgumentException("The hold time must be a whole number of seconds.");
 				}
 				CameraSettings.Assignment assignment = new CameraSettings.Assignment(camera, category,
-						p(r, "variable"), hold);
+						p(r, "variable"), hold, p(r, "counterVariable"));
 				int index = indexOf(assignments, camera, category);
 				if (index >= 0) {
 					assignments.set(index, assignment);
@@ -273,6 +270,9 @@ class CamerasServlet extends HttpServlet {
 			rows.append("<tr><td>").append(Html.escape(a.camera())).append("</td><td>").append(a.category())
 				.append("</td><td>").append(Html.escape(a.variable())).append(note).append("</td><td>")
 				.append(a.holdSeconds()).append(" s</td><td>")
+				.append(a.counterVariable() == null ? "<span class=\"muted\">none</span>"
+						: Html.escape(a.counterVariable()))
+				.append("</td><td>")
 				.append(hidden("deleteAssignment", "<input type=\"hidden\" name=\"camera\" value=\""
 						+ Html.escape(a.camera()) + "\"><input type=\"hidden\" name=\"category\" value=\""
 						+ a.category() + "\">", "Delete"))
@@ -281,7 +281,7 @@ class CamerasServlet extends HttpServlet {
 		StringBuilder sb = new StringBuilder();
 		sb.append(rows.isEmpty() ? "<p class=\"muted\">No assignments yet.</p>" : """
 				<table>
-				<tr><th>Camera</th><th>Category</th><th>Variable</th><th>Hold time</th><th></th></tr>
+				<tr><th>Camera</th><th>Category</th><th>Variable</th><th>Hold time</th><th>Counter</th><th></th></tr>
 				%s</table>""".formatted(rows));
 		if (shortHold) {
 			sb.append(Html.message("warning", "A hold time below " + CameraSettings.DEFAULT_HOLD_SECONDS
@@ -313,6 +313,13 @@ class CamerasServlet extends HttpServlet {
 			sb.append("<p class=\"muted\">No writable boolean variable yet: create one on the Variables page.</p>");
 			return sb.toString();
 		}
+		StringBuilder counters = new StringBuilder(option("", "none"));
+		for (Variable v : housekeeper.registry().list()) {
+			if (v.definition().writable() && v.definition().type() == VariableType.NUMBER) {
+				String key = v.definition().key();
+				counters.append(option(key, key + (v.settings().sendToCcu() ? "" : " (not sent to the CCU)")));
+			}
+		}
 		sb.append("""
 				<form method="post" action="%s"><input type="hidden" name="action" value="saveAssignment">
 				<div class="row">
@@ -320,19 +327,23 @@ class CamerasServlet extends HttpServlet {
 				<label>Category<select name="category">%s</select></label>
 				<label>Variable (boolean)<select name="variable">%s</select></label>
 				<label>Hold time (s)<input name="holdSeconds" value="%d" inputmode="numeric"></label>
+				<label>Counter (number, optional)<select name="counterVariable">%s</select></label>
 				</div>
 				<p class="muted">The variable is set to true on a detection and falls back to false after the hold \
-				time without a further detection of the same camera and category. An existing assignment of the same \
-				camera and category is replaced.</p>
+				time without a further detection of the same camera and category. The counter goes up by one every time \
+				the variable turns true (per visit, not per message) and is never reset. An existing assignment of the \
+				same camera and category is replaced.</p>
 				<button type="submit">Save assignment</button></form>""".formatted(PATH, cameras, categories,
-				variables, CameraSettings.DEFAULT_HOLD_SECONDS));
+				variables, CameraSettings.DEFAULT_HOLD_SECONDS, counters));
 		return sb.toString();
 	}
 
 	private String typesSection(CameraSettings s) {
 		StringBuilder rows = new StringBuilder();
 		s.types().entrySet().stream().sorted(Map.Entry.comparingByKey()).forEach(e -> rows.append("<tr><td>")
-			.append(Html.escape(e.getKey())).append("</td><td>").append(e.getValue()).append("</td><td>")
+			.append(e.getKey().equals(CameraSettings.ANY_OTHER_TYPE) ? "<em>any other type</em>"
+					: Html.escape(e.getKey()))
+			.append("</td><td>").append(e.getValue()).append("</td><td>")
 			.append(hidden("deleteType",
 					"<input type=\"hidden\" name=\"type\" value=\"" + Html.escape(e.getKey()) + "\">", "Delete"))
 			.append("</td></tr>\n"));
@@ -345,10 +356,11 @@ class CamerasServlet extends HttpServlet {
 				<tr><th>Camera type (alarm.type)</th><th>Category</th><th></th></tr>
 				%s</table>
 				<p class="muted">Types not listed count as SONSTIGES and are only logged; the last events above \
-				show the type a camera sent.</p>
+				show the type a camera sent. A row with an empty type catches every type not listed (MD and TEST \
+				are listed as SONSTIGES, so motion and test messages stay off unless you delete their rows).</p>
 				<form method="post" action="%s"><input type="hidden" name="action" value="saveType">
 				<div class="row">
-				<label>Type<input name="type" placeholder="DOG_CAT" required></label>
+				<label>Type (empty: any other type)<input name="type" placeholder="DOG_CAT"></label>
 				<label>Category<select name="category">%s</select></label>
 				</div>
 				<button type="submit">Save type</button></form>""".formatted(rows, PATH, categories);

@@ -54,7 +54,8 @@ final class CameraStore {
 				Integer hold = JsonFiles.integer(a, "holdSeconds", file);
 				assignments.add(new CameraSettings.Assignment(JsonFiles.string(a, "camera", file),
 						category(JsonFiles.string(a, "category", file)), JsonFiles.string(a, "variable", file),
-						hold == null ? CameraSettings.DEFAULT_HOLD_SECONDS : hold));
+						hold == null ? CameraSettings.DEFAULT_HOLD_SECONDS : hold,
+						JsonFiles.string(a, "counterVariable", file)));
 			}
 			return new CameraSettings(cameras, types, assignments, JsonFiles.bool(root, "rawLog", true, file))
 				.validate();
@@ -76,6 +77,9 @@ final class CameraStore {
 			m.put("category", a.category().name());
 			m.put("variable", a.variable());
 			m.put("holdSeconds", a.holdSeconds());
+			if (a.counterVariable() != null) {
+				m.put("counterVariable", a.counterVariable());
+			}
 			assignments.add(m);
 		}
 		Map<String, Object> root = new LinkedHashMap<>();

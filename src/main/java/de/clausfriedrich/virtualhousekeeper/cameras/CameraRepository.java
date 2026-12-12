@@ -64,7 +64,10 @@ public final class CameraRepository {
 	public CameraSettings save(CameraSettings newSettings) {
 		CameraSettings checked = newSettings.validate();
 		for (CameraSettings.Assignment a : checked.assignments()) {
-			checkVariable(a.variable());
+			checkVariable(a.variable(), VariableType.BOOLEAN);
+			if (a.counterVariable() != null) {
+				checkVariable(a.counterVariable(), VariableType.NUMBER);
+			}
 		}
 		synchronized (this) {
 			store.save(checked);
@@ -83,16 +86,17 @@ public final class CameraRepository {
 		return checked;
 	}
 
-	/** The variable must exist, be writable and boolean. */
-	private void checkVariable(String key) {
+	/** The variable must exist, be writable and of the given type. */
+	private void checkVariable(String key, VariableType type) {
 		Variable variable = registry.get(key)
 			.orElseThrow(() -> new IllegalArgumentException("Unknown variable '" + key + "'."));
 		VariableDefinition d = variable.definition();
 		if (!d.writable()) {
 			throw new IllegalArgumentException("Variable '" + key + "' is read-only.");
 		}
-		if (d.type() != VariableType.BOOLEAN) {
-			throw new IllegalArgumentException("Variable '" + key + "' must be boolean.");
+		if (d.type() != type) {
+			throw new IllegalArgumentException("Variable '" + key + "' must be of type "
+					+ type.name().toLowerCase(java.util.Locale.ROOT) + ".");
 		}
 	}
 

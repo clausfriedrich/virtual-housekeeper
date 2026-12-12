@@ -195,14 +195,18 @@ The admin page **Cameras** (`/cameras`) holds everything, stored in `DATA_DIR/ca
 - **Cameras:** the names used in the path, e.g. `keller`, `terrasse`, `einfahrt`. Events from other
   names are logged as a warning and ignored.
 - **Camera types:** `alarm.type` → category `PERSON`, `FAHRZEUG`, `TIER` or `SONSTIGES`. Preset:
-  `PEOPLE` → PERSON, `VEHICLE` → FAHRZEUG (seen at the cameras). Types not in the table (motion `MD`,
-  `TEST`, the still unknown animal type) count as SONSTIGES and are logged with their type, so the
-  table can be completed from the log.
+  `PEOPLE` → PERSON, `VEHICLE` → FAHRZEUG (seen at the cameras), `MD` (motion) and `TEST` →
+  SONSTIGES. A row with an empty type catches every type not listed. Without it, types not in the
+  table (e.g. the still unknown animal type) count as SONSTIGES and are logged with their type, so
+  the table can be completed from the log. Delete the `MD` row to let motion fall under the
+  catch-all row.
 - **Assignments:** a camera and a category (PERSON, FAHRZEUG or TIER) set a writable boolean
   variable, with a hold time (default 60 s). On an event the variable becomes true; after the hold
   time without a further event of the same camera and category it falls back to false. Every event
   starts the hold time again. Several assignments may share one variable; it falls back when none of
-  them is active. The cameras send no end message and repeat about every 20–40 s while a detection
+  them is active. Optionally a number variable counts: it goes up by one every time the variable
+  turns true (per visit, not per message) and is never reset; the CCU-Historian evaluates it like a
+  meter reading. The cameras send no end message and repeat about every 20–40 s while a detection
   lasts, so the hold time must be longer than that.
 - The hold time should be longer than the CCU-Historian's cycle for system variables
   (`devices.device1.sysVarDataCycle`, default 30 s), otherwise short pulses are missing in the

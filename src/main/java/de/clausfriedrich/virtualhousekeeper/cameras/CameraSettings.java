@@ -11,8 +11,9 @@ import java.util.regex.Pattern;
  * Everything the admin configures for the cameras, stored in {@value CameraStore#FILE}.
  *
  * @param cameras     camera names; for the webhook the last part of the path
- * @param types       the camera's type name (upper case) to category; types not listed are
- *                    {@link CameraCategory#SONSTIGES}
+ * @param types       the camera's type name (upper case) to category. The empty name
+ *                    ({@value #ANY_OTHER_TYPE}) catches every type not listed; without it, types not
+ *                    listed are {@link CameraCategory#SONSTIGES}
  * @param assignments which variable a camera and category set, and for how long
  * @param rawLog      whether every webhook request is also written to the raw log
  */
@@ -26,6 +27,9 @@ public record CameraSettings(List<String> cameras, Map<String, CameraCategory> t
 
 	public static final int MAX_HOLD_SECONDS = 24 * 60 * 60;
 
+	/** Key of the catch-all row in {@link #types()}. */
+	public static final String ANY_OTHER_TYPE = "";
+
 	/** Same rule as the webhook path. */
 	public static final Pattern CAMERA_NAME = Pattern.compile("[a-z0-9-]{1,64}");
 
@@ -34,8 +38,22 @@ public record CameraSettings(List<String> cameras, Map<String, CameraCategory> t
 	/**
 	 * A camera and a category set a boolean variable to true; after {@code holdSeconds} without a
 	 * further event of the same camera and category it falls back to false.
+	 *
+	 * @param counterVariable optional number variable, raised by one every time the pair becomes
+	 *                        active (not on every message); {@code null} for none
 	 */
-	public record Assignment(String camera, CameraCategory category, String variable, int holdSeconds) {
+	public record Assignment(String camera, CameraCategory category, String variable, int holdSeconds,
+			String counterVariable) {
+
+		public Assignment {
+			counterVariable = counterVariable == null || counterVariable.isBlank() ? null : counterVariable;
+		}
+
+		/** Without counter. */
+		public Assignment(String camera, CameraCategory category, String variable, int holdSeconds) {
+			this(camera, category, variable, holdSeconds, null);
+		}
+
 	}
 
 	public CameraSettings {
@@ -44,20 +62,30 @@ public record CameraSettings(List<String> cameras, Map<String, CameraCategory> t
 		assignments = List.copyOf(assignments);
 	}
 
-	/** Start values: the types seen at the cameras so far, no cameras, raw log on. */
+	/**
+	 * Start values: the types seen at the cameras so far, motion and test messages explicitly as
+	 * SONSTIGES (so that a catch-all row does not take them), no cameras, raw log on.
+	 */
 	public static CameraSettings defaults() {
 		Map<String, CameraCategory> types = new LinkedHashMap<>();
 		types.put("PEOPLE", CameraCategory.PERSON);
 		types.put("VEHICLE", CameraCategory.FAHRZEUG);
+		types.put("MD", CameraCategory.SONSTIGES);
+		types.put("TEST", CameraCategory.SONSTIGES);
 		return new CameraSettings(List.of(), types, List.of(), true);
 	}
 
-	/** Category of a camera type; unknown and missing types are {@link CameraCategory#SONSTIGES}. */
+	/**
+	 * Category of a camera type: the row of the type, else the catch-all row, else
+	 * {@link CameraCategory#SONSTIGES}. A missing type counts as "any other type".
+	 */
 	public CameraCategory categoryOf(String type) {
-		if (type == null) {
-			return CameraCategory.SONSTIGES;
+		String t = type == null ? ANY_OTHER_TYPE : normalizeType(type);
+		CameraCategory category = types.get(t);
+		if (category == null) {
+			category = types.get(ANY_OTHER_TYPE);
 		}
-		return types.getOrDefault(normalizeType(type), CameraCategory.SONSTIGES);
+		return category == null ? CameraCategory.SONSTIGES : category;
 	}
 
 	public boolean hasCamera(String name) {
@@ -91,7 +119,7 @@ public record CameraSettings(List<String> cameras, Map<String, CameraCategory> t
 		Map<String, CameraCategory> cleanTypes = new LinkedHashMap<>();
 		types.forEach((type, category) -> {
 			String t = normalizeType(type);
-			if (!TYPE_NAME.matcher(t).matches()) {
+			if (!t.equals(ANY_OTHER_TYPE) && !TYPE_NAME.matcher(t).matches()) {
 				throw new IllegalArgumentException(
 						"Type '" + type + "' is not allowed: use A-Z, 0-9 and '_' only (at most 64 characters).");
 			}
@@ -109,6 +137,9 @@ public record CameraSettings(List<String> cameras, Map<String, CameraCategory> t
 			}
 			if (a.variable() == null || a.variable().isBlank()) {
 				throw new IllegalArgumentException("Choose a variable for " + a.camera() + " / " + a.category() + ".");
+			}
+			if (a.variable().equals(a.counterVariable())) {
+				throw new IllegalArgumentException("The counter must be another variable than the one set.");
 			}
 			if (a.holdSeconds() < MIN_HOLD_SECONDS || a.holdSeconds() > MAX_HOLD_SECONDS) {
 				throw new IllegalArgumentException("The hold time must be between " + MIN_HOLD_SECONDS + " and "
