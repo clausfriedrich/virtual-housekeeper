@@ -4,10 +4,12 @@ import java.nio.file.Path;
 import java.time.Clock;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -33,6 +35,12 @@ public final class VariableRegistry {
 
 	private final Map<String, VariableDefinition> definitions = new LinkedHashMap<>();
 
+	/** Keys of the variables the admin created; they follow the built-in ones in {@link #definitions}. */
+	private final Set<String> customKeys = new LinkedHashSet<>();
+
+	/** Definitions of the custom variables, in the order they were created. */
+	private final List<VariableDefinition> custom = new ArrayList<>();
+
 	/** Settings as stored, including those of variables no longer defined in code. */
 	private final Map<String, VariableSettings> settings;
 
@@ -53,6 +61,15 @@ public final class VariableRegistry {
 		ConfigStore.Config config = store.loadConfig();
 		this.global = config.global();
 		this.settings = config.variables();
+		for (VariableDefinition definition : config.custom()) {
+			if (definitions.containsKey(definition.key())) {
+				log.warn("Ignoring the custom variable '{}': a built-in variable has the same key.", definition.key());
+				continue;
+			}
+			definitions.put(definition.key(), definition);
+			customKeys.add(definition.key());
+			custom.add(definition);
+		}
 		this.values = store.loadValues();
 		checkStoredData();
 	}
@@ -113,6 +130,69 @@ public final class VariableRegistry {
 
 	public synchronized GlobalSettings global() {
 		return global;
+	}
+
+	/** Whether the variable was created by the admin (and can be deleted again). */
+	public synchronized boolean isCustom(String key) {
+		return customKeys.contains(key);
+	}
+
+	/**
+	 * Adds a variable created by the admin.
+	 *
+	 * @throws IllegalArgumentException with a message for the admin if the key is taken
+	 */
+	public synchronized void addCustom(VariableDefinition definition) {
+		Objects.requireNonNull(definition, "definition");
+		if (!definition.writable()) {
+			throw new IllegalArgumentException("A custom variable must be writable.");
+		}
+		if (definitions.containsKey(definition.key())) {
+			throw new IllegalArgumentException("A variable with the key '" + definition.key() + "' already exists.");
+		}
+		definitions.put(definition.key(), definition);
+		customKeys.add(definition.key());
+		custom.add(definition);
+		try {
+			saveConfig();
+		}
+		catch (RuntimeException e) {
+			definitions.remove(definition.key());
+			customKeys.remove(definition.key());
+			custom.remove(definition);
+			throw e;
+		}
+		log.info("Custom variable '{}' created.", definition.key());
+	}
+
+	/**
+	 * Deletes a variable created by the admin, together with its settings. Its last value stays in
+	 * {@value ConfigStore#VALUES_FILE}, like that of a variable removed from code.
+	 *
+	 * @throws IllegalArgumentException if it is not a custom variable
+	 */
+	public synchronized void removeCustom(String key) {
+		if (!customKeys.contains(key)) {
+			throw new IllegalArgumentException("'" + key + "' is not a custom variable.");
+		}
+		VariableDefinition definition = definitions.remove(key);
+		VariableSettings oldSettings = settings.remove(key);
+		customKeys.remove(key);
+		int index = custom.indexOf(definition);
+		custom.remove(index);
+		try {
+			saveConfig();
+		}
+		catch (RuntimeException e) {
+			definitions.put(key, definition);
+			customKeys.add(key);
+			custom.add(index, definition);
+			if (oldSettings != null) {
+				settings.put(key, oldSettings);
+			}
+			throw e;
+		}
+		log.info("Custom variable '{}' deleted.", key);
 	}
 
 	/** Saves new global settings. */
@@ -225,7 +305,7 @@ public final class VariableRegistry {
 	}
 
 	private void saveConfig() {
-		store.saveConfig(new ConfigStore.Config(global, settings));
+		store.saveConfig(new ConfigStore.Config(global, settings, custom));
 	}
 
 }

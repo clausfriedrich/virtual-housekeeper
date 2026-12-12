@@ -24,7 +24,8 @@ public record VariableDefinition(String key, String group, VariableType type, St
 	public VariableDefinition {
 		Objects.requireNonNull(key, "key");
 		if (!KEY.matcher(key).matches()) {
-			throw new IllegalArgumentException("Invalid variable key '" + key + "'.");
+			throw new IllegalArgumentException("Invalid variable key '" + key
+					+ "': lower case letters, digits and '_', parts separated by '.', e.g. light.living_room.");
 		}
 		Objects.requireNonNull(group, "group");
 		Objects.requireNonNull(type, "type");
@@ -34,6 +35,27 @@ public record VariableDefinition(String key, String group, VariableType type, St
 		if (defaultValue != null) {
 			defaultValue = type.normalize(defaultValue);
 		}
+	}
+
+	/**
+	 * A variable the admin creates in the admin interface: always writable, no unit, no default value.
+	 *
+	 * @throws IllegalArgumentException with a message for the admin if a field is invalid
+	 */
+	public static VariableDefinition custom(String key, String group, VariableType type, Visibility visibility,
+			String description) {
+		if (key == null || key.isBlank()) {
+			throw new IllegalArgumentException("A key is required.");
+		}
+		if (type == null) {
+			throw new IllegalArgumentException("A type is required.");
+		}
+		if (visibility == null) {
+			throw new IllegalArgumentException("A visibility is required.");
+		}
+		String g = group == null || group.isBlank() ? "Custom" : group.strip();
+		return new VariableDefinition(key.strip(), g, type, null, true, visibility, null,
+				description == null ? null : description.strip());
 	}
 
 	/** Whether the admin may allow the AI to set this variable directly. */

@@ -14,10 +14,15 @@ The housekeeper logic itself is still to come; the variable registry it builds o
 | `list_variables` | All variables with type, value, last change and whether the AI may set them; secret values masked |
 | `get_variable` | One variable, same fields |
 | `set_variable` | Sets a value; only for variables with "AI may set", recorded in the change log |
+| `start_presence_simulation` | Sets `presence.simulation` to true; running simulation windows switch on at once |
+| `stop_presence_simulation` | Sets `presence.simulation` to false; running simulation windows get their end value at once |
+| `get_presence_simulation_status` | Whether the simulation runs, today's planned switching times, the last actions, triggers that could not be planned |
+| `list_triggers` | All triggers with weekdays, target variable, start, end and pauses |
 
-The three variable tools answer with an error until MCP access is switched on in the admin
-interface (Settings); it is off by default. Neither this switch nor "AI may set" can be changed
-over MCP.
+All tools except `get_version` answer with an error until MCP access is switched on in the admin
+interface (Settings); it is off by default. Starting and stopping the simulation sets the variable
+`presence.simulation` as the AI, so it also needs "AI may set" on that variable. Neither switch can
+be changed over MCP. Triggers are edited only in the admin interface for now.
 
 New tools get their own class in the package `tools` and are registered in
 `VirtualHousekeeperServer.configure`. Errors are returned as tool results with `isError`,
@@ -56,7 +61,8 @@ Environment variables only, so that no addresses or keys end up in the repositor
 | `ADMIN_PUBLIC_HTTPS_PORT` | no | HTTPS port the browser uses, for the redirect; default `ADMIN_HTTPS_PORT` (image: `443`) |
 | `ADMIN_BIND_ADDRESS` | no | Address the admin interface listens on, default `0.0.0.0` |
 | `DATA_DIR` | no | Directory for persistent data (configuration, values, change log, TLS certificate), default `data` (image: `/data`) |
-| `LOCATION_LATITUDE`, `LOCATION_LONGITUDE` | no | Location in degrees (north and east positive, decimal point) for the own sunrise and sunset calculation, the fallback for the astro data points of the CCU-Historian. Both or neither. Not used yet: the presence simulation that needs it is still to come |
+| `LOCATION_LATITUDE`, `LOCATION_LONGITUDE` | no | Location in degrees (north and east positive, decimal point) for the own sunrise and sunset calculation, the fallback for the astro data points of the CCU-Historian. Both or neither. Needed for triggers at sunrise or sunset; without it they are reported as "cannot be planned" |
+| `TZ` | no | Time zone of the clock times and weekdays of the triggers and of the pages, e.g. `Europe/Berlin`; default the system's (UTC in the image) |
 
 ## Admin interface
 
@@ -66,14 +72,17 @@ localisation follows later.
 
 | Port | Purpose |
 |---|---|
-| `ADMIN_HTTPS_PORT` (8443) | HTTPS: `/login`, start page `/`, `/variables`, `/settings`, `/changes`, `/logout` |
+| `ADMIN_HTTPS_PORT` (8443) | HTTPS: `/login`, start page `/`, `/variables`, `/triggers`, `/settings`, `/changes`, `/logout` |
 | `ADMIN_HTTP_PORT` (8080) | HTTP: only redirects to `https://<host>:<ADMIN_PUBLIC_HTTPS_PORT>/`, so the password never travels unencrypted |
 
 - **Variables** (`/variables`): one row per variable with type, current value and what the admin
   decides: "AI may set", "Send to CCU" with the name of the CCU system variable (empty = the key),
   fallback time and value, and the expiry time of pending changes (empty = global default).
   Secret and read-only variables cannot be released to the AI. Sending to the CCU is not
-  implemented yet; these fields are only stored.
+  implemented yet; these fields are only stored. Below the table, **own variables** are created
+  (key, group, type, visibility, description), e.g. as targets of triggers, and deleted again.
+- **Triggers** (`/triggers`): the triggers, today's planned switching times and the last actions,
+  plus the form to create, change and delete a trigger (see [Triggers](#triggers-and-presence-simulation)).
 - **Settings** (`/settings`): "The AI may use the variable tools over MCP" and "The AI may change
   the configuration over MCP", both off by default. No tool changes the configuration yet.
 - **Change log** (`/changes`): the newest 200 value changes with time, variable, source (`ADMIN`,
@@ -97,22 +106,50 @@ localisation follows later.
 Everything the housekeeper knows is a variable in a central registry. The admin interface and the
 MCP tools are generated from it, so a new variable needs no new pages or tools. What a variable is
 (key, group, type, unit, writable, visibility: public, admin or secret) is fixed in code in
-`variables/Variables.java`; there are no built-in variables yet. What the admin decides is stored
-separately. Files in `DATA_DIR`:
+`variables/Variables.java`; the only built-in variable so far is `presence.simulation`. The admin
+can add own variables in the admin interface. What the admin decides is stored separately. Files in
+`DATA_DIR`:
 
 | File | Content |
 |---|---|
-| `config.json` | Global settings and the settings per variable (written by the admin interface) |
+| `config.json` | Global settings, the settings per variable and the own variables (written by the admin interface) |
+| `triggers.json` | The triggers |
 | `values.json` | Current values with time and source of the last change |
 | `changes.jsonl` | Change log, one JSON object per line; values of secret variables as `***` |
 
 - Files are written to a temporary file first and then moved into place, so a crash never leaves
   half a file.
-- If `config.json` or `values.json` cannot be read (e.g. after a manual edit), the server does not
+- If `config.json`, `values.json` or `triggers.json` cannot be read (e.g. after a manual edit), the server does not
   start and leaves the file untouched; the log names the problem.
 - Settings of variables that no longer exist in code are kept. A stored value or setting that no
   longer fits a changed definition is ignored with a warning.
 - The change log is not rotated yet.
+
+## Triggers and presence simulation
+
+A trigger is a time window in which a variable gets a value: at the start it is set to the value,
+at the end to the end value. The housekeeper only sets variables; the CCU programs switch the
+devices.
+
+- **Start and end:** each a clock time, sunrise or sunset, with an offset and a random scatter of
+  up to ± the given minutes. If the end lies before the start, the window ends on the next day.
+- **Weekdays:** the days on which the window starts.
+- **End value:** empty means the opposite of the value for boolean variables; other types need one.
+- **Random pauses** (optional): on phases and pauses of random length alternate within the window,
+  e.g. on for 20 to 60 minutes, then off for 5 to 15 minutes.
+- **Only during the presence simulation:** the trigger switches only while `presence.simulation`
+  is true. Switching the simulation on (tool, admin or `set_variable`) switches running windows on at
+  once; switching it off sets them to their end value at once.
+- **Random values** are drawn anew every day, after a change of the trigger and after a restart.
+- **Sunrise and sunset** come from the own calculation (`LOCATION_LATITUDE`, `LOCATION_LONGITUDE`).
+  The astro data points of the CCU-Historian are to follow, with the calculation as fallback.
+- The scheduler checks every 10 seconds. After a restart, or when a trigger is saved, a window that
+  is running is brought to its current state; ended windows and earlier actions are not repeated.
+  Changing or deleting a trigger whose window is switched on sets its end value first.
+- Every switching is recorded in the change log with the source `HOUSEKEEPER`; the trigger's name
+  is in the server log and on the Triggers page.
+- Not there yet: templates, editing triggers over MCP (`set_trigger`), keeping CCU values alive,
+  triggers on variable changes.
 
 ## Using it with Claude Desktop
 
@@ -275,6 +312,12 @@ If the tag does not match the version in `pom.xml`, the workflow fails before an
 de.clausfriedrich.virtualhousekeeper
 ├── VirtualHousekeeperServer   startup, transport selection, tool registration
 ├── ServerConfig               MCP_TRANSPORT, MCP_PORT, MCP_BIND_ADDRESS, MCP_AUTH_TOKEN
+├── triggers                   triggers and their scheduler
+│   ├── Trigger, TimePoint, Pauses   the trigger model
+│   ├── TriggerRepository      triggers.json, checks against the target variable
+│   ├── DayPlanner             concrete switching times of one day, with random values
+│   ├── TriggerScheduler       carries out the plan, follows presence.simulation
+│   └── SunTimesSource         sunrise and sunset (own calculation for now)
 ├── astro                      own sun calculation, fallback for the Historian's astro data points
 │   ├── Location               LOCATION_LATITUDE, LOCATION_LONGITUDE
 │   ├── SunCalculator          civil dawn, sunrise, solar noon, sunset, civil dusk (NOAA formulas)
@@ -286,6 +329,7 @@ de.clausfriedrich.virtualhousekeeper
 │   ├── AdminFilter            login check, security headers
 │   ├── Credentials            constant-time comparison of user and password
 │   ├── LoginServlet, LogoutServlet, StartPageServlet
+│   ├── VariablesServlet, TriggersServlet, SettingsServlet, ChangeLogServlet
 │   └── Html                   page frame, escaping
 ├── http                       HTTP transport (embedded Jetty)
 │   ├── HttpTransportServer    Jetty setup, /mcp and /health
@@ -293,7 +337,9 @@ de.clausfriedrich.virtualhousekeeper
 │   ├── HealthServlet          /health
 │   └── HealthCheck            container health check, calls /health
 └── tools                      thin MCP layer, one class per tool, ToolSupport for shared parts
-    └── GetVersionTool         get_version
+    ├── GetVersionTool         get_version
+    ├── VariableTools          list_variables, get_variable, set_variable
+    └── PresenceTools          start/stop_presence_simulation, get_presence_simulation_status, list_triggers
 ```
 
 ## License
