@@ -1,0 +1,181 @@
+package de.clausfriedrich.virtualhousekeeper.triggers;
+
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.Consumer;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import de.clausfriedrich.virtualhousekeeper.variables.Variable;
+import de.clausfriedrich.virtualhousekeeper.variables.VariableDefinition;
+import de.clausfriedrich.virtualhousekeeper.variables.VariableRegistry;
+import de.clausfriedrich.virtualhousekeeper.variables.VariableType;
+
+/**
+ * All triggers, stored in {@value TriggerStore#FILE}. Checks every trigger against its target
+ * variable before saving and tells listeners (the scheduler) which trigger changed. Thread-safe.
+ */
+public final class TriggerRepository {
+
+	private static final Logger log = LoggerFactory.getLogger(TriggerRepository.class);
+
+	private final TriggerStore store;
+
+	private final VariableRegistry registry;
+
+	private final List<Trigger> triggers;
+
+	private final List<Consumer<String>> listeners = new CopyOnWriteArrayList<>();
+
+	private TriggerRepository(TriggerStore store, VariableRegistry registry) {
+		this.store = store;
+		this.registry = registry;
+		this.triggers = store.load();
+	}
+
+	/**
+	 * Loads the triggers from the data directory.
+	 *
+	 * @throws IllegalStateException if the file exists but cannot be read
+	 */
+	public static TriggerRepository open(Path dataDir, VariableRegistry registry) {
+		return new TriggerRepository(new TriggerStore(dataDir), registry);
+	}
+
+	/** Called with the id of a trigger after it was created, changed or deleted. */
+	public void addListener(Consumer<String> listener) {
+		listeners.add(listener);
+	}
+
+	public synchronized List<Trigger> list() {
+		return List.copyOf(triggers);
+	}
+
+	public synchronized Optional<Trigger> get(String id) {
+		return triggers.stream().filter(t -> t.id().equals(id)).findFirst();
+	}
+
+	/**
+	 * Checks a trigger against its target variable and returns it with normalized values. An empty
+	 * end value of a boolean variable becomes the opposite of the value.
+	 *
+	 * @throws IllegalArgumentException with a message for the admin if the trigger does not fit
+	 */
+	public Trigger check(Trigger trigger) {
+		Variable variable = registry.get(trigger.variable())
+			.orElseThrow(() -> new IllegalArgumentException("Unknown variable '" + trigger.variable() + "'."));
+		VariableDefinition d = variable.definition();
+		if (!d.writable()) {
+			throw new IllegalArgumentException("Variable '" + d.key() + "' is read-only.");
+		}
+		String value = normalize(d, "value", trigger.value());
+		String endValue;
+		if (trigger.endValue().isBlank() && d.type() == VariableType.BOOLEAN) {
+			endValue = Boolean.toString(!Boolean.parseBoolean(value));
+		}
+		else {
+			endValue = normalize(d, "end value", trigger.endValue());
+		}
+		return new Trigger(trigger.id(), trigger.name(), trigger.active(), trigger.aiMayEdit(),
+				trigger.onlyDuringSimulation(), trigger.weekdays(), d.key(), value, endValue, trigger.start(),
+				trigger.end(), trigger.pauses());
+	}
+
+	/**
+	 * Creates a trigger, or replaces the one with the same id.
+	 *
+	 * @param trigger the trigger; for a new one, {@link #newId(String)} gives a free id
+	 * @return the trigger as saved
+	 * @throws IllegalArgumentException with a message for the admin if the trigger does not fit
+	 */
+	public Trigger save(Trigger trigger) {
+		Trigger checked = check(trigger);
+		synchronized (this) {
+			List<Trigger> old = new ArrayList<>(triggers);
+			int index = indexOf(checked.id());
+			if (index >= 0) {
+				triggers.set(index, checked);
+			}
+			else {
+				triggers.add(checked);
+			}
+			try {
+				store.save(triggers);
+			}
+			catch (RuntimeException e) {
+				triggers.clear();
+				triggers.addAll(old);
+				throw e;
+			}
+		}
+		log.info("Trigger '{}' saved.", checked.id());
+		notifyListeners(checked.id());
+		return checked;
+	}
+
+	/** Deletes a trigger; unknown ids are ignored. */
+	public void delete(String id) {
+		synchronized (this) {
+			int index = indexOf(id);
+			if (index < 0) {
+				return;
+			}
+			Trigger removed = triggers.remove(index);
+			try {
+				store.save(triggers);
+			}
+			catch (RuntimeException e) {
+				triggers.add(index, removed);
+				throw e;
+			}
+		}
+		log.info("Trigger '{}' deleted.", id);
+		notifyListeners(id);
+	}
+
+	/** A free id derived from the name. */
+	public synchronized String newId(String name) {
+		String base = Trigger.idFromName(Objects.requireNonNullElse(name, ""));
+		String id = base;
+		for (int i = 2; indexOf(id) >= 0; i++) {
+			id = base + "-" + i;
+		}
+		return id;
+	}
+
+	private int indexOf(String id) {
+		for (int i = 0; i < triggers.size(); i++) {
+			if (triggers.get(i).id().equals(id)) {
+				return i;
+			}
+		}
+		return -1;
+	}
+
+	private void notifyListeners(String id) {
+		for (Consumer<String> listener : listeners) {
+			try {
+				listener.accept(id);
+			}
+			catch (RuntimeException e) {
+				log.error("Error while handling the change of trigger '{}'", id, e);
+			}
+		}
+	}
+
+	private static String normalize(VariableDefinition d, String what, String raw) {
+		try {
+			return d.type().normalize(raw);
+		}
+		catch (IllegalArgumentException e) {
+			throw new IllegalArgumentException("The " + what + " does not fit variable '" + d.key() + "': "
+					+ e.getMessage());
+		}
+	}
+
+}

@@ -22,6 +22,7 @@ import org.eclipse.jetty.util.ssl.SslContextFactory;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import de.clausfriedrich.virtualhousekeeper.VirtualHousekeeperServer.Housekeeper;
 import de.clausfriedrich.virtualhousekeeper.variables.VariableRegistry;
 import jakarta.servlet.DispatcherType;
 
@@ -62,11 +63,12 @@ public final class AdminServer implements AutoCloseable {
 	 * @param config     ports, login and data directory; must be enabled
 	 * @param serverName shown on the pages
 	 * @param version    shown on the start page
-	 * @param registry   the variables and settings shown and edited
+	 * @param housekeeper the variables, settings and triggers shown and edited
 	 * @throws Exception if the certificate cannot be loaded or a port is in use
 	 */
-	public static AdminServer start(AdminConfig config, String serverName, String version,
-			VariableRegistry registry) throws Exception {
+	public static AdminServer start(AdminConfig config, String serverName, String version, Housekeeper housekeeper)
+			throws Exception {
+		VariableRegistry registry = housekeeper.registry();
 		if (!config.enabled()) {
 			throw new IllegalArgumentException("The admin interface is disabled.");
 		}
@@ -118,6 +120,7 @@ public final class AdminServer implements AutoCloseable {
 		context.addServlet(new ServletHolder(new SettingsServlet(serverName, registry)), SettingsServlet.PATH);
 		context.addServlet(new ServletHolder(new ChangeLogServlet(serverName, registry, ZoneId.systemDefault())),
 				ChangeLogServlet.PATH);
+		context.addServlet(new ServletHolder(new TriggersServlet(serverName, housekeeper)), TriggersServlet.PATH);
 
 		// Requests on the HTTP connector (not secure) are redirected to HTTPS before reaching the context.
 		jetty.setHandler(new SecuredRedirectHandler(context));

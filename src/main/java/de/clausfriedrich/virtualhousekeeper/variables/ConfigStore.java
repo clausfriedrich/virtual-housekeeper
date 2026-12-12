@@ -3,7 +3,10 @@ package de.clausfriedrich.virtualhousekeeper.variables;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.time.format.DateTimeParseException;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 /**
@@ -23,8 +26,12 @@ public final class ConfigStore {
 
 	static final int FORMAT_VERSION = 1;
 
-	/** Everything in {@value #CONFIG_FILE}. Settings of variables no longer defined in code are kept. */
-	record Config(GlobalSettings global, Map<String, VariableSettings> variables) {
+	/**
+	 * Everything in {@value #CONFIG_FILE}. Settings of variables no longer defined in code are kept.
+	 *
+	 * @param custom variables the admin created in the admin interface
+	 */
+	record Config(GlobalSettings global, Map<String, VariableSettings> variables, List<VariableDefinition> custom) {
 	}
 
 	private final Path configFile;
@@ -39,7 +46,7 @@ public final class ConfigStore {
 	Config loadConfig() {
 		Map<String, Object> root = JsonFiles.read(configFile);
 		if (root == null) {
-			return new Config(GlobalSettings.DEFAULT, new LinkedHashMap<>());
+			return new Config(GlobalSettings.DEFAULT, new LinkedHashMap<>(), new ArrayList<>());
 		}
 		checkVersion(root, configFile);
 		Map<String, Object> global = JsonFiles.object(root, "global", configFile);
@@ -59,7 +66,35 @@ public final class ConfigStore {
 					JsonFiles.string(v, "fallbackValue", configFile),
 					JsonFiles.integer(v, "pendingExpiryMinutes", configFile)));
 		}
-		return new Config(globalSettings, variables);
+		List<VariableDefinition> custom = new ArrayList<>();
+		Object customList = root.get("customVariables");
+		if (customList != null) {
+			if (!(customList instanceof List<?> list)) {
+				throw new IllegalStateException(configFile + ": 'customVariables' must be a JSON array.");
+			}
+			for (Object entry : list) {
+				if (!(entry instanceof Map<?, ?>)) {
+					throw new IllegalStateException(configFile + ": every entry of 'customVariables' must be an object.");
+				}
+				@SuppressWarnings("unchecked")
+				Map<String, Object> v = (Map<String, Object>) entry;
+				try {
+					custom.add(VariableDefinition.custom(JsonFiles.string(v, "key", configFile),
+							JsonFiles.string(v, "group", configFile),
+							VariableType.valueOf(upper(JsonFiles.string(v, "type", configFile))),
+							Visibility.valueOf(upper(JsonFiles.string(v, "visibility", configFile))),
+							JsonFiles.string(v, "description", configFile)));
+				}
+				catch (IllegalArgumentException | NullPointerException e) {
+					throw new IllegalStateException(configFile + ": invalid entry in 'customVariables': " + e.getMessage(), e);
+				}
+			}
+		}
+		return new Config(globalSettings, variables, custom);
+	}
+
+	private static String upper(String value) {
+		return value == null ? null : value.toUpperCase(Locale.ROOT);
 	}
 
 	void saveConfig(Config config) {
@@ -81,6 +116,17 @@ public final class ConfigStore {
 		root.put("formatVersion", FORMAT_VERSION);
 		root.put("global", global);
 		root.put("variables", variables);
+		List<Map<String, Object>> custom = new ArrayList<>();
+		for (VariableDefinition d : config.custom()) {
+			Map<String, Object> v = new LinkedHashMap<>();
+			v.put("key", d.key());
+			v.put("group", d.group());
+			v.put("type", d.type().name().toLowerCase(Locale.ROOT));
+			v.put("visibility", d.visibility().name().toLowerCase(Locale.ROOT));
+			v.put("description", d.description());
+			custom.add(v);
+		}
+		root.put("customVariables", custom);
 		JsonFiles.write(configFile, root);
 	}
 

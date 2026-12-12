@@ -12,6 +12,7 @@ import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -174,6 +175,50 @@ class VariableRegistryTest {
 	void duplicateKeysAreRejected() {
 		assertThrows(IllegalArgumentException.class,
 				() -> VariableRegistry.open(dataDir, List.of(AWAY, AWAY), CLOCK));
+	}
+
+	@Test
+	void customVariablesSurviveARestartAndCanBeDeleted() {
+		VariableRegistry registry = open();
+		registry.addCustom(VariableDefinition.custom(" light.terrace ", "", VariableType.BOOLEAN, Visibility.PUBLIC,
+				"Terrace light"));
+		registry.set("light.terrace", "true", ChangeSource.ADMIN);
+
+		VariableRegistry reopened = open();
+		Variable terrace = reopened.get("light.terrace").orElseThrow();
+		assertTrue(reopened.isCustom("light.terrace"));
+		assertFalse(reopened.isCustom("presence.away"));
+		assertEquals("Custom", terrace.definition().group());
+		assertEquals("true", terrace.value().value());
+		assertEquals("light.terrace", reopened.list().getLast().definition().key(), "after the built-in ones");
+
+		reopened.removeCustom("light.terrace");
+		assertTrue(open().get("light.terrace").isEmpty());
+		assertThrows(IllegalArgumentException.class, () -> reopened.removeCustom("presence.away"));
+	}
+
+	@Test
+	void customVariablesCannotTakeAnExistingKey() {
+		VariableRegistry registry = open();
+		assertThrows(IllegalArgumentException.class, () -> registry
+			.addCustom(VariableDefinition.custom("presence.away", null, VariableType.BOOLEAN, Visibility.PUBLIC, null)));
+		assertThrows(IllegalArgumentException.class, () -> VariableDefinition.custom("Bad Key", null,
+				VariableType.BOOLEAN, Visibility.PUBLIC, null));
+	}
+
+	@Test
+	void notifiesListenersOfChangesOnly() {
+		VariableRegistry registry = open();
+		List<String> seen = new ArrayList<>();
+		registry.addChangeListener((variable, source) -> seen.add(variable.definition().key() + "="
+				+ variable.value().value() + " by " + source));
+		registry.addChangeListener((variable, source) -> {
+			throw new IllegalStateException("a failing listener does not stop the change");
+		});
+		registry.set("presence.away", "true", ChangeSource.ADMIN);
+		registry.set("presence.away", "true", ChangeSource.CCU);
+		registry.set("presence.away", "false", ChangeSource.CCU);
+		assertEquals(List.of("presence.away=true by ADMIN", "presence.away=false by CCU"), seen);
 	}
 
 }

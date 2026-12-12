@@ -28,6 +28,17 @@ services:
       # Camera webhook, reachable from the home network on this host. Plain HTTP without login:
       # never publish it through the tunnel or a reverse proxy.
       - "8768:8768"
+      # CCU access; leave CCU_URL empty to run without the CCU.
+      CCU_URL: ${CCU_URL:-}
+      CCU_USER: ${CCU_USER:-}
+      CCU_PASSWORD: ${CCU_PASSWORD:-}
+      # Time zone of the trigger times and of the pages
+      TZ: ${TZ:-Europe/Berlin}
+      # Location for sunrise and sunset (optional, from .env)
+      LOCATION_LATITUDE: ${LOCATION_LATITUDE:-}
+      LOCATION_LONGITUDE: ${LOCATION_LONGITUDE:-}
+    volumes:
+      - housekeeper-data:/data          # configuration, values, triggers, change log, TLS certificate
     # Only needed for direct access from the home network; the tunnel does not use them.
     # Add them to the list under "ports" above:
     #   - "8766:8766"                   # MCP
