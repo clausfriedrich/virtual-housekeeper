@@ -56,6 +56,7 @@ Environment variables only, so that no addresses or keys end up in the repositor
 | `ADMIN_PUBLIC_HTTPS_PORT` | no | HTTPS port the browser uses, for the redirect; default `ADMIN_HTTPS_PORT` (image: `443`) |
 | `ADMIN_BIND_ADDRESS` | no | Address the admin interface listens on, default `0.0.0.0` |
 | `DATA_DIR` | no | Directory for persistent data (configuration, values, change log, TLS certificate), default `data` (image: `/data`) |
+| `LOCATION_LATITUDE`, `LOCATION_LONGITUDE` | no | Location in degrees (north and east positive, decimal point) for the own sunrise and sunset calculation, the fallback for the astro data points of the CCU-Historian. Both or neither. Not used yet: the presence simulation that needs it is still to come |
 
 ## Admin interface
 
@@ -274,6 +275,10 @@ If the tag does not match the version in `pom.xml`, the workflow fails before an
 de.clausfriedrich.virtualhousekeeper
 ├── VirtualHousekeeperServer   startup, transport selection, tool registration
 ├── ServerConfig               MCP_TRANSPORT, MCP_PORT, MCP_BIND_ADDRESS, MCP_AUTH_TOKEN
+├── astro                      own sun calculation, fallback for the Historian's astro data points
+│   ├── Location               LOCATION_LATITUDE, LOCATION_LONGITUDE
+│   ├── SunCalculator          civil dawn, sunrise, solar noon, sunset, civil dusk (NOAA formulas)
+│   └── SunTimes               result for one local day
 ├── admin                      admin web interface (own embedded Jetty, HTTPS)
 │   ├── AdminConfig            ADMIN_*, DATA_DIR
 │   ├── AdminServer            Jetty setup, HTTP-to-HTTPS redirect, sessions
