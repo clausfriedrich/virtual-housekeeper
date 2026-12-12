@@ -359,6 +359,9 @@ tunnel:
 - The container runs with a read-only file system, a tmpfs on `/tmp`, no capabilities and
   `no-new-privileges`. This does not work together with `USE_SYSTEM_CA_CERTS=1`, which rewrites
   the Java trust store at start.
+- `/data` must be writable for the container user (UID 10001). If you mount a host folder there
+  instead of the volume, run `sudo chown -R 10001 <folder>` once. The server checks this at start
+  and stops with a message that says so.
 - The file uses the latest release (`:latest`). To run unreleased changes from `main`, use the
   commented `build:` line instead of `image:`.
 

@@ -105,6 +105,15 @@ public final class VirtualHousekeeperServer {
 			return;
 		}
 
+		try {
+			DataDirectory.checkWritable(adminConfig.dataDir());
+		}
+		catch (IllegalStateException e) {
+			log.error(e.getMessage());
+			System.exit(1);
+			return;
+		}
+
 		Housekeeper housekeeper;
 		try {
 			VariableRegistry registry = VariableRegistry.open(adminConfig.dataDir(), Variables.builtIn(),
@@ -120,7 +129,8 @@ public final class VirtualHousekeeperServer {
 			housekeeper = new Housekeeper(registry, triggers, scheduler, zone, startCcuSync(ccuConfig, registry));
 		}
 		catch (RuntimeException e) {
-			log.error("Cannot load the configuration from {}: {}", adminConfig.dataDir(), e.getMessage());
+			log.error("Cannot load the configuration from {}: {}", adminConfig.dataDir(),
+					DataDirectory.describe(e));
 			System.exit(1);
 			return;
 		}
@@ -143,7 +153,7 @@ public final class VirtualHousekeeperServer {
 							serverConfig.authToken(), jsonMapper, spec -> configure(spec, jsonMapper, housekeeper).build());
 				}
 				catch (Exception e) {
-					log.error("Could not start the HTTP server: {}", e.getMessage());
+					log.error("Could not start the HTTP server: {}", DataDirectory.describe(e));
 					System.exit(1);
 					return;
 				}
@@ -188,7 +198,7 @@ public final class VirtualHousekeeperServer {
 			webhook = WebhookServer.start(webhookConfig, Clock.systemUTC(), ZoneId.systemDefault());
 		}
 		catch (Exception e) {
-			log.error("Could not start the webhook endpoint: {}", e.getMessage());
+			log.error("Could not start the webhook endpoint: {}", DataDirectory.describe(e));
 			System.exit(1);
 			return;
 		}
@@ -213,7 +223,7 @@ public final class VirtualHousekeeperServer {
 			admin = AdminServer.start(adminConfig, SERVER_NAME, version(), housekeeper);
 		}
 		catch (Exception e) {
-			log.error("Could not start the admin interface: {}", e.getMessage());
+			log.error("Could not start the admin interface: {}", DataDirectory.describe(e));
 			System.exit(1);
 			return;
 		}
