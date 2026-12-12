@@ -147,9 +147,12 @@ creates system variables: create them in the CCU first.
   CCU is back ("written late"), even if the CCU value changed meanwhile. Changes older than the
   expiry time (per variable, default 15 minutes) are dropped. Both are logged as warnings.
 - A missing system variable or a wrong type is logged as an error; the variable is then not synchronised.
+- **State:** the variables page shows per variable "synchronized", "not synchronized" or the
+  error; the start page shows whether the CCU is connected and the newest warnings.
+  `list_variables` and `get_variable` carry the state as `ccu`, and `set_variable` answers with
+  `warnings` when the CCU cannot be reached or the variable is in error.
 
-Not yet: fallback time and keep-alive, showing the state on the pages, the warning in the
-answer of `set_variable`, and device values pushed by the CCU over XML-RPC.
+Not yet: fallback time and keep-alive, and device values pushed by the CCU over XML-RPC.
 
 ## Variables and data files
 

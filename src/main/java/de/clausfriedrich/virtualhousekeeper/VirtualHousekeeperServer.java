@@ -9,6 +9,7 @@ import org.slf4j.LoggerFactory;
 
 import de.clausfriedrich.virtualhousekeeper.admin.AdminConfig;
 import de.clausfriedrich.virtualhousekeeper.ccu.CcuConfig;
+import de.clausfriedrich.virtualhousekeeper.ccu.CcuStatus;
 import de.clausfriedrich.virtualhousekeeper.ccu.CcuSync;
 import de.clausfriedrich.virtualhousekeeper.ccu.JsonRpcCcuClient;
 import de.clausfriedrich.virtualhousekeeper.admin.AdminServer;
@@ -79,12 +80,14 @@ public final class VirtualHousekeeperServer {
 			return;
 		}
 
+		CcuStatus ccu = startCcuSync(ccuConfig, registry);
+
 		McpJsonMapper jsonMapper = McpJsonDefaults.getMapper();
 
 		switch (serverConfig.transport()) {
 			case STDIO -> {
 				McpSyncServer server = configure(McpServer.sync(new StdioServerTransportProvider(jsonMapper)),
-						jsonMapper, registry)
+						jsonMapper, registry, ccu)
 					.build();
 				Runtime.getRuntime().addShutdownHook(new Thread(server::closeGracefully, "mcp-shutdown"));
 				// No need to wait here: the STDIO transport keeps the process alive with its own
@@ -94,7 +97,7 @@ public final class VirtualHousekeeperServer {
 				HttpTransportServer server;
 				try {
 					server = HttpTransportServer.start(serverConfig.bindAddress(), serverConfig.port(),
-							serverConfig.authToken(), jsonMapper, spec -> configure(spec, jsonMapper, registry).build());
+							serverConfig.authToken(), jsonMapper, spec -> configure(spec, jsonMapper, registry, ccu).build());
 				}
 				catch (Exception e) {
 					log.error("Could not start the HTTP server: {}", e.getMessage());
@@ -112,30 +115,30 @@ public final class VirtualHousekeeperServer {
 				// Jetty's threads keep the process alive until it is stopped.
 			}
 		}
-		startAdminInterface(adminConfig, registry);
-		startCcuSync(ccuConfig, registry);
+		startAdminInterface(adminConfig, registry, ccu);
 		log.info("{} {} started, {}, {}, {}", SERVER_NAME, version(), serverConfig, adminConfig, ccuConfig);
 	}
 
 	/** Keeps the variables with "Send to CCU" in step with the CCU, if the CCU is configured. */
-	private static void startCcuSync(CcuConfig ccuConfig, VariableRegistry registry) {
+	private static CcuStatus startCcuSync(CcuConfig ccuConfig, VariableRegistry registry) {
 		if (!ccuConfig.enabled()) {
 			log.info("CCU disabled: {} is not set.", CcuConfig.ENV_URL);
-			return;
+			return CcuStatus.DISABLED;
 		}
 		CcuSync sync = CcuSync.start(registry, new JsonRpcCcuClient(ccuConfig));
 		Runtime.getRuntime().addShutdownHook(new Thread(sync::close, "ccu-shutdown"));
+		return sync;
 	}
 
 	/** Starts the admin web interface if a password is configured; exits if that fails. */
-	private static void startAdminInterface(AdminConfig adminConfig, VariableRegistry registry) {
+	private static void startAdminInterface(AdminConfig adminConfig, VariableRegistry registry, CcuStatus ccu) {
 		if (!adminConfig.enabled()) {
 			log.info("Admin interface disabled: {} is not set.", AdminConfig.ENV_PASSWORD);
 			return;
 		}
 		AdminServer admin;
 		try {
-			admin = AdminServer.start(adminConfig, SERVER_NAME, version(), registry);
+			admin = AdminServer.start(adminConfig, SERVER_NAME, version(), registry, ccu);
 		}
 		catch (Exception e) {
 			log.error("Could not start the admin interface: {}", e.getMessage());
@@ -158,6 +161,12 @@ public final class VirtualHousekeeperServer {
 	 */
 	public static <S extends McpServer.SyncSpecification<S>> S configure(S spec, McpJsonMapper jsonMapper,
 			VariableRegistry registry) {
+		return configure(spec, jsonMapper, registry, CcuStatus.DISABLED);
+	}
+
+	/** Like {@link #configure(McpServer.SyncSpecification, McpJsonMapper, VariableRegistry)}, with the CCU state. */
+	public static <S extends McpServer.SyncSpecification<S>> S configure(S spec, McpJsonMapper jsonMapper,
+			VariableRegistry registry, CcuStatus ccu) {
 		// The SDK's builder methods return the general type SyncSpecification<S>, not S.
 		// They modify the builder itself, so we call them one by one and return the original object.
 		spec.serverInfo(SERVER_NAME, version());
@@ -166,7 +175,7 @@ public final class VirtualHousekeeperServer {
 		// New housekeeper tools are added to this list.
 		List<SyncToolSpecification> tools = new ArrayList<>();
 		tools.add(new GetVersionTool(SERVER_NAME, version(), jsonMapper).specification());
-		tools.addAll(new VariableTools(registry, jsonMapper).specifications());
+		tools.addAll(new VariableTools(registry, jsonMapper, ccu).specifications());
 		spec.tools(tools);
 		return spec;
 	}

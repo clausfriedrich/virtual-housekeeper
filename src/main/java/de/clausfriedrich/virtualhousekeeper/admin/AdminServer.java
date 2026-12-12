@@ -22,6 +22,7 @@ import org.eclipse.jetty.util.ssl.SslContextFactory;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import de.clausfriedrich.virtualhousekeeper.ccu.CcuStatus;
 import de.clausfriedrich.virtualhousekeeper.variables.VariableRegistry;
 import jakarta.servlet.DispatcherType;
 
@@ -67,6 +68,16 @@ public final class AdminServer implements AutoCloseable {
 	 */
 	public static AdminServer start(AdminConfig config, String serverName, String version,
 			VariableRegistry registry) throws Exception {
+		return start(config, serverName, version, registry, CcuStatus.DISABLED);
+	}
+
+	/**
+	 * Like {@link #start(AdminConfig, String, String, VariableRegistry)}, and shows the state of the CCU.
+	 *
+	 * @param ccu state of the CCU connection, {@link CcuStatus#DISABLED} without CCU
+	 */
+	public static AdminServer start(AdminConfig config, String serverName, String version,
+			VariableRegistry registry, CcuStatus ccu) throws Exception {
 		if (!config.enabled()) {
 			throw new IllegalArgumentException("The admin interface is disabled.");
 		}
@@ -113,8 +124,8 @@ public final class AdminServer implements AutoCloseable {
 				AdminFilter.LOGIN_PATH);
 		context.addServlet(new ServletHolder(new LogoutServlet()), "/logout");
 		// "" maps exactly the root "/"; any other path is answered with 404
-		context.addServlet(new ServletHolder(new StartPageServlet(serverName, version, registry)), "");
-		context.addServlet(new ServletHolder(new VariablesServlet(serverName, registry)), VariablesServlet.PATH);
+		context.addServlet(new ServletHolder(new StartPageServlet(serverName, version, registry, ccu)), "");
+		context.addServlet(new ServletHolder(new VariablesServlet(serverName, registry, ccu)), VariablesServlet.PATH);
 		context.addServlet(new ServletHolder(new SettingsServlet(serverName, registry)), SettingsServlet.PATH);
 		context.addServlet(new ServletHolder(new ChangeLogServlet(serverName, registry, ZoneId.systemDefault())),
 				ChangeLogServlet.PATH);
