@@ -39,6 +39,44 @@ mvn clean verify
 
 Result: `target/virtual-housekeeper-<version>-all.jar`, a JAR with all dependencies.
 
+### Testing the access to a real CCU
+
+`CcuJsonRpcAccessTest` talks to a real CCU over the JSON-RPC interface of the WebUI
+(`/api/homematic.cgi`). It runs only when `CCU_URL` is set, so it is skipped in CI and in a normal build.
+
+| Variable | Meaning |
+|---|---|
+| `CCU_URL` | Address of the CCU, e.g. `http://ccu.local` |
+| `CCU_USER`, `CCU_PASSWORD` | CCU user of the housekeeper |
+| `CCU_TEST_SYSVAR` | Optional: name of a system variable to read |
+| `CCU_TEST_WRITE` | Optional: `true` flips that variable (type logic only) and sets it back |
+
+```powershell
+$env:CCU_URL = "http://ccu.local"; $env:CCU_USER = "housekeeper"; $env:CCU_PASSWORD = "..."
+$env:CCU_TEST_SYSVAR = "VH_Test"
+mvn test -Dtest=CcuJsonRpcAccessTest
+```
+
+The test logs in, checks that the CCU offers the methods the housekeeper needs, lists all system
+variables, reads the test variable and always logs out again. Without HTTPS the password travels
+unencrypted through the home network.
+
+`CcuXmlRpcEventTest` tests the event registration ("push") over XML-RPC. It starts a callback
+server on this computer, registers it with `init` at each interface, prints the events that arrive
+and deregisters again. It runs only when `CCU_XMLRPC_HOST` is set.
+
+| Variable | Meaning |
+|---|---|
+| `CCU_XMLRPC_HOST` | Host name or IP of the CCU itself; the XML-RPC ports do not go through a web proxy |
+| `CCU_USER`, `CCU_PASSWORD` | CCU user, sent as HTTP Basic authentication when authentication is on |
+| `CCU_CALLBACK_HOST` | IP of this computer as the CCU reaches it |
+| `CCU_CALLBACK_PORT` | Optional, port of the callback server, default `8767` |
+| `CCU_EVENT_SECONDS` | Optional, how long to wait for events, default `60` |
+| `CCU_INTERFACES` | Optional, default `BidCos-RF:2001,HmIP-RF:2010` |
+
+The CCU must reach the callback port (local firewall), and the CCU firewall must allow this
+computer to use the XML-RPC API.
+
 ## Configuration
 
 Environment variables only, so that no addresses or keys end up in the repository:
