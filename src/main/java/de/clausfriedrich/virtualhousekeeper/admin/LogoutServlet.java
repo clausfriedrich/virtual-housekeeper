@@ -7,7 +7,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
 
-/** {@code POST /logout}: ends the session and returns to the login page. */
+/** {@code POST /logout}: ends the session and returns to the overview. */
 class LogoutServlet extends HttpServlet {
 
 	private static final long serialVersionUID = 1L;
@@ -18,7 +18,7 @@ class LogoutServlet extends HttpServlet {
 		if (session != null) {
 			session.invalidate();
 		}
-		response.sendRedirect(AdminFilter.LOGIN_PATH, HttpServletResponse.SC_SEE_OTHER);
+		response.sendRedirect(OverviewServlet.PATH, HttpServletResponse.SC_SEE_OTHER);
 	}
 
 }

@@ -14,10 +14,12 @@ import jakarta.servlet.http.HttpServlet;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 
-/** {@code GET /}: start page of the admin interface after login: version and a short status. */
+/** {@code GET /admin}: start page of the admin interface after login: version and a short status. */
 class StartPageServlet extends HttpServlet {
 
 	private static final long serialVersionUID = 1L;
+
+	static final String PATH = "/admin";
 
 	private final String serverName;
 

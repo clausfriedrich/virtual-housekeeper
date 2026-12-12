@@ -222,7 +222,7 @@ class AdminServerTest {
 
 	@Test
 	void startPageRequiresLogin() throws Exception {
-		HttpResponse<String> response = get(browser(), httpsBase + "/");
+		HttpResponse<String> response = get(browser(), httpsBase + "/admin");
 
 		assertEquals(303, response.statusCode());
 		assertTrue(location(response).endsWith("/login"), location(response));
@@ -247,7 +247,7 @@ class AdminServerTest {
 
 		assertEquals(401, response.statusCode());
 		assertTrue(response.body().contains("Wrong user name or password"), response.body());
-		assertEquals(303, get(client, httpsBase + "/").statusCode(), "still not logged in");
+		assertEquals(303, get(client, httpsBase + "/admin").statusCode(), "still not logged in");
 	}
 
 	@Test
@@ -256,18 +256,21 @@ class AdminServerTest {
 
 		HttpResponse<String> login = login(client, USER, PASSWORD);
 		assertEquals(303, login.statusCode());
+		assertTrue(location(login).endsWith("/admin"), location(login));
 		String cookie = login.headers().firstValue("Set-Cookie").orElse("");
 		assertTrue(cookie.contains("HttpOnly"), cookie);
 		assertTrue(cookie.contains("Secure"), cookie);
 		assertTrue(cookie.contains("SameSite=Strict"), cookie);
 
-		HttpResponse<String> start = get(client, httpsBase + "/");
+		HttpResponse<String> start = get(client, httpsBase + "/admin");
 		assertEquals(200, start.statusCode());
 		assertTrue(start.body().contains("Version 1.2.3"), start.body());
 		assertTrue(start.body().contains("Logged in as admin"), start.body());
 
-		assertEquals(303, post(client, httpsBase + "/logout", "").statusCode());
-		assertEquals(303, get(client, httpsBase + "/").statusCode(), "session ended");
+		HttpResponse<String> logout = post(client, httpsBase + "/logout", "");
+		assertEquals(303, logout.statusCode());
+		assertTrue(location(logout).endsWith("/"), "back to the overview: " + location(logout));
+		assertEquals(303, get(client, httpsBase + "/admin").statusCode(), "session ended");
 	}
 
 	@Test
@@ -282,7 +285,7 @@ class AdminServerTest {
 	@Test
 	void adminPagesRequireLogin() throws Exception {
 		HttpClient client = browser();
-		for (String path : List.of("/variables", "/settings", "/changes")) {
+		for (String path : List.of("/admin", "/variables", "/triggers", "/settings", "/changes", "/unknown")) {
 			assertEquals(303, get(client, httpsBase + path).statusCode(), path);
 		}
 		assertEquals(303, post(client, httpsBase + "/settings", "mcpEnabled=on").statusCode());
@@ -444,10 +447,59 @@ class AdminServerTest {
 		assertTrue(variables.contains("<th>CCU</th>"), variables);
 		assertTrue(variables.contains("error: System variable &#39;Abwesend&#39; does not exist in the CCU."), variables);
 
-		String start = get(client, httpsBase + "/").body();
+		String start = get(client, httpsBase + "/admin").body();
 		assertTrue(start.contains("<h2>CCU</h2>"), start);
 		assertTrue(start.contains("not reached yet"), start);
 		assertTrue(start.contains("Change to true dropped &lt;late&gt;."), start);
+	}
+
+	@Test
+	void overviewIsReadableWithoutLoginAndShowsOnlyPublicVariables() throws Exception {
+		registry.set("secret.token", "very-secret-value", ChangeSource.ADMIN);
+		registry.addCustom(VariableDefinition.custom("light.hidden", "Light", VariableType.BOOLEAN,
+				Visibility.ADMIN, "Only for the admin"));
+
+		HttpResponse<String> page = get(browser(), httpsBase + "/");
+
+		assertEquals(200, page.statusCode());
+		String body = page.body();
+		assertTrue(body.contains("<meta http-equiv=\"refresh\" content=\"10\">"), body);
+		assertTrue(body.contains("<a href=\"/login\">Sign in</a>"), body);
+		assertTrue(body.contains("<h2>Presence</h2>"), body);
+		assertTrue(body.contains("presence.away"), body);
+		assertTrue(body.contains("astro.sunset"), body);
+		assertFalse(body.contains("secret.token"), body);
+		assertFalse(body.contains("very-secret-value"), body);
+		assertFalse(body.contains("light.hidden"), body);
+		assertFalse(body.contains("Logged in as"), body);
+		assertFalse(body.contains("Version 1.2.3"), "admin details stay behind the login");
+		assertTrue(page.headers().firstValue("Content-Security-Policy").orElse("").contains("default-src 'none'"));
+		registry.removeCustom("light.hidden");
+	}
+
+	@Test
+	void overviewShowsCcuOutageAndOnlyWarningsOfPublicVariables() throws Exception {
+		registry.updateSettings(Map.of("presence.away", new VariableSettings(false, true, "Abwesend", null, null, null)));
+
+		String body = get(browser(), httpsBase + "/").body();
+
+		assertTrue(body.contains("The CCU is not reachable."), body);
+		assertTrue(body.contains("Change to true dropped &lt;late&gt;."), body);
+		assertTrue(body.contains("<td>error</td>"), body);
+		assertFalse(body.contains("does not exist in the CCU"), "error details stay behind the login");
+	}
+
+	@Test
+	void overviewLinksToAdminWhenLoggedIn() throws Exception {
+		HttpClient client = browser();
+		login(client, USER, PASSWORD);
+
+		String body = get(client, httpsBase + "/").body();
+
+		assertTrue(body.contains("Logged in as admin"), body);
+		assertTrue(body.contains("<a href=\"/admin\">Admin</a>"), body);
+		assertFalse(body.contains("Sign in"), body);
+		assertEquals(303, get(client, httpsBase + "/login").statusCode(), "already logged in");
 	}
 
 }
