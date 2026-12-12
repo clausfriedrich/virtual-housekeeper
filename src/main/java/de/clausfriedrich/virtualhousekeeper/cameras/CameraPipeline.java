@@ -1,0 +1,270 @@
+package de.clausfriedrich.virtualhousekeeper.cameras;
+
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Deque;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.concurrent.Executor;
+import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import de.clausfriedrich.virtualhousekeeper.variables.ChangeSource;
+import de.clausfriedrich.virtualhousekeeper.variables.VariableRegistry;
+
+/**
+ * Turns camera detections into variable values:
+ * <ol>
+ * <li><b>Normalize</b>: the camera's type becomes a {@link CameraCategory} by the type table of the
+ * settings. Unknown types become {@link CameraCategory#SONSTIGES} and are logged, not dropped
+ * silently. The time of receipt counts; the camera's own time is only carried along.</li>
+ * <li><b>Filter</b>: only PERSON, FAHRZEUG and TIER go on.</li>
+ * <li><b>Hold</b>: the assigned boolean variable is set to true. After the hold time without a
+ * further event of the same camera and category it is set back to false; every event starts the
+ * hold time again. If several assignments share one variable, it falls back only when none of them
+ * is active any more.</li>
+ * </ol>
+ * The registry changes a value only if it differs, so the CCU is written only on a change of state.
+ * Writing to the CCU happens on the CCU sync's own thread; errors there are logged and never reach
+ * the webhook. All work of this class runs on one thread, in the order the detections arrived.
+ */
+public final class CameraPipeline implements Consumer<CameraDetection>, AutoCloseable {
+
+	private static final Logger log = LoggerFactory.getLogger(CameraPipeline.class);
+
+	/** How often ended hold times are checked; the hold time ends at most this much late. */
+	static final Duration TICK = Duration.ofSeconds(1);
+
+	/** How many events the admin page shows. */
+	static final int RECENT_EVENTS = 20;
+
+	/** A pair that is active right now, for the admin page. */
+	public record ActiveHold(String camera, CameraCategory category, String variable, Instant until) {
+	}
+
+	private final CameraRepository repository;
+
+	private final VariableRegistry registry;
+
+	private final Clock clock;
+
+	private final Executor executor;
+
+	/** Owns the thread in production; {@code null} in tests. */
+	private ScheduledExecutorService scheduler;
+
+	private final HoldTimers timers = new HoldTimers();
+
+	/** The variable each active pair set; it may differ from the settings after a change. */
+	private final Map<HoldTimers.Key, String> activeVariables = new HashMap<>();
+
+	private final Deque<CameraEvent> recent = new ArrayDeque<>();
+
+	CameraPipeline(CameraRepository repository, VariableRegistry registry, Clock clock, Executor executor) {
+		this.repository = repository;
+		this.registry = registry;
+		this.clock = clock;
+		this.executor = executor;
+		repository.addListener(settings -> run(() -> settingsChanged(settings)));
+	}
+
+	/**
+	 * Starts the pipeline: sets all assigned variables to false (also in the CCU, even if the
+	 * housekeeper already has false), then checks the hold times every {@link #TICK}.
+	 */
+	public static CameraPipeline start(CameraRepository repository, VariableRegistry registry) {
+		ScheduledExecutorService executor = Executors.newSingleThreadScheduledExecutor(r -> {
+			Thread thread = new Thread(r, "camera-events");
+			thread.setDaemon(true);
+			return thread;
+		});
+		CameraPipeline pipeline = new CameraPipeline(repository, registry, Clock.systemUTC(), executor);
+		pipeline.scheduler = executor;
+		executor.execute(pipeline::resetAll);
+		executor.scheduleWithFixedDelay(pipeline::tickSafely, TICK.toMillis(), TICK.toMillis(),
+				TimeUnit.MILLISECONDS);
+		return pipeline;
+	}
+
+	/** Queues a detection; never blocks. */
+	@Override
+	public void accept(CameraDetection detection) {
+		run(() -> process(detection));
+	}
+
+	private void run(Runnable task) {
+		try {
+			executor.execute(() -> {
+				try {
+					task.run();
+				}
+				catch (RuntimeException e) {
+					log.error("Error while handling a camera event", e);
+				}
+			});
+		}
+		catch (RejectedExecutionException e) {
+			log.warn("Camera event dropped: the pipeline is stopped.");
+		}
+	}
+
+	// --- pipeline thread -----------------------------------------------------------------------
+
+	/** Sets every assigned variable to false and has it written to the CCU again. */
+	synchronized void resetAll() {
+		Set<String> variables = new LinkedHashSet<>();
+		for (CameraSettings.Assignment a : repository.settings().assignments()) {
+			variables.add(a.variable());
+		}
+		for (String variable : variables) {
+			try {
+				registry.setAndResend(variable, "false", ChangeSource.CAMERA);
+			}
+			catch (RuntimeException e) {
+				log.warn("Could not reset camera variable '{}': {}", variable, e.getMessage());
+			}
+		}
+		if (!variables.isEmpty()) {
+			log.info("Camera variables reset to false: {}", variables);
+		}
+	}
+
+	/** Normalizes a detection with the given settings. */
+	static CameraEvent normalize(CameraDetection d, CameraSettings settings) {
+		return new CameraEvent(d.camera(), settings.categoryOf(d.type()), d.type(), d.receivedAt(), d.cameraTime());
+	}
+
+	synchronized void process(CameraDetection detection) {
+		CameraSettings settings = repository.settings();
+		if (!settings.hasCamera(detection.camera())) {
+			log.warn("Event from unknown camera '{}' (type {}) ignored; add the camera in the admin interface.",
+					detection.camera(), detection.type());
+			return;
+		}
+		CameraEvent event = normalize(detection, settings);
+		remember(event);
+		if (!event.category().triggers()) {
+			log.info("Camera '{}': type {} counts as {}, nothing is set.", event.camera(), event.type(),
+					event.category());
+			return;
+		}
+		Optional<CameraSettings.Assignment> assignment = settings.assignment(event.camera(), event.category());
+		if (assignment.isEmpty()) {
+			log.info("Camera '{}': {} detected, no variable assigned.", event.camera(), event.category());
+			return;
+		}
+		CameraSettings.Assignment a = assignment.get();
+		HoldTimers.Key key = new HoldTimers.Key(event.camera(), event.category());
+		String previous = activeVariables.put(key, a.variable());
+		if (previous != null && !previous.equals(a.variable())) {
+			releaseIfUnused(previous);
+		}
+		if (timers.event(key, event.receivedAt(), Duration.ofSeconds(a.holdSeconds()))) {
+			log.info("Camera '{}': {} detected, '{}' on for {} s.", event.camera(), event.category(), a.variable(),
+					a.holdSeconds());
+		}
+		// Every event sets true again: if something else set false meanwhile, the event wins.
+		set(a.variable(), true);
+	}
+
+	void tickSafely() {
+		try {
+			tick();
+		}
+		catch (RuntimeException e) {
+			log.error("Error while checking the camera hold times", e);
+		}
+	}
+
+	/** Ends the hold times that are over. */
+	synchronized void tick() {
+		for (HoldTimers.Key key : timers.expire(clock.instant())) {
+			String variable = activeVariables.remove(key);
+			if (variable != null) {
+				log.info("Camera '{}': no {} for the hold time.", key.camera(), key.category());
+				releaseIfUnused(variable);
+			}
+		}
+	}
+
+	/** After a change of the settings, pairs whose assignment is gone or changed end at once. */
+	synchronized void settingsChanged(CameraSettings settings) {
+		for (HoldTimers.Key key : new ArrayList<>(activeVariables.keySet())) {
+			String variable = activeVariables.get(key);
+			boolean unchanged = settings.assignment(key.camera(), key.category())
+				.map(a -> a.variable().equals(variable))
+				.orElse(false);
+			if (!unchanged) {
+				timers.remove(key);
+				activeVariables.remove(key);
+				releaseIfUnused(variable);
+			}
+		}
+	}
+
+	/** Sets a variable to false unless another active pair still holds it. */
+	private void releaseIfUnused(String variable) {
+		if (!activeVariables.containsValue(variable)) {
+			set(variable, false);
+		}
+	}
+
+	private void set(String variable, boolean value) {
+		try {
+			registry.set(variable, Boolean.toString(value), ChangeSource.CAMERA);
+		}
+		catch (RuntimeException e) {
+			log.warn("Could not set camera variable '{}' to {}: {}", variable, value, e.getMessage());
+		}
+	}
+
+	private void remember(CameraEvent event) {
+		recent.addFirst(event);
+		while (recent.size() > RECENT_EVENTS) {
+			recent.removeLast();
+		}
+	}
+
+	// --- for the admin page --------------------------------------------------------------------
+
+	/** The pairs active right now. */
+	public synchronized List<ActiveHold> active() {
+		List<ActiveHold> result = new ArrayList<>();
+		for (HoldTimers.Active a : timers.active()) {
+			result.add(new ActiveHold(a.key().camera(), a.key().category(), activeVariables.get(a.key()), a.until()));
+		}
+		return result;
+	}
+
+	/** The last events since the start, newest first; kept in memory only. */
+	public synchronized List<CameraEvent> recentEvents() {
+		return List.copyOf(recent);
+	}
+
+	@Override
+	public void close() {
+		if (scheduler != null) {
+			scheduler.shutdownNow();
+			try {
+				scheduler.awaitTermination(5, TimeUnit.SECONDS);
+			}
+			catch (InterruptedException e) {
+				Thread.currentThread().interrupt();
+			}
+		}
+	}
+
+}

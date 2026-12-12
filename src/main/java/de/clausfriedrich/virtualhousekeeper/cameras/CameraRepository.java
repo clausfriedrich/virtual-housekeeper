@@ -1,0 +1,99 @@
+package de.clausfriedrich.virtualhousekeeper.cameras;
+
+import java.nio.file.Path;
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.Consumer;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import de.clausfriedrich.virtualhousekeeper.variables.Variable;
+import de.clausfriedrich.virtualhousekeeper.variables.VariableDefinition;
+import de.clausfriedrich.virtualhousekeeper.variables.VariableRegistry;
+import de.clausfriedrich.virtualhousekeeper.variables.VariableType;
+
+/**
+ * The camera settings, stored in {@value CameraStore#FILE}. Checks every assignment against its
+ * variable before saving and tells listeners (the pipeline) about every change. Thread-safe.
+ * <p>
+ * The housekeeper creates no variables and no CCU system variables: the admin creates them and only
+ * chooses them here.
+ */
+public final class CameraRepository {
+
+	private static final Logger log = LoggerFactory.getLogger(CameraRepository.class);
+
+	private final CameraStore store;
+
+	private final VariableRegistry registry;
+
+	private volatile CameraSettings settings;
+
+	private final List<Consumer<CameraSettings>> listeners = new CopyOnWriteArrayList<>();
+
+	private CameraRepository(CameraStore store, VariableRegistry registry) {
+		this.store = store;
+		this.registry = registry;
+		this.settings = store.load();
+	}
+
+	/**
+	 * Loads the settings from the data directory.
+	 *
+	 * @throws IllegalStateException if the file exists but cannot be read
+	 */
+	public static CameraRepository open(Path dataDir, VariableRegistry registry) {
+		return new CameraRepository(new CameraStore(dataDir), registry);
+	}
+
+	public CameraSettings settings() {
+		return settings;
+	}
+
+	/** Called with the new settings after every save. */
+	public void addListener(Consumer<CameraSettings> listener) {
+		listeners.add(listener);
+	}
+
+	/**
+	 * Checks and saves new settings.
+	 *
+	 * @throws IllegalArgumentException with a message for the admin if something does not fit
+	 */
+	public CameraSettings save(CameraSettings newSettings) {
+		CameraSettings checked = newSettings.validate();
+		for (CameraSettings.Assignment a : checked.assignments()) {
+			checkVariable(a.variable());
+		}
+		synchronized (this) {
+			store.save(checked);
+			settings = checked;
+		}
+		log.info("Camera settings saved: {} camera(s), {} assignment(s).", checked.cameras().size(),
+				checked.assignments().size());
+		for (Consumer<CameraSettings> listener : listeners) {
+			try {
+				listener.accept(checked);
+			}
+			catch (RuntimeException e) {
+				log.error("Error while applying the camera settings", e);
+			}
+		}
+		return checked;
+	}
+
+	/** The variable must exist, be writable and boolean. */
+	private void checkVariable(String key) {
+		Variable variable = registry.get(key)
+			.orElseThrow(() -> new IllegalArgumentException("Unknown variable '" + key + "'."));
+		VariableDefinition d = variable.definition();
+		if (!d.writable()) {
+			throw new IllegalArgumentException("Variable '" + key + "' is read-only.");
+		}
+		if (d.type() != VariableType.BOOLEAN) {
+			throw new IllegalArgumentException("Variable '" + key + "' must be boolean.");
+		}
+	}
+
+}

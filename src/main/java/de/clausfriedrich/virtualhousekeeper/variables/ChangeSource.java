@@ -8,7 +8,10 @@ public enum ChangeSource {
 	ADMIN, AI, CCU, HOUSEKEEPER,
 
 	/** One of the housekeeper's own triggers; its name goes into the event log. */
-	TRIGGER;
+	TRIGGER,
+
+	/** A camera detection (or its hold time running out). */
+	CAMERA;
 
 	/** The name as written to the event log, e.g. {@code "ai"}. */
 	public String id() {

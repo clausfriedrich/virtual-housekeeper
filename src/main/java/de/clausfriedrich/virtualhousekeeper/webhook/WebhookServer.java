@@ -2,6 +2,8 @@ package de.clausfriedrich.virtualhousekeeper.webhook;
 
 import java.time.Clock;
 import java.time.ZoneId;
+import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 
 import org.eclipse.jetty.ee11.servlet.ServletContextHandler;
 import org.eclipse.jetty.ee11.servlet.ServletHolder;
@@ -9,6 +11,8 @@ import org.eclipse.jetty.server.Server;
 import org.eclipse.jetty.server.ServerConnector;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+
+import de.clausfriedrich.virtualhousekeeper.cameras.CameraDetection;
 
 /**
  * Plain HTTP server for camera webhooks on its own port (see {@link WebhookConfig}).
@@ -41,7 +45,8 @@ public final class WebhookServer implements AutoCloseable {
 	 *
 	 * @throws Exception if the log cannot be opened or Jetty cannot start, e.g. because the port is in use
 	 */
-	public static WebhookServer start(WebhookConfig config, Clock clock, ZoneId zone) throws Exception {
+	public static WebhookServer start(WebhookConfig config, Clock clock, ZoneId zone, Consumer<CameraDetection> sink,
+			BooleanSupplier rawLogEnabled) throws Exception {
 		RawWebhookLog rawLog = new RawWebhookLog(config.logFile(), RawWebhookLog.DEFAULT_LIMIT_BYTES,
 				RawWebhookLog.DEFAULT_FILE_COUNT, zone);
 
@@ -53,7 +58,7 @@ public final class WebhookServer implements AutoCloseable {
 
 		ServletContextHandler context = new ServletContextHandler();
 		context.setContextPath("/");
-		context.addServlet(new ServletHolder(new ReolinkWebhookServlet(rawLog, clock)), REOLINK_PATH + "/*");
+		context.addServlet(new ServletHolder(new ReolinkWebhookServlet(rawLog, clock, sink, rawLogEnabled)), REOLINK_PATH + "/*");
 		jetty.setHandler(context);
 		try {
 			jetty.start();

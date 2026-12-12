@@ -19,10 +19,12 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import de.clausfriedrich.virtualhousekeeper.cameras.CameraDetection;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -44,9 +46,13 @@ class WebhookServerTest {
 
 	private final HttpClient http = HttpClient.newHttpClient();
 
+	private final List<CameraDetection> detections = new CopyOnWriteArrayList<>();
+
+	private volatile boolean rawLog = true;
+
 	private WebhookServer start() throws Exception {
 		WebhookConfig config = new WebhookConfig(true, "127.0.0.1", 0, dataDir.resolve("logs/reolink-raw.log"));
-		return WebhookServer.start(config, CLOCK, ZoneId.of("Europe/Berlin"));
+		return WebhookServer.start(config, CLOCK, ZoneId.of("Europe/Berlin"), detections::add, () -> rawLog);
 	}
 
 	private HttpResponse<String> post(WebhookServer server, String path, byte[] body) throws Exception {
@@ -176,6 +182,49 @@ class WebhookServerTest {
 		assertEquals(2, lines.size());
 		assertEquals("1", lines.get(0).get("body").asString());
 		assertEquals("2", lines.get(1).get("body").asString());
+	}
+
+	/** As sent by a TrackMix: JSON body although the header says form data. */
+	private static final String TRACKMIX = "{\"alarm\":{\"title\":\"Camera Alert\","
+			+ "\"message\":\"Person is detected from Keller.\",\"name\":\"Person Detected from Keller.\","
+			+ "\"type\":\"PEOPLE\",\"device\":\"Keller\",\"channel\":1,\"channelName\":\"\","
+			+ "\"deviceModel\":\"Reolink TrackMix PoE\",\"alarmTime\":\"2026-12-12T06:39:23.000+0000\"}}";
+
+	@Test
+	void detectionIsHandedOnWhateverTheContentType() throws Exception {
+		try (WebhookServer server = start()) {
+			HttpRequest request = HttpRequest
+				.newBuilder(URI.create("http://127.0.0.1:" + server.port() + "/hooks/reolink/keller"))
+				.header("Content-Type", "application/x-www-form-urlencoded")
+				.POST(HttpRequest.BodyPublishers.ofString(TRACKMIX))
+				.build();
+			assertEquals(200, http.send(request, HttpResponse.BodyHandlers.ofString()).statusCode());
+		}
+		assertEquals(List.of(new CameraDetection("keller", "PEOPLE", CLOCK.instant(), "2026-12-12T06:39:23.000+0000")),
+				detections);
+	}
+
+	@Test
+	void invalidBodyIsNotHandedOn() throws Exception {
+		try (WebhookServer server = start()) {
+			assertEquals(200, post(server, "/hooks/reolink/keller", "{kaputt".getBytes(StandardCharsets.UTF_8))
+				.statusCode());
+			assertEquals(200, post(server, "/hooks/reolink/keller", "{\"x\":1}".getBytes(StandardCharsets.UTF_8))
+				.statusCode());
+		}
+		assertTrue(detections.isEmpty());
+	}
+
+	@Test
+	void rawLogCanBeSwitchedOff() throws Exception {
+		rawLog = false;
+		try (WebhookServer server = start()) {
+			assertEquals(200, post(server, "/hooks/reolink/keller", TRACKMIX.getBytes(StandardCharsets.UTF_8))
+				.statusCode());
+		}
+		Path current = dataDir.resolve("logs/reolink-raw.0.log");
+		assertTrue(!Files.exists(current) || Files.readAllLines(current).isEmpty());
+		assertEquals(1, detections.size());
 	}
 
 	@Test
