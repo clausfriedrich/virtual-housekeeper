@@ -178,6 +178,12 @@ class CcuJsonRpcAccessTest {
 						.POST(HttpRequest.BodyPublishers.ofString(JSON.writeValueAsString(request), StandardCharsets.UTF_8))
 						.build(),
 				HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+		if (response.statusCode() / 100 == 3) {
+			// Redirects are not followed: a POST must not silently turn into a GET or leave for another host.
+			throw new AssertionError(method + ": HTTP " + response.statusCode() + ", redirect to "
+					+ response.headers().firstValue("Location").orElse("(no Location header)")
+					+ ". Set CCU_URL to that address.");
+		}
 		assertEquals(200, response.statusCode(), method + ": HTTP " + response.statusCode());
 		Map<?, ?> body = JSON.readValue(response.body(), Map.class);
 		Object error = body.get("error");
