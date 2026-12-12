@@ -10,11 +10,14 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import de.clausfriedrich.virtualhousekeeper.ccu.CcuStatus;
+import de.clausfriedrich.virtualhousekeeper.ccu.CcuSync;
 import de.clausfriedrich.virtualhousekeeper.variables.ChangeSource;
 import de.clausfriedrich.virtualhousekeeper.variables.GlobalSettings;
 import de.clausfriedrich.virtualhousekeeper.variables.VariableDefinition;
@@ -102,6 +105,56 @@ class VariableToolsTest {
 
 		assertTrue(result.isError());
 		assertEquals("Unknown variable 'nope'.", text(result));
+	}
+
+	@Test
+	void reportsTheCcuStateAndWarnsWhenTheCcuIsDown() {
+		CcuStatus down = new CcuStatus() {
+
+			@Override
+			public boolean enabled() {
+				return true;
+			}
+
+			@Override
+			public boolean reachable() {
+				return false;
+			}
+
+			@Override
+			public Instant lastContact() {
+				return null;
+			}
+
+			@Override
+			public Optional<CcuSync.Status> status(String key) {
+				return Optional.of(new CcuSync.Status(CcuSync.State.NOT_SYNCHRONIZED, "The CCU cannot be reached.",
+						Instant.now()));
+			}
+
+			@Override
+			public List<CcuSync.Warning> warnings() {
+				return List.of();
+			}
+
+		};
+		tools = new VariableTools(registry, McpJsonDefaults.getMapper(), down);
+		registry.updateGlobal(new GlobalSettings(true, false));
+		registry.updateSettings(Map.of("presence.away", new VariableSettings(true, true, null, null, null, null)));
+
+		String got = text(tools.get(request(VariableTools.GET, Map.of("key", "presence.away"))));
+		assertTrue(got.contains("\"ccu\":{\"state\":\"NOT_SYNCHRONIZED\""), got);
+
+		CallToolResult result = tools.set(request(VariableTools.SET, Map.of("key", "presence.away", "value", true)));
+		assertFalse(Boolean.TRUE.equals(result.isError()), text(result));
+		assertTrue(text(result).contains("\"warnings\":[\"The CCU cannot be reached"), text(result));
+	}
+
+	@Test
+	void showsNoCcuFieldsForOtherVariables() {
+		registry.updateGlobal(new GlobalSettings(true, false));
+		String got = text(tools.get(request(VariableTools.GET, Map.of("key", "presence.away"))));
+		assertFalse(got.contains("\"ccu\""), got);
 	}
 
 }

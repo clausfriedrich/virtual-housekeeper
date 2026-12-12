@@ -10,6 +10,7 @@ import java.util.function.Function;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import de.clausfriedrich.virtualhousekeeper.ccu.CcuStatus;
 import de.clausfriedrich.virtualhousekeeper.variables.Variable;
 import de.clausfriedrich.virtualhousekeeper.variables.VariableDefinition;
 import de.clausfriedrich.virtualhousekeeper.variables.VariableRegistry;
@@ -86,7 +87,10 @@ class VariablesServlet extends HttpServlet {
 
 	private final transient VariableRegistry registry;
 
-	VariablesServlet(String serverName, VariableRegistry registry) {
+	private final transient CcuStatus ccu;
+
+	VariablesServlet(String serverName, VariableRegistry registry, CcuStatus ccu) {
+		this.ccu = ccu;
 		this.serverName = serverName;
 		this.registry = registry;
 	}
@@ -167,7 +171,7 @@ class VariablesServlet extends HttpServlet {
 			content = """
 					<form method="post" action="%s">
 					<table>
-					<tr><th>Variable</th><th>Type</th><th>Value</th><th>AI may set</th><th>Send to CCU</th>\
+					<tr><th>Variable</th><th>Type</th><th>Value</th><th>CCU</th><th>AI may set</th><th>Send to CCU</th>\
 					<th>CCU name</th><th>Fallback (min)</th><th>Fallback value</th><th>Expiry (min)</th></tr>
 					%s</table>
 					<p class="muted">With "Send to CCU" the value is written to the CCU system variable (logic or number) \
@@ -246,13 +250,30 @@ class VariablesServlet extends HttpServlet {
 		}
 	}
 
-	private static String row(Variable v, Row row) {
+	/** State towards the CCU: empty if not sent, otherwise state and message. */
+	private String ccuState(Variable v) {
+		if (!v.settings().sendToCcu()) {
+			return "";
+		}
+		if (!ccu.enabled()) {
+			return "off (CCU_URL not set)";
+		}
+		return ccu.status(v.definition().key())
+			.map(s -> switch (s.state()) {
+				case SYNCHRONIZED -> "synchronized";
+				case NOT_SYNCHRONIZED -> "not synchronized" + (s.message() == null ? "" : ": " + s.message());
+				case ERROR -> "error: " + s.message();
+			})
+			.orElse("not checked yet");
+	}
+
+	private String row(Variable v, Row row) {
 		VariableDefinition d = v.definition();
 		String key = Html.escape(d.key());
 		String type = d.type().name().toLowerCase() + (d.unit().isEmpty() ? "" : " (" + d.unit() + ")")
 				+ (d.writable() ? "" : ", read-only") + ", " + d.visibility().name().toLowerCase();
 		return """
-				<tr><td><strong>%s</strong><br><span class="muted">%s · %s</span></td><td>%s</td><td>%s</td>\
+				<tr><td><strong>%s</strong><br><span class="muted">%s · %s</span></td><td>%s</td><td>%s</td><td>%s</td>\
 				<td><input type="checkbox" name="%s%s" aria-label="AI may set %s"%s%s></td>\
 				<td><input type="checkbox" name="%s%s" aria-label="Send %s to CCU"%s%s></td>\
 				<td><input name="%s%s" value="%s" placeholder="%s" aria-label="CCU name of %s"></td>\
@@ -260,7 +281,7 @@ class VariablesServlet extends HttpServlet {
 				<td><input name="%s%s" value="%s" aria-label="Fallback value of %s"></td>\
 				<td><input name="%s%s" value="%s" inputmode="numeric" aria-label="Expiry minutes of %s"></td></tr>
 				""".formatted(key, Html.escape(d.group()), Html.escape(d.description()), Html.escape(type),
-				Html.escape(v.displayValue()),
+				Html.escape(v.displayValue()), Html.escape(ccuState(v)),
 				AI, key, key, Html.checked(row.aiMaySet()), d.aiMaySetAllowed() ? "" : " disabled",
 				CCU, key, key, Html.checked(row.sendToCcu()), d.writable() ? "" : " disabled",
 				CCU_NAME, key, Html.escape(row.ccuName()), key, key,
