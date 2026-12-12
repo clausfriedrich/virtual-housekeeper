@@ -24,8 +24,13 @@ services:
       CCU_URL: ${CCU_URL:-}
       CCU_USER: ${CCU_USER:-}
       CCU_PASSWORD: ${CCU_PASSWORD:-}
+      # Time zone of the trigger times and of the pages
+      TZ: ${TZ:-Europe/Berlin}
+      # Location for sunrise and sunset (optional, from .env)
+      LOCATION_LATITUDE: ${LOCATION_LATITUDE:-}
+      LOCATION_LONGITUDE: ${LOCATION_LONGITUDE:-}
     volumes:
-      - housekeeper-data:/data          # TLS certificate (later also the configuration)
+      - housekeeper-data:/data          # configuration, values, triggers, change log, TLS certificate
     # Only needed for direct access from the home network; the tunnel does not use them.
     # ports:
     #   - "8766:8766"                   # MCP

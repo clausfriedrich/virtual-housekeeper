@@ -11,8 +11,11 @@ import java.net.http.HttpResponse;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.Random;
 
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -20,6 +23,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import de.clausfriedrich.virtualhousekeeper.VirtualHousekeeperServer;
+import de.clausfriedrich.virtualhousekeeper.triggers.TriggerRepository;
+import de.clausfriedrich.virtualhousekeeper.triggers.TriggerScheduler;
 import de.clausfriedrich.virtualhousekeeper.variables.VariableRegistry;
 import io.modelcontextprotocol.client.McpClient;
 import io.modelcontextprotocol.client.McpSyncClient;
@@ -53,8 +58,15 @@ class HttpTransportServerTest {
 		McpJsonMapper jsonMapper = McpJsonDefaults.getMapper();
 		VariableRegistry registry = VariableRegistry.open(dataDir, List.of(), Clock.systemUTC());
 		server = HttpTransportServer.start("127.0.0.1", 0, TOKEN, jsonMapper,
-				spec -> VirtualHousekeeperServer.configure(spec, jsonMapper, registry).build());
+				spec -> VirtualHousekeeperServer.configure(spec, jsonMapper, housekeeper(registry)).build());
 		baseUrl = "http://127.0.0.1:" + server.port();
+	}
+
+	static VirtualHousekeeperServer.Housekeeper housekeeper(VariableRegistry registry) {
+		TriggerRepository triggers = TriggerRepository.open(dataDir, registry);
+		ZoneId zone = ZoneId.of("Europe/Berlin");
+		return new VirtualHousekeeperServer.Housekeeper(registry, triggers, new TriggerScheduler(registry, triggers,
+				date -> Optional.empty(), Clock.systemUTC(), zone, new Random(1)), zone);
 	}
 
 	@AfterAll
@@ -77,7 +89,9 @@ class HttpTransportServerTest {
 			assertEquals("virtual-housekeeper", client.initialize().serverInfo().name());
 
 			ListToolsResult tools = client.listTools();
-			assertEquals(List.of("get_version", "list_variables", "get_variable", "set_variable"), tools.tools().stream().map(t -> t.name()).toList());
+			assertEquals(List.of("get_version", "list_variables", "get_variable", "set_variable",
+					"start_presence_simulation", "stop_presence_simulation", "get_presence_simulation_status",
+					"list_triggers"), tools.tools().stream().map(t -> t.name()).toList());
 
 			CallToolResult result = client
 				.callTool(CallToolRequest.builder().name("get_version").arguments(Map.of()).build());

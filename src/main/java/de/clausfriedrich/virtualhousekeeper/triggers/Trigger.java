@@ -1,0 +1,86 @@
+package de.clausfriedrich.virtualhousekeeper.triggers;
+
+import java.time.DayOfWeek;
+import java.util.EnumSet;
+import java.util.Objects;
+import java.util.Set;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
+
+/**
+ * A time window in which a variable gets a value: at the start it is set to {@code value}, at the
+ * end to {@code endValue}. With {@link Pauses} the window is broken up into on phases and pauses.
+ *
+ * @param id                   stable identifier, lower case letters, digits and {@code -}
+ * @param name                 name shown to the admin and the AI, also in the change log
+ * @param active               inactive triggers are kept but never fire
+ * @param aiMayEdit            the AI may later change times and values over MCP (stored only for now)
+ * @param onlyDuringSimulation fires only while the presence simulation is running
+ * @param weekdays             days on which the window starts; not empty
+ * @param variable             key of the target variable
+ * @param value                value at the start of the window and of every on phase
+ * @param endValue             value at the end of the window and during pauses
+ * @param start                start of the window
+ * @param end                  end of the window; if it lies before the start, it is on the next day
+ * @param pauses               random pauses within the window, {@code null} for none
+ */
+public record Trigger(String id, String name, boolean active, boolean aiMayEdit, boolean onlyDuringSimulation,
+		Set<DayOfWeek> weekdays, String variable, String value, String endValue, TimePoint start, TimePoint end,
+		Pauses pauses) {
+
+	private static final Pattern ID = Pattern.compile("[a-z0-9]+(-[a-z0-9]+)*");
+
+	/** Longest name. */
+	public static final int MAX_NAME_LENGTH = 100;
+
+	public Trigger {
+		Objects.requireNonNull(id, "id");
+		if (!ID.matcher(id).matches()) {
+			throw new IllegalArgumentException("Invalid trigger id '" + id + "'.");
+		}
+		if (name == null || name.isBlank()) {
+			throw new IllegalArgumentException("A name is required.");
+		}
+		name = name.strip();
+		if (name.length() > MAX_NAME_LENGTH) {
+			throw new IllegalArgumentException("The name must not be longer than " + MAX_NAME_LENGTH + " characters.");
+		}
+		if (weekdays == null || weekdays.isEmpty()) {
+			throw new IllegalArgumentException("At least one weekday is required.");
+		}
+		weekdays = Set.copyOf(EnumSet.copyOf(weekdays));
+		if (variable == null || variable.isBlank()) {
+			throw new IllegalArgumentException("A target variable is required.");
+		}
+		Objects.requireNonNull(value, "value");
+		Objects.requireNonNull(endValue, "endValue");
+		Objects.requireNonNull(start, "start");
+		Objects.requireNonNull(end, "end");
+	}
+
+	/** Whether the window depends on sunrise or sunset. */
+	public boolean astro() {
+		return start.astro() || end.astro();
+	}
+
+	/** Weekdays in order as short English names, e.g. {@code Mon, Tue}. */
+	public String describeWeekdays() {
+		if (weekdays.size() == 7) {
+			return "daily";
+		}
+		return EnumSet.copyOf(weekdays).stream()
+			.map(d -> d.name().charAt(0) + d.name().substring(1, 3).toLowerCase())
+			.collect(Collectors.joining(", "));
+	}
+
+	/**
+	 * An id derived from the name, e.g. {@code Light living room} becomes {@code light-living-room}.
+	 * Characters outside a–z and 0–9 are dropped; umlauts are written out.
+	 */
+	public static String idFromName(String name) {
+		String s = name.toLowerCase().replace("ä", "ae").replace("ö", "oe").replace("ü", "ue").replace("ß", "ss");
+		String id = s.replaceAll("[^a-z0-9]+", "-").replaceAll("^-+|-+$", "");
+		return id.isEmpty() ? "trigger" : id.length() > 50 ? id.substring(0, 50).replaceAll("-+$", "") : id;
+	}
+
+}
