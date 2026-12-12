@@ -7,6 +7,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -15,6 +16,7 @@ import java.util.Map;
 import java.util.function.Supplier;
 
 import de.clausfriedrich.virtualhousekeeper.ccu.CcuStatus;
+import de.clausfriedrich.virtualhousekeeper.ccu.CcuSync;
 import de.clausfriedrich.virtualhousekeeper.webhook.WebhookActivity;
 
 /**
@@ -58,6 +60,8 @@ public final class SystemStatus {
 
 	private final Supplier<Instant> lastTick;
 
+	private final Supplier<? extends Collection<String>> ccuKeys;
+
 	private final WebhookActivity webhook;
 
 	private final Path dataDir;
@@ -69,16 +73,18 @@ public final class SystemStatus {
 	private String writeError;
 
 	/**
+	 * @param ccuKeys    keys of the variables sent to the CCU; those in state error make the CCU check warn
 	 * @param lastTick   end of the last scheduler tick, {@code null} before the first
 	 * @param webhook    {@code null} if the webhook endpoint is switched off
 	 * @param dataDir    the data directory, checked for write access and free space
 	 */
-	public SystemStatus(Clock clock, String version, CcuStatus ccu, Supplier<Instant> lastTick,
-			WebhookActivity webhook, Path dataDir, StatusThresholds thresholds) {
+	public SystemStatus(Clock clock, String version, CcuStatus ccu, Supplier<? extends Collection<String>> ccuKeys,
+			Supplier<Instant> lastTick, WebhookActivity webhook, Path dataDir, StatusThresholds thresholds) {
 		this.clock = clock;
 		this.version = version;
 		this.startedAt = clock.instant();
 		this.ccu = ccu;
+		this.ccuKeys = ccuKeys;
 		this.lastTick = lastTick;
 		this.webhook = webhook;
 		this.dataDir = dataDir;
@@ -124,6 +130,11 @@ public final class SystemStatus {
 					.filter(w -> w.time().isAfter(now.minus(thresholds.ccuWarningWindow())))
 					.count();
 		details.put("recentWarnings", recentWarnings);
+		long variablesInError = ccuKeys.get()
+			.stream()
+			.filter(key -> ccu.status(key).map(st -> st.state() == CcuSync.State.ERROR).orElse(false))
+			.count();
+		details.put("variablesInError", variablesInError);
 		Duration silent = Duration.between(lastContact == null ? startedAt : lastContact, now);
 		if (!ccu.reachable() && exceeded(silent, thresholds.ccuDownAfter())) {
 			return new Check("ccu", Level.DOWN, "not reachable for " + seconds(silent), details);
@@ -131,10 +142,13 @@ public final class SystemStatus {
 		if (!ccu.reachable() && exceeded(silent, thresholds.ccuWarnAfter())) {
 			return new Check("ccu", Level.WARN, "not reachable for " + seconds(silent), details);
 		}
+		if (variablesInError > 0) {
+			return new Check("ccu", Level.WARN, variablesInError + " variable(s) in error", details);
+		}
 		if (recentWarnings > 0) {
 			return new Check("ccu", Level.WARN, recentWarnings + " warning(s) recently", details);
 		}
-		return new Check("ccu", Level.OK, ccu.reachable() ? "reachable" : "connecting", details);
+		return new Check("ccu", Level.OK, ccu.reachable() ? "reachable" : "not reachable for " + seconds(silent), details);
 	}
 
 	private Check webhook(Instant now) {

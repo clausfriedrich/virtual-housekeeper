@@ -114,12 +114,20 @@ public final class AdminServer implements AutoCloseable {
 		sessions.setMaxInactiveInterval(SESSION_TIMEOUT_SECONDS);
 
 		context.addFilter(new FilterHolder(new AdminFilter()), "/*", EnumSet.of(DispatcherType.REQUEST));
+		SystemStatus status = new SystemStatus(Clock.systemUTC(), version, housekeeper.ccu(),
+				() -> registry.list()
+					.stream()
+					.filter(v -> v.settings().sendToCcu())
+					.map(v -> v.definition().key())
+					.toList(),
+				housekeeper.scheduler()::lastTick, housekeeper.webhookActivity(), config.dataDir(),
+				StatusThresholds.DEFAULT);
 		Credentials credentials = new Credentials(config.user(), config.password());
 		context.addServlet(new ServletHolder(new LoginServlet(credentials, serverName, LOGIN_FAILURE_DELAY)),
 				AdminFilter.LOGIN_PATH);
 		context.addServlet(new ServletHolder(new LogoutServlet()), "/logout");
 		// "" maps exactly the root "/"; any other path is answered with 404
-		context.addServlet(new ServletHolder(new OverviewServlet(serverName, registry, housekeeper.ccu())), "");
+		context.addServlet(new ServletHolder(new OverviewServlet(serverName, registry, housekeeper.ccu(), status)), "");
 		context.addServlet(new ServletHolder(new StartPageServlet(serverName, version, registry, housekeeper.ccu())),
 				StartPageServlet.PATH);
 		context.addServlet(new ServletHolder(new VariablesServlet(serverName, registry, housekeeper.ccu())), VariablesServlet.PATH);
@@ -128,9 +136,6 @@ public final class AdminServer implements AutoCloseable {
 				housekeeper.zone())), EventLogServlet.PATH);
 		context.addServlet(new ServletHolder(new TriggersServlet(serverName, housekeeper)), TriggersServlet.PATH);
 		context.addServlet(new ServletHolder(new CamerasServlet(serverName, housekeeper)), CamerasServlet.PATH);
-		SystemStatus status = new SystemStatus(Clock.systemUTC(), version, housekeeper.ccu(),
-				housekeeper.scheduler()::lastTick, housekeeper.webhookActivity(), config.dataDir(),
-				StatusThresholds.DEFAULT);
 		context.addServlet(new ServletHolder(new StatusServlet(status, housekeeper.zone())), StatusServlet.PATH);
 
 		// Requests on the HTTP connector (not secure) are redirected to HTTPS before reaching the context.

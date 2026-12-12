@@ -126,7 +126,8 @@ Cloudflare Tunnel or any other way to the internet (see
   state towards the CCU ("in sync", "not in sync", "error") and description. On top: "The CCU is
   not reachable" and the newest 10 CCU warnings about public variables. Admin and secret
   variables, error details and the version are not shown. The page reloads every 10 seconds and
-  has a "Sign in" link to the admin login; after login it links to the admin start page.
+  has a "Sign in" link to the admin login; after login it links to the admin start page. At the
+  bottom the section "System" shows the checks of [`/status`](#status-for-monitoring-uptime-kuma).
 - **Start page** (`/admin`): version, number of variables, MCP access, CCU connection and the
   newest CCU warnings about all variables. Login leads here, logout back to the overview.
 - **Variables** (`/variables`): one row per variable with type, current value and what the admin
@@ -176,7 +177,8 @@ HTTP monitor also notices an outage:
   "checks": {
     "scheduler":     { "status": "ok", "message": "running", "lastTick": "2026-12-12T11:49:00+01:00" },
     "ccu":           { "status": "ok", "message": "reachable", "enabled": true, "reachable": true,
-                       "lastContact": "2026-12-12T11:48:58+01:00", "recentWarnings": 0 },
+                       "lastContact": "2026-12-12T11:48:58+01:00", "recentWarnings": 0,
+                       "variablesInError": 0 },
     "webhook":       { "status": "ok", "message": "running", "enabled": true, "running": true,
                        "lastRequest": "2026-12-12T10:12:03+01:00" },
     "dataDirectory": { "status": "ok", "message": "writable", "writable": true, "freeMegabytes": 51200 }
@@ -185,12 +187,13 @@ HTTP monitor also notices an outage:
 ```
 
 Each check is `ok`, `warn` or `down`; `status` is the worst of them. No variable values, addresses
-or camera names are shown.
+or camera names are shown. The overview at `/` shows the same checks in a section "System" at the
+bottom.
 
 | Check | `warn` | `down` |
 |---|---|---|
 | `scheduler` | – | no tick for more than 60 s (the scheduler ticks every 10 s) |
-| `ccu` | not reachable for more than 5 minutes, or a CCU warning in the last 15 minutes | – |
+| `ccu` | not reachable for more than 5 minutes, a variable sent to the CCU in state "error", or a CCU warning in the last 15 minutes | – |
 | `webhook` | – | the webhook server does not run |
 | `dataDirectory` | less than 500 MB free | a test file cannot be written (tested at most every 30 s) |
 

@@ -36,12 +36,14 @@ class SystemStatusTest {
 
 	private Instant lastTick;
 
+	private List<String> ccuKeys = List.of();
+
 	private final FakeCcu ccu = new FakeCcu();
 
 	private final WebhookActivityAccess webhook = WebhookActivityAccess.create();
 
 	private SystemStatus status(StatusThresholds limits) {
-		return new SystemStatus(clock, "1.0", ccu, () -> lastTick, webhook.activity(), dataDir, limits);
+		return new SystemStatus(clock, "1.0", ccu, () -> ccuKeys, () -> lastTick, webhook.activity(), dataDir, limits);
 	}
 
 	private static Map<String, Level> levels(SystemStatus.Report report) {
@@ -124,6 +126,25 @@ class SystemStatusTest {
 	}
 
 	@Test
+	void ccuVariableInErrorWarns() {
+		SystemStatus status = status(LIMITS);
+		webhook.running(true);
+		lastTick = START;
+		ccu.lastContact = START;
+		ccuKeys = List.of("a", "b");
+		ccu.states.put("a", CcuSync.State.SYNCHRONIZED);
+		assertEquals(Level.OK, levels(status.report()).get("ccu"));
+		ccu.states.put("b", CcuSync.State.ERROR);
+		SystemStatus.Check check = status.report().checks().stream().filter(c -> c.name().equals("ccu"))
+			.findFirst().orElseThrow();
+		assertEquals(Level.WARN, check.level());
+		assertEquals(1L, check.details().get("variablesInError"));
+		ccu.states.put("c", CcuSync.State.ERROR);
+		assertEquals(1L, status.report().checks().get(1).details().get("variablesInError"),
+				"only variables sent to the CCU count");
+	}
+
+	@Test
 	void ccuNotConfiguredIsOk() {
 		ccu.enabled = false;
 		lastTick = START;
@@ -152,7 +173,7 @@ class SystemStatusTest {
 	void webhookNotConfiguredIsOk() {
 		lastTick = START;
 		ccu.lastContact = START;
-		SystemStatus status = new SystemStatus(clock, "1.0", ccu, () -> lastTick, null, dataDir, LIMITS);
+		SystemStatus status = new SystemStatus(clock, "1.0", ccu, () -> ccuKeys, () -> lastTick, null, dataDir, LIMITS);
 		assertEquals(Level.OK, levels(status.report()).get("webhook"));
 	}
 
@@ -162,7 +183,7 @@ class SystemStatusTest {
 		lastTick = START;
 		ccu.lastContact = START;
 		webhook.running(true);
-		SystemStatus status = new SystemStatus(clock, "1.0", ccu, () -> lastTick, webhook.activity(), gone, LIMITS);
+		SystemStatus status = new SystemStatus(clock, "1.0", ccu, () -> ccuKeys, () -> lastTick, webhook.activity(), gone, LIMITS);
 		assertEquals(Level.DOWN, levels(status.report()).get("dataDirectory"));
 		Files.createDirectories(gone);
 		assertEquals(Level.DOWN, levels(status.report()).get("dataDirectory"), "result reused for a while");
@@ -192,6 +213,8 @@ class SystemStatusTest {
 
 		final List<CcuSync.Warning> warnings = new ArrayList<>();
 
+		final Map<String, CcuSync.State> states = new java.util.HashMap<>();
+
 		@Override
 		public boolean enabled() {
 			return enabled;
@@ -209,7 +232,7 @@ class SystemStatusTest {
 
 		@Override
 		public Optional<CcuSync.Status> status(String key) {
-			return Optional.empty();
+			return Optional.ofNullable(states.get(key)).map(st -> new CcuSync.Status(st, "", START));
 		}
 
 		@Override

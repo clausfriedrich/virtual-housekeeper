@@ -9,7 +9,7 @@ import java.time.Duration;
  * @param schedulerDownAfter no scheduler tick for this long: {@code down}
  * @param ccuWarnAfter       no answer from the CCU for this long: {@code warn}
  * @param ccuDownAfter       no answer from the CCU for this long: {@code down}
- * @param ccuWarningWindow   CCU warnings younger than this: {@code warn}
+ * @param ccuWarningWindow   CCU warnings younger than this: {@code warn} (variables in state error always warn)
  * @param webhookQuietAfter  no camera request for this long: {@code warn}
  * @param minFreeMegabytes   less free space in the data directory: {@code warn}
  */

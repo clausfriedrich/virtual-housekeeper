@@ -225,6 +225,14 @@ class AdminServerTest {
 	}
 
 	@Test
+	void overviewShowsSystemSection() throws Exception {
+		String body = get(browser(), httpsBase + "/").body();
+		assertTrue(body.contains("<h2>System</h2>"), body);
+		assertTrue(body.contains("Overall: <strong>warn</strong>"), body);
+		assertTrue(body.contains("<td>Trigger scheduler</td><td>ok</td>"), body);
+	}
+
+	@Test
 	void httpRedirectsToPublicHttpsPort() throws Exception {
 		HttpResponse<String> response = get(browser(), "http://127.0.0.1:" + server.httpPort() + "/login");
 
