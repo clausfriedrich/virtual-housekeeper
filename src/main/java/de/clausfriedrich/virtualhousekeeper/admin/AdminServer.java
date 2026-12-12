@@ -115,8 +115,8 @@ public final class AdminServer implements AutoCloseable {
 				AdminFilter.LOGIN_PATH);
 		context.addServlet(new ServletHolder(new LogoutServlet()), "/logout");
 		// "" maps exactly the root "/"; any other path is answered with 404
-		context.addServlet(new ServletHolder(new StartPageServlet(serverName, version, registry)), "");
-		context.addServlet(new ServletHolder(new VariablesServlet(serverName, registry)), VariablesServlet.PATH);
+		context.addServlet(new ServletHolder(new StartPageServlet(serverName, version, registry, housekeeper.ccu())), "");
+		context.addServlet(new ServletHolder(new VariablesServlet(serverName, registry, housekeeper.ccu())), VariablesServlet.PATH);
 		context.addServlet(new ServletHolder(new SettingsServlet(serverName, registry)), SettingsServlet.PATH);
 		context.addServlet(new ServletHolder(new ChangeLogServlet(serverName, registry, ZoneId.systemDefault())),
 				ChangeLogServlet.PATH);

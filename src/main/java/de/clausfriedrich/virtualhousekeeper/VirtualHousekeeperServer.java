@@ -15,6 +15,7 @@ import de.clausfriedrich.virtualhousekeeper.admin.AdminConfig;
 import de.clausfriedrich.virtualhousekeeper.admin.AdminServer;
 import de.clausfriedrich.virtualhousekeeper.astro.Location;
 import de.clausfriedrich.virtualhousekeeper.ccu.CcuConfig;
+import de.clausfriedrich.virtualhousekeeper.ccu.CcuStatus;
 import de.clausfriedrich.virtualhousekeeper.ccu.CcuSync;
 import de.clausfriedrich.virtualhousekeeper.ccu.JsonRpcCcuClient;
 import de.clausfriedrich.virtualhousekeeper.http.HttpTransportServer;
@@ -62,9 +63,20 @@ public final class VirtualHousekeeperServer {
 			'get_presence_simulation_status' shows today's planned switching times, 'list_triggers' the triggers. \
 			These tools work only while the admin has switched on MCP access in the admin interface.""";
 
-	/** Everything the MCP tools and the admin interface work on. */
+	/**
+	 * Everything the MCP tools and the admin interface work on.
+	 *
+	 * @param ccu state of the CCU connection, {@link CcuStatus#DISABLED} without CCU
+	 */
 	public record Housekeeper(VariableRegistry registry, TriggerRepository triggers, TriggerScheduler scheduler,
-			ZoneId zone) {
+			ZoneId zone, CcuStatus ccu) {
+
+		/** Without CCU. */
+		public Housekeeper(VariableRegistry registry, TriggerRepository triggers, TriggerScheduler scheduler,
+				ZoneId zone) {
+			this(registry, triggers, scheduler, zone, CcuStatus.DISABLED);
+		}
+
 	}
 
 	private VirtualHousekeeperServer() {
@@ -99,7 +111,7 @@ public final class VirtualHousekeeperServer {
 			}
 			TriggerScheduler scheduler = new TriggerScheduler(registry, triggers,
 					SunTimesSource.calculated(location, zone), Clock.systemUTC(), zone, new Random());
-			housekeeper = new Housekeeper(registry, triggers, scheduler, zone);
+			housekeeper = new Housekeeper(registry, triggers, scheduler, zone, startCcuSync(ccuConfig, registry));
 		}
 		catch (RuntimeException e) {
 			log.error("Cannot load the configuration from {}: {}", adminConfig.dataDir(), e.getMessage());
@@ -141,20 +153,20 @@ public final class VirtualHousekeeperServer {
 			}
 		}
 		startAdminInterface(adminConfig, housekeeper);
-		startCcuSync(ccuConfig, housekeeper.registry());
 		housekeeper.scheduler().start();
 		Runtime.getRuntime().addShutdownHook(new Thread(housekeeper.scheduler()::close, "scheduler-shutdown"));
 		log.info("{} {} started, {}, {}, {}", SERVER_NAME, version(), serverConfig, adminConfig, ccuConfig);
 	}
 
 	/** Keeps the variables with "Send to CCU" in step with the CCU, if the CCU is configured. */
-	private static void startCcuSync(CcuConfig ccuConfig, VariableRegistry registry) {
+	private static CcuStatus startCcuSync(CcuConfig ccuConfig, VariableRegistry registry) {
 		if (!ccuConfig.enabled()) {
 			log.info("CCU disabled: {} is not set.", CcuConfig.ENV_URL);
-			return;
+			return CcuStatus.DISABLED;
 		}
 		CcuSync sync = CcuSync.start(registry, new JsonRpcCcuClient(ccuConfig));
 		Runtime.getRuntime().addShutdownHook(new Thread(sync::close, "ccu-shutdown"));
+		return sync;
 	}
 
 	/** Starts the admin web interface if a password is configured; exits if that fails. */
@@ -196,7 +208,7 @@ public final class VirtualHousekeeperServer {
 		// New housekeeper tools are added to this list.
 		List<SyncToolSpecification> tools = new ArrayList<>();
 		tools.add(new GetVersionTool(SERVER_NAME, version(), jsonMapper).specification());
-		tools.addAll(new VariableTools(housekeeper.registry(), jsonMapper).specifications());
+		tools.addAll(new VariableTools(housekeeper.registry(), jsonMapper, housekeeper.ccu()).specifications());
 		tools.addAll(new PresenceTools(housekeeper.registry(), housekeeper.triggers(), housekeeper.scheduler(),
 				housekeeper.zone(), jsonMapper).specifications());
 		spec.tools(tools);

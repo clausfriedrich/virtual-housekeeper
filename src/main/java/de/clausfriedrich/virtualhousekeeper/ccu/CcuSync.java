@@ -42,7 +42,7 @@ import de.clausfriedrich.virtualhousekeeper.variables.VariableType;
  * {@link VariableType#NUMBER} (CCU type number) are supported; the JSON-RPC interface has no
  * method to write strings. All work runs on one thread.
  */
-public final class CcuSync implements AutoCloseable {
+public final class CcuSync implements CcuStatus, AutoCloseable {
 
 	private static final Logger log = LoggerFactory.getLogger(CcuSync.class);
 
@@ -97,7 +97,9 @@ public final class CcuSync implements AutoCloseable {
 
 	private final Deque<Warning> warnings = new ArrayDeque<>();
 
-	private boolean reachable = true;
+	private volatile boolean reachable = true;
+
+	private volatile Instant lastContact;
 
 	CcuSync(VariableRegistry registry, CcuSystemVariables ccu, Clock clock, Executor executor) {
 		this.registry = registry;
@@ -120,12 +122,27 @@ public final class CcuSync implements AutoCloseable {
 		return sync;
 	}
 
-	/** State of a variable towards the CCU; empty if it is not sent to the CCU or not checked yet. */
+	@Override
+	public boolean enabled() {
+		return true;
+	}
+
+	@Override
+	public boolean reachable() {
+		return reachable && lastContact != null;
+	}
+
+	@Override
+	public Instant lastContact() {
+		return lastContact;
+	}
+
+	@Override
 	public Optional<Status> status(String key) {
 		return Optional.ofNullable(status.get(key));
 	}
 
-	/** The newest warnings, newest first. */
+	@Override
 	public List<Warning> warnings() {
 		synchronized (warnings) {
 			return new ArrayList<>(warnings);
@@ -207,6 +224,7 @@ public final class CcuSync implements AutoCloseable {
 			log.info("The CCU can be reached again.");
 		}
 		reachable = true;
+		lastContact = clock.instant();
 		for (Variable variable : registry.list()) {
 			String key = variable.definition().key();
 			if (!variable.settings().sendToCcu()) {
