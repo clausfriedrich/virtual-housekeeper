@@ -1,5 +1,9 @@
 package de.clausfriedrich.virtualhousekeeper;
 
+import java.time.Clock;
+import java.util.ArrayList;
+import java.util.List;
+
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -7,9 +11,13 @@ import de.clausfriedrich.virtualhousekeeper.admin.AdminConfig;
 import de.clausfriedrich.virtualhousekeeper.admin.AdminServer;
 import de.clausfriedrich.virtualhousekeeper.http.HttpTransportServer;
 import de.clausfriedrich.virtualhousekeeper.tools.GetVersionTool;
+import de.clausfriedrich.virtualhousekeeper.tools.VariableTools;
+import de.clausfriedrich.virtualhousekeeper.variables.VariableRegistry;
+import de.clausfriedrich.virtualhousekeeper.variables.Variables;
 import io.modelcontextprotocol.json.McpJsonDefaults;
 import io.modelcontextprotocol.json.McpJsonMapper;
 import io.modelcontextprotocol.server.McpServer;
+import io.modelcontextprotocol.server.McpServerFeatures.SyncToolSpecification;
 import io.modelcontextprotocol.server.McpSyncServer;
 import io.modelcontextprotocol.server.transport.StdioServerTransportProvider;
 import io.modelcontextprotocol.spec.McpSchema.ServerCapabilities;
@@ -35,7 +43,10 @@ public final class VirtualHousekeeperServer {
 
 	private static final String INSTRUCTIONS = """
 			Virtual housekeeper. \
-			'get_version' returns the name and version of the running server.""";
+			'get_version' returns the name and version of the running server. \
+			'list_variables' and 'get_variable' show the housekeeper's variables, 'set_variable' changes one \
+			(only where the admin allowed it). The variable tools work only while the admin has switched on \
+			MCP access in the admin interface.""";
 
 	private VirtualHousekeeperServer() {
 	}
@@ -53,12 +64,22 @@ public final class VirtualHousekeeperServer {
 			return;
 		}
 
+		VariableRegistry registry;
+		try {
+			registry = VariableRegistry.open(adminConfig.dataDir(), Variables.builtIn(), Clock.systemUTC());
+		}
+		catch (RuntimeException e) {
+			log.error("Cannot load the configuration from {}: {}", adminConfig.dataDir(), e.getMessage());
+			System.exit(1);
+			return;
+		}
+
 		McpJsonMapper jsonMapper = McpJsonDefaults.getMapper();
 
 		switch (serverConfig.transport()) {
 			case STDIO -> {
 				McpSyncServer server = configure(McpServer.sync(new StdioServerTransportProvider(jsonMapper)),
-						jsonMapper)
+						jsonMapper, registry)
 					.build();
 				Runtime.getRuntime().addShutdownHook(new Thread(server::closeGracefully, "mcp-shutdown"));
 				// No need to wait here: the STDIO transport keeps the process alive with its own
@@ -68,7 +89,7 @@ public final class VirtualHousekeeperServer {
 				HttpTransportServer server;
 				try {
 					server = HttpTransportServer.start(serverConfig.bindAddress(), serverConfig.port(),
-							serverConfig.authToken(), jsonMapper, spec -> configure(spec, jsonMapper).build());
+							serverConfig.authToken(), jsonMapper, spec -> configure(spec, jsonMapper, registry).build());
 				}
 				catch (Exception e) {
 					log.error("Could not start the HTTP server: {}", e.getMessage());
@@ -86,19 +107,19 @@ public final class VirtualHousekeeperServer {
 				// Jetty's threads keep the process alive until it is stopped.
 			}
 		}
-		startAdminInterface(adminConfig);
+		startAdminInterface(adminConfig, registry);
 		log.info("{} {} started, {}, {}", SERVER_NAME, version(), serverConfig, adminConfig);
 	}
 
 	/** Starts the admin web interface if a password is configured; exits if that fails. */
-	private static void startAdminInterface(AdminConfig adminConfig) {
+	private static void startAdminInterface(AdminConfig adminConfig, VariableRegistry registry) {
 		if (!adminConfig.enabled()) {
 			log.info("Admin interface disabled: {} is not set.", AdminConfig.ENV_PASSWORD);
 			return;
 		}
 		AdminServer admin;
 		try {
-			admin = AdminServer.start(adminConfig, SERVER_NAME, version());
+			admin = AdminServer.start(adminConfig, SERVER_NAME, version(), registry);
 		}
 		catch (Exception e) {
 			log.error("Could not start the admin interface: {}", e.getMessage());
@@ -119,14 +140,18 @@ public final class VirtualHousekeeperServer {
 	 * Sets server info, instructions, capabilities and tools. Shared by both transports
 	 * (and by the tests), so that STDIO and HTTP offer exactly the same.
 	 */
-	public static <S extends McpServer.SyncSpecification<S>> S configure(S spec, McpJsonMapper jsonMapper) {
+	public static <S extends McpServer.SyncSpecification<S>> S configure(S spec, McpJsonMapper jsonMapper,
+			VariableRegistry registry) {
 		// The SDK's builder methods return the general type SyncSpecification<S>, not S.
 		// They modify the builder itself, so we call them one by one and return the original object.
 		spec.serverInfo(SERVER_NAME, version());
 		spec.instructions(INSTRUCTIONS);
 		spec.capabilities(ServerCapabilities.builder().tools(false).build());
 		// New housekeeper tools are added to this list.
-		spec.tools(new GetVersionTool(SERVER_NAME, version(), jsonMapper).specification());
+		List<SyncToolSpecification> tools = new ArrayList<>();
+		tools.add(new GetVersionTool(SERVER_NAME, version(), jsonMapper).specification());
+		tools.addAll(new VariableTools(registry, jsonMapper).specifications());
+		spec.tools(tools);
 		return spec;
 	}
 

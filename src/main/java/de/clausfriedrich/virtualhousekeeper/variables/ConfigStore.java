@@ -1,0 +1,140 @@
+package de.clausfriedrich.virtualhousekeeper.variables;
+
+import java.nio.file.Path;
+import java.time.Instant;
+import java.time.format.DateTimeParseException;
+import java.util.LinkedHashMap;
+import java.util.Map;
+
+/**
+ * Persistence in the data directory:
+ * <ul>
+ * <li>{@value #CONFIG_FILE}: what the admin set (global settings, settings per variable)</li>
+ * <li>{@value #VALUES_FILE}: current values with their last change</li>
+ * </ul>
+ * Missing files mean "nothing set yet". A file that cannot be read stops the start instead of
+ * being overwritten, so a typo never silently loses the configuration.
+ */
+public final class ConfigStore {
+
+	public static final String CONFIG_FILE = "config.json";
+
+	public static final String VALUES_FILE = "values.json";
+
+	static final int FORMAT_VERSION = 1;
+
+	/** Everything in {@value #CONFIG_FILE}. Settings of variables no longer defined in code are kept. */
+	record Config(GlobalSettings global, Map<String, VariableSettings> variables) {
+	}
+
+	private final Path configFile;
+
+	private final Path valuesFile;
+
+	public ConfigStore(Path dataDir) {
+		this.configFile = dataDir.resolve(CONFIG_FILE);
+		this.valuesFile = dataDir.resolve(VALUES_FILE);
+	}
+
+	Config loadConfig() {
+		Map<String, Object> root = JsonFiles.read(configFile);
+		if (root == null) {
+			return new Config(GlobalSettings.DEFAULT, new LinkedHashMap<>());
+		}
+		checkVersion(root, configFile);
+		Map<String, Object> global = JsonFiles.object(root, "global", configFile);
+		GlobalSettings globalSettings = new GlobalSettings(
+				JsonFiles.bool(global, "mcpEnabled", GlobalSettings.DEFAULT.mcpEnabled(), configFile),
+				JsonFiles.bool(global, "mcpMayChangeConfiguration",
+						GlobalSettings.DEFAULT.mcpMayChangeConfiguration(), configFile));
+		Map<String, VariableSettings> variables = new LinkedHashMap<>();
+		Map<String, Object> vars = JsonFiles.object(root, "variables", configFile);
+		for (String key : vars.keySet()) {
+			Map<String, Object> v = JsonFiles.object(vars, key, configFile);
+			variables.put(key, new VariableSettings(
+					JsonFiles.bool(v, "aiMaySet", false, configFile),
+					JsonFiles.bool(v, "sendToCcu", false, configFile),
+					JsonFiles.string(v, "ccuName", configFile),
+					JsonFiles.integer(v, "fallbackMinutes", configFile),
+					JsonFiles.string(v, "fallbackValue", configFile),
+					JsonFiles.integer(v, "pendingExpiryMinutes", configFile)));
+		}
+		return new Config(globalSettings, variables);
+	}
+
+	void saveConfig(Config config) {
+		Map<String, Object> global = new LinkedHashMap<>();
+		global.put("mcpEnabled", config.global().mcpEnabled());
+		global.put("mcpMayChangeConfiguration", config.global().mcpMayChangeConfiguration());
+		Map<String, Object> variables = new LinkedHashMap<>();
+		config.variables().forEach((key, s) -> {
+			Map<String, Object> v = new LinkedHashMap<>();
+			v.put("aiMaySet", s.aiMaySet());
+			v.put("sendToCcu", s.sendToCcu());
+			putIfNotNull(v, "ccuName", s.ccuName());
+			putIfNotNull(v, "fallbackMinutes", s.fallbackMinutes());
+			putIfNotNull(v, "fallbackValue", s.fallbackValue());
+			putIfNotNull(v, "pendingExpiryMinutes", s.pendingExpiryMinutes());
+			variables.put(key, v);
+		});
+		Map<String, Object> root = new LinkedHashMap<>();
+		root.put("formatVersion", FORMAT_VERSION);
+		root.put("global", global);
+		root.put("variables", variables);
+		JsonFiles.write(configFile, root);
+	}
+
+	Map<String, VariableValue> loadValues() {
+		Map<String, VariableValue> values = new LinkedHashMap<>();
+		Map<String, Object> root = JsonFiles.read(valuesFile);
+		if (root == null) {
+			return values;
+		}
+		checkVersion(root, valuesFile);
+		Map<String, Object> vars = JsonFiles.object(root, "values", valuesFile);
+		for (String key : vars.keySet()) {
+			Map<String, Object> v = JsonFiles.object(vars, key, valuesFile);
+			String changedAt = JsonFiles.string(v, "changedAt", valuesFile);
+			String source = JsonFiles.string(v, "source", valuesFile);
+			try {
+				values.put(key, new VariableValue(JsonFiles.string(v, "value", valuesFile),
+						changedAt == null ? null : Instant.parse(changedAt),
+						source == null ? null : ChangeSource.valueOf(source)));
+			}
+			catch (DateTimeParseException | IllegalArgumentException e) {
+				throw new IllegalStateException(valuesFile + ": invalid entry for '" + key + "': " + e.getMessage(), e);
+			}
+		}
+		return values;
+	}
+
+	void saveValues(Map<String, VariableValue> values) {
+		Map<String, Object> vars = new LinkedHashMap<>();
+		values.forEach((key, value) -> {
+			Map<String, Object> v = new LinkedHashMap<>();
+			v.put("value", value.value());
+			putIfNotNull(v, "changedAt", value.changedAt() == null ? null : value.changedAt().toString());
+			putIfNotNull(v, "source", value.source() == null ? null : value.source().name());
+			vars.put(key, v);
+		});
+		Map<String, Object> root = new LinkedHashMap<>();
+		root.put("formatVersion", FORMAT_VERSION);
+		root.put("values", vars);
+		JsonFiles.write(valuesFile, root);
+	}
+
+	private static void checkVersion(Map<String, Object> root, Path file) {
+		Integer version = JsonFiles.integer(root, "formatVersion", file);
+		if (version != null && version > FORMAT_VERSION) {
+			throw new IllegalStateException(file + " has format version " + version
+					+ ", this version of the housekeeper only knows " + FORMAT_VERSION + ".");
+		}
+	}
+
+	private static void putIfNotNull(Map<String, Object> map, String key, Object value) {
+		if (value != null) {
+			map.put(key, value);
+		}
+	}
+
+}

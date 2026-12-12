@@ -16,6 +16,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.KeyStore;
 import java.security.cert.CertificateFactory;
+import java.time.Clock;
 import java.util.List;
 
 import javax.net.ssl.SNIHostName;
@@ -28,6 +29,12 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+
+import de.clausfriedrich.virtualhousekeeper.variables.ChangeSource;
+import de.clausfriedrich.virtualhousekeeper.variables.VariableDefinition;
+import de.clausfriedrich.virtualhousekeeper.variables.VariableRegistry;
+import de.clausfriedrich.virtualhousekeeper.variables.VariableType;
+import de.clausfriedrich.virtualhousekeeper.variables.Visibility;
 
 /**
  * Starts the real admin server on free local ports with a self-signed certificate and talks
@@ -44,6 +51,8 @@ class AdminServerTest {
 
 	private static AdminServer server;
 
+	private static VariableRegistry registry;
+
 	private static SSLContext trustServerCertificate;
 
 	private static String httpsBase;
@@ -51,7 +60,15 @@ class AdminServerTest {
 	@BeforeAll
 	static void start() throws Exception {
 		AdminConfig config = new AdminConfig(true, "127.0.0.1", 0, 0, 443, USER, PASSWORD, dataDir);
-		server = AdminServer.start(config, "virtual-housekeeper", "1.2.3");
+		registry = VariableRegistry.open(dataDir, List.of(
+				new VariableDefinition("presence.away", "Presence", VariableType.BOOLEAN, null, true,
+						Visibility.PUBLIC, "false", "Nobody is at home"),
+				new VariableDefinition("secret.token", "Secrets", VariableType.STRING, null, true,
+						Visibility.SECRET, null, "A secret"),
+				new VariableDefinition("astro.sunset", "Astro", VariableType.STRING, null, false,
+						Visibility.PUBLIC, null, "Read-only")),
+				Clock.systemUTC());
+		server = AdminServer.start(config, "virtual-housekeeper", "1.2.3", registry);
 		httpsBase = "https://127.0.0.1:" + server.httpsPort();
 
 		KeyStore trustStore = KeyStore.getInstance("PKCS12");
@@ -189,6 +206,74 @@ class AdminServerTest {
 		login(client, USER, PASSWORD);
 
 		assertEquals(404, get(client, httpsBase + "/does-not-exist").statusCode());
+	}
+
+
+	@Test
+	void adminPagesRequireLogin() throws Exception {
+		HttpClient client = browser();
+		for (String path : List.of("/variables", "/settings", "/changes")) {
+			assertEquals(303, get(client, httpsBase + path).statusCode(), path);
+		}
+		assertEquals(303, post(client, httpsBase + "/settings", "mcpEnabled=on").statusCode());
+		assertFalse(registry.global().mcpEnabled(), "not changed without login");
+	}
+
+	@Test
+	void variablesPageShowsAndSavesSettings() throws Exception {
+		HttpClient client = browser();
+		login(client, USER, PASSWORD);
+
+		HttpResponse<String> page = get(client, httpsBase + "/variables");
+		assertEquals(200, page.statusCode());
+		assertTrue(page.body().contains("presence.away"), page.body());
+		assertTrue(page.body().contains("name=\"ai:secret.token\" aria-label=\"AI may set secret.token\" disabled"),
+				"secret variables cannot be released to the AI");
+		assertTrue(page.body().contains("name=\"ai:astro.sunset\" aria-label=\"AI may set astro.sunset\" disabled"),
+				"read-only variables cannot be released to the AI");
+
+		HttpResponse<String> saved = post(client, httpsBase + "/variables",
+				"ai%3Apresence.away=on&ccu%3Apresence.away=on&ccuName%3Apresence.away=Abwesend"
+						+ "&fallbackMinutes%3Apresence.away=30&fallbackValue%3Apresence.away=FALSE");
+		assertEquals(303, saved.statusCode(), saved.body());
+		var settings = registry.get("presence.away").orElseThrow().settings();
+		assertTrue(settings.aiMaySet());
+		assertTrue(settings.sendToCcu());
+		assertEquals("Abwesend", settings.ccuName());
+		assertEquals(30, settings.fallbackMinutes());
+		assertEquals("false", settings.fallbackValue());
+
+		HttpResponse<String> invalid = post(client, httpsBase + "/variables",
+				"fallbackMinutes%3Apresence.away=abc");
+		assertEquals(400, invalid.statusCode());
+		assertTrue(invalid.body().contains("whole number of minutes"), invalid.body());
+		assertTrue(registry.get("presence.away").orElseThrow().settings().aiMaySet(), "nothing saved");
+	}
+
+	@Test
+	void settingsPageSwitchesMcpAccess() throws Exception {
+		HttpClient client = browser();
+		login(client, USER, PASSWORD);
+		assertTrue(get(client, httpsBase + "/settings").body().contains("name=\"mcpEnabled\""));
+
+		assertEquals(303, post(client, httpsBase + "/settings", "mcpEnabled=on").statusCode());
+		assertTrue(registry.global().mcpEnabled());
+		assertFalse(registry.global().mcpMayChangeConfiguration());
+
+		assertEquals(303, post(client, httpsBase + "/settings", "").statusCode());
+		assertFalse(registry.global().mcpEnabled());
+	}
+
+	@Test
+	void changeLogPageShowsChangesAndMasksSecrets() throws Exception {
+		registry.set("secret.token", "very-secret-value", ChangeSource.ADMIN);
+		HttpClient client = browser();
+		login(client, USER, PASSWORD);
+
+		HttpResponse<String> page = get(client, httpsBase + "/changes");
+		assertEquals(200, page.statusCode());
+		assertTrue(page.body().contains("secret.token"), page.body());
+		assertFalse(page.body().contains("very-secret-value"), page.body());
 	}
 
 }

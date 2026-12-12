@@ -51,6 +51,21 @@ final class ToolSupport {
 			.build();
 	}
 
+	/** Definition of a tool that changes state; repeating it with the same input gives the same state. */
+	static Tool writingTool(String name, String title, String description, String inputSchema,
+			McpJsonMapper mapper) {
+		return Tool.builder(name, mapper, inputSchema)
+			.title(title)
+			.description(description)
+			.annotations(ToolAnnotations.builder()
+				.readOnlyHint(false)
+				.destructiveHint(false)
+				.idempotentHint(true)
+				.openWorldHint(false)
+				.build())
+			.build();
+	}
+
 	/**
 	 * Runs the tool logic and turns the response into JSON text. Input errors become a tool
 	 * result with {@code isError} (not a protocol error), so that Claude sees the message.

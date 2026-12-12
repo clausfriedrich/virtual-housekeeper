@@ -1,0 +1,107 @@
+package de.clausfriedrich.virtualhousekeeper.tools;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.nio.file.Path;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.List;
+import java.util.Map;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import de.clausfriedrich.virtualhousekeeper.variables.ChangeSource;
+import de.clausfriedrich.virtualhousekeeper.variables.GlobalSettings;
+import de.clausfriedrich.virtualhousekeeper.variables.VariableDefinition;
+import de.clausfriedrich.virtualhousekeeper.variables.VariableRegistry;
+import de.clausfriedrich.virtualhousekeeper.variables.VariableSettings;
+import de.clausfriedrich.virtualhousekeeper.variables.VariableType;
+import de.clausfriedrich.virtualhousekeeper.variables.Visibility;
+import io.modelcontextprotocol.json.McpJsonDefaults;
+import io.modelcontextprotocol.spec.McpSchema.CallToolRequest;
+import io.modelcontextprotocol.spec.McpSchema.CallToolResult;
+import io.modelcontextprotocol.spec.McpSchema.TextContent;
+
+class VariableToolsTest {
+
+	@TempDir
+	Path dataDir;
+
+	private VariableRegistry registry;
+
+	private VariableTools tools;
+
+	@BeforeEach
+	void setUp() {
+		registry = VariableRegistry.open(dataDir, List.of(
+				new VariableDefinition("presence.away", "Presence", VariableType.BOOLEAN, null, true,
+						Visibility.PUBLIC, "false", "Nobody is at home"),
+				new VariableDefinition("secret.token", "Secrets", VariableType.STRING, null, true,
+						Visibility.SECRET, null, null)),
+				Clock.fixed(Instant.parse("2026-12-10T12:00:00Z"), ZoneOffset.UTC));
+		tools = new VariableTools(registry, McpJsonDefaults.getMapper());
+	}
+
+	private static CallToolRequest request(String name, Map<String, Object> args) {
+		return CallToolRequest.builder().name(name).arguments(args).build();
+	}
+
+	private static String text(CallToolResult result) {
+		return ((TextContent) result.content().get(0)).text();
+	}
+
+	@Test
+	void allToolsAreSwitchedOffByDefault() {
+		for (CallToolResult result : List.of(tools.list(request(VariableTools.LIST, Map.of())),
+				tools.get(request(VariableTools.GET, Map.of("key", "presence.away"))),
+				tools.set(request(VariableTools.SET, Map.of("key", "presence.away", "value", true))))) {
+			assertTrue(result.isError());
+			assertEquals(VariableTools.DISABLED, text(result));
+		}
+		assertEquals("false", registry.get("presence.away").orElseThrow().value().value());
+	}
+
+	@Test
+	void listMasksSecrets() {
+		registry.updateGlobal(new GlobalSettings(true, false));
+		registry.set("secret.token", "s3cr3t", ChangeSource.ADMIN);
+
+		String json = text(tools.list(request(VariableTools.LIST, Map.of())));
+
+		assertTrue(json.contains("\"key\":\"presence.away\""), json);
+		assertTrue(json.contains("\"value\":false"), json);
+		assertTrue(json.contains("\"value\":\"***\""), json);
+		assertFalse(json.contains("s3cr3t"), json);
+	}
+
+	@Test
+	void setNeedsThePerVariableSwitch() {
+		registry.updateGlobal(new GlobalSettings(true, false));
+
+		CallToolResult refused = tools.set(request(VariableTools.SET, Map.of("key", "presence.away", "value", true)));
+		assertTrue(refused.isError());
+		assertTrue(text(refused).contains("not allowed"), text(refused));
+
+		registry.updateSettings(Map.of("presence.away", new VariableSettings(true, false, null, null, null, null)));
+		CallToolResult result = tools.set(request(VariableTools.SET, Map.of("key", "presence.away", "value", true)));
+		assertFalse(Boolean.TRUE.equals(result.isError()), text(result));
+		assertTrue(text(result).contains("\"value\":true"), text(result));
+		assertTrue(text(result).contains("\"changedBy\":\"AI\""), text(result));
+	}
+
+	@Test
+	void getReportsUnknownKeys() {
+		registry.updateGlobal(new GlobalSettings(true, false));
+
+		CallToolResult result = tools.get(request(VariableTools.GET, Map.of("key", "nope")));
+
+		assertTrue(result.isError());
+		assertEquals("Unknown variable 'nope'.", text(result));
+	}
+
+}

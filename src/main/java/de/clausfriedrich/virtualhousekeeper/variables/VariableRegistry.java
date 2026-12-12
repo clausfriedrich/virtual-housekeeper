@@ -1,0 +1,231 @@
+package de.clausfriedrich.virtualhousekeeper.variables;
+
+import java.nio.file.Path;
+import java.time.Clock;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+/**
+ * Central registry of all variables. The admin interface and the MCP tools both work on it, so
+ * a variable defined in code appears in both without further programming.
+ * <p>
+ * Settings go to {@value ConfigStore#CONFIG_FILE}, values to {@value ConfigStore#VALUES_FILE},
+ * every change of a value to the {@link ChangeLog}. All methods are thread-safe.
+ */
+public final class VariableRegistry {
+
+	private static final Logger log = LoggerFactory.getLogger(VariableRegistry.class);
+
+	static final String MASKED = "***";
+
+	private final ConfigStore store;
+
+	private final ChangeLog changeLog;
+
+	private final Clock clock;
+
+	private final Map<String, VariableDefinition> definitions = new LinkedHashMap<>();
+
+	/** Settings as stored, including those of variables no longer defined in code. */
+	private final Map<String, VariableSettings> settings;
+
+	/** Values as stored, including those of variables no longer defined in code. */
+	private final Map<String, VariableValue> values;
+
+	private GlobalSettings global;
+
+	private VariableRegistry(ConfigStore store, ChangeLog changeLog, Clock clock, List<VariableDefinition> defs) {
+		this.store = store;
+		this.changeLog = changeLog;
+		this.clock = clock;
+		for (VariableDefinition definition : defs) {
+			if (definitions.putIfAbsent(definition.key(), definition) != null) {
+				throw new IllegalArgumentException("Variable '" + definition.key() + "' is defined twice.");
+			}
+		}
+		ConfigStore.Config config = store.loadConfig();
+		this.global = config.global();
+		this.settings = config.variables();
+		this.values = store.loadValues();
+		checkStoredData();
+	}
+
+	/**
+	 * Loads settings and values from the data directory.
+	 *
+	 * @param dataDir     directory with {@value ConfigStore#CONFIG_FILE} and {@value ConfigStore#VALUES_FILE}
+	 * @param definitions the variables defined in code
+	 * @throws IllegalStateException if a file exists but cannot be read
+	 */
+	public static VariableRegistry open(Path dataDir, List<VariableDefinition> definitions, Clock clock) {
+		return new VariableRegistry(new ConfigStore(dataDir), new ChangeLog(dataDir), clock, definitions);
+	}
+
+	/**
+	 * Stored settings or values that no longer fit the definition in code (e.g. after a type change)
+	 * are reset with a warning instead of stopping the start.
+	 */
+	private void checkStoredData() {
+		definitions.forEach((key, definition) -> {
+			VariableSettings s = settings.get(key);
+			if (s != null) {
+				try {
+					settings.put(key, s.validate(definition));
+				}
+				catch (IllegalArgumentException e) {
+					log.warn("Resetting the settings of '{}' to the defaults: {}", key, e.getMessage());
+					settings.remove(key);
+				}
+			}
+			VariableValue v = values.get(key);
+			if (v != null && v.value() != null) {
+				try {
+					values.put(key, new VariableValue(definition.type().normalize(v.value()), v.changedAt(), v.source()));
+				}
+				catch (IllegalArgumentException e) {
+					log.warn("Ignoring the stored value of '{}': {}", key, e.getMessage());
+					values.remove(key);
+				}
+			}
+		});
+	}
+
+	/** All variables defined in code, in the order of definition. */
+	public synchronized List<Variable> list() {
+		List<Variable> result = new ArrayList<>(definitions.size());
+		for (VariableDefinition definition : definitions.values()) {
+			result.add(snapshot(definition));
+		}
+		return result;
+	}
+
+	public synchronized Optional<Variable> get(String key) {
+		VariableDefinition definition = definitions.get(key);
+		return definition == null ? Optional.empty() : Optional.of(snapshot(definition));
+	}
+
+	public synchronized GlobalSettings global() {
+		return global;
+	}
+
+	/** Saves new global settings. */
+	public synchronized void updateGlobal(GlobalSettings newGlobal) {
+		Objects.requireNonNull(newGlobal, "newGlobal");
+		GlobalSettings old = global;
+		global = newGlobal;
+		try {
+			saveConfig();
+		}
+		catch (RuntimeException e) {
+			global = old;
+			throw e;
+		}
+		log.info("Global settings changed: {}", newGlobal);
+	}
+
+	/**
+	 * Saves the settings of several variables at once. All are checked first; if one is invalid,
+	 * nothing is changed.
+	 *
+	 * @throws IllegalArgumentException with a message for the admin
+	 */
+	public synchronized void updateSettings(Map<String, VariableSettings> changes) {
+		Map<String, VariableSettings> checked = new LinkedHashMap<>();
+		changes.forEach((key, s) -> {
+			VariableDefinition definition = definitions.get(key);
+			if (definition == null) {
+				throw new IllegalArgumentException("Unknown variable '" + key + "'.");
+			}
+			checked.put(key, s.validate(definition));
+		});
+		Map<String, VariableSettings> old = new LinkedHashMap<>(settings);
+		settings.putAll(checked);
+		try {
+			saveConfig();
+		}
+		catch (RuntimeException e) {
+			settings.clear();
+			settings.putAll(old);
+			throw e;
+		}
+		log.info("Settings of {} variable(s) saved.", checked.size());
+	}
+
+	/**
+	 * Sets a value. Checks that the variable exists and is writable; for {@link ChangeSource#AI}
+	 * also that the admin allowed it. Setting the same value again changes nothing and is not logged.
+	 *
+	 * @return the variable after the change
+	 * @throws IllegalArgumentException with a message for the caller if the change is not allowed
+	 *                                  or the value does not fit
+	 */
+	public synchronized Variable set(String key, String rawValue, ChangeSource source) {
+		Objects.requireNonNull(source, "source");
+		VariableDefinition definition = definitions.get(key);
+		if (definition == null) {
+			throw new IllegalArgumentException("Unknown variable '" + key + "'.");
+		}
+		if (!definition.writable()) {
+			throw new IllegalArgumentException("Variable '" + key + "' is read-only.");
+		}
+		if (source == ChangeSource.AI
+				&& !(definition.aiMaySetAllowed() && settingsOf(key).aiMaySet())) {
+			throw new IllegalArgumentException(
+					"The AI is not allowed to set '" + key + "'. The admin can allow it in the admin interface.");
+		}
+		String newValue = definition.type().normalize(rawValue);
+		VariableValue oldValue = valueOf(definition);
+		if (newValue.equals(oldValue.value())) {
+			return snapshot(definition);
+		}
+		VariableValue changed = new VariableValue(newValue, clock.instant(), source);
+		VariableValue previous = values.put(key, changed);
+		try {
+			store.saveValues(values);
+		}
+		catch (RuntimeException e) {
+			if (previous == null) {
+				values.remove(key);
+			}
+			else {
+				values.put(key, previous);
+			}
+			throw e;
+		}
+		boolean secret = definition.visibility() == Visibility.SECRET;
+		changeLog.append(new ChangeLogEntry(changed.changedAt(), key, source,
+				secret && oldValue.value() != null ? MASKED : oldValue.value(), secret ? MASKED : newValue));
+		log.info("{} set '{}' to {}", source, key, secret ? MASKED : newValue);
+		return snapshot(definition);
+	}
+
+	/** The change log of the values. */
+	public ChangeLog changeLog() {
+		return changeLog;
+	}
+
+	private Variable snapshot(VariableDefinition definition) {
+		return new Variable(definition, settingsOf(definition.key()), valueOf(definition));
+	}
+
+	private VariableSettings settingsOf(String key) {
+		return settings.getOrDefault(key, VariableSettings.DEFAULT);
+	}
+
+	private VariableValue valueOf(VariableDefinition definition) {
+		VariableValue value = values.get(definition.key());
+		return value != null ? value : new VariableValue(definition.defaultValue(), null, null);
+	}
+
+	private void saveConfig() {
+		store.saveConfig(new ConfigStore.Config(global, settings));
+	}
+
+}

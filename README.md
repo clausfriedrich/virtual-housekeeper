@@ -4,13 +4,20 @@ A virtual housekeeper: an MCP server for Claude.
 
 The server infrastructure (transports, bearer token, health check, container image, build
 pipeline) follows [ccu-historian-mcp](https://github.com/clausfriedrich/ccu-historian-mcp).
-The housekeeper logic itself is still to come.
+The housekeeper logic itself is still to come; the variable registry it builds on is in place.
 
 ## Tools
 
 | Tool | Purpose |
 |---|---|
 | `get_version` | Name and version of the running server, plus the Java version |
+| `list_variables` | All variables with type, value, last change and whether the AI may set them; secret values masked |
+| `get_variable` | One variable, same fields |
+| `set_variable` | Sets a value; only for variables with "AI may set", recorded in the change log |
+
+The three variable tools answer with an error until MCP access is switched on in the admin
+interface (Settings); it is off by default. Neither this switch nor "AI may set" can be changed
+over MCP.
 
 New tools get their own class in the package `tools` and are registered in
 `VirtualHousekeeperServer.configure`. Errors are returned as tool results with `isError`,
@@ -48,19 +55,29 @@ Environment variables only, so that no addresses or keys end up in the repositor
 | `ADMIN_HTTPS_PORT` | no | HTTPS port of the admin interface, default `8443` |
 | `ADMIN_PUBLIC_HTTPS_PORT` | no | HTTPS port the browser uses, for the redirect; default `ADMIN_HTTPS_PORT` (image: `443`) |
 | `ADMIN_BIND_ADDRESS` | no | Address the admin interface listens on, default `0.0.0.0` |
-| `DATA_DIR` | no | Directory for persistent data (TLS certificate), default `data` (image: `/data`) |
+| `DATA_DIR` | no | Directory for persistent data (configuration, values, change log, TLS certificate), default `data` (image: `/data`) |
 
 ## Admin interface
 
 A web interface for configuring the housekeeper, separate from the MCP endpoint. It starts
-when `ADMIN_PASSWORD` is set, independent of `MCP_TRANSPORT`. So far it only has the login and a
-start page with the version; the settings follow with the housekeeper logic.
+when `ADMIN_PASSWORD` is set, independent of `MCP_TRANSPORT`. The pages are in English for now;
+localisation follows later.
 
 | Port | Purpose |
 |---|---|
-| `ADMIN_HTTPS_PORT` (8443) | HTTPS: `/login`, start page `/`, `/logout` |
+| `ADMIN_HTTPS_PORT` (8443) | HTTPS: `/login`, start page `/`, `/variables`, `/settings`, `/changes`, `/logout` |
 | `ADMIN_HTTP_PORT` (8080) | HTTP: only redirects to `https://<host>:<ADMIN_PUBLIC_HTTPS_PORT>/`, so the password never travels unencrypted |
 
+- **Variables** (`/variables`): one row per variable with type, current value and what the admin
+  decides: "AI may set", "Send to CCU" with the name of the CCU system variable (empty = the key),
+  fallback time and value, and the expiry time of pending changes (empty = global default).
+  Secret and read-only variables cannot be released to the AI. Sending to the CCU is not
+  implemented yet; these fields are only stored.
+- **Settings** (`/settings`): "The AI may use the variable tools over MCP" and "The AI may change
+  the configuration over MCP", both off by default. No tool changes the configuration yet.
+- **Change log** (`/changes`): the newest 200 value changes with time, variable, source (`ADMIN`,
+  `AI`, `CCU`, `HOUSEKEEPER`), old and new value. Times are shown in the server's time zone; set
+  `TZ` (e.g. `Europe/Berlin`) in the container to see local time.
 - **Login:** user name and password from `ADMIN_USER`/`ADMIN_PASSWORD`, independent of the MCP
   token. A failed attempt is answered after one second. Sessions end after 30 minutes without
   activity or on logout.
@@ -73,6 +90,28 @@ start page with the version; the settings follow with the housekeeper logic.
   browser exception you confirm once stays valid. A key in the older format (`BEGIN RSA PRIVATE KEY`,
   `BEGIN EC PRIVATE KEY`) can be converted with
   `openssl pkcs8 -topk8 -nocrypt -in old-key.pem -out key.pem`.
+
+## Variables and data files
+
+Everything the housekeeper knows is a variable in a central registry. The admin interface and the
+MCP tools are generated from it, so a new variable needs no new pages or tools. What a variable is
+(key, group, type, unit, writable, visibility: public, admin or secret) is fixed in code in
+`variables/Variables.java`; there are no built-in variables yet. What the admin decides is stored
+separately. Files in `DATA_DIR`:
+
+| File | Content |
+|---|---|
+| `config.json` | Global settings and the settings per variable (written by the admin interface) |
+| `values.json` | Current values with time and source of the last change |
+| `changes.jsonl` | Change log, one JSON object per line; values of secret variables as `***` |
+
+- Files are written to a temporary file first and then moved into place, so a crash never leaves
+  half a file.
+- If `config.json` or `values.json` cannot be read (e.g. after a manual edit), the server does not
+  start and leaves the file untouched; the log names the problem.
+- Settings of variables that no longer exist in code are kept. A stored value or setting that no
+  longer fits a changed definition is ignored with a warning.
+- The change log is not rotated yet.
 
 ## Using it with Claude Desktop
 
