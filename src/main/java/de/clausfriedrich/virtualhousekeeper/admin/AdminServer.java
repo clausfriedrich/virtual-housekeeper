@@ -30,7 +30,7 @@ import jakarta.servlet.DispatcherType;
  * Admin web interface for configuring the housekeeper, served by its own embedded Jetty,
  * separate from the MCP endpoint:
  * <ul>
- * <li>HTTPS port: login ({@code /login}), start page ({@code /}), variables ({@code /variables}),
+ * <li>HTTPS port: overview without login ({@code /}), login ({@code /login}), start page ({@code /admin}), variables ({@code /variables}),
  * global settings ({@code /settings}), change log ({@code /changes}), logout ({@code /logout})</li>
  * <li>HTTP port: only redirects to the HTTPS port, so the password never travels unencrypted</li>
  * </ul>
@@ -115,7 +115,9 @@ public final class AdminServer implements AutoCloseable {
 				AdminFilter.LOGIN_PATH);
 		context.addServlet(new ServletHolder(new LogoutServlet()), "/logout");
 		// "" maps exactly the root "/"; any other path is answered with 404
-		context.addServlet(new ServletHolder(new StartPageServlet(serverName, version, registry, housekeeper.ccu())), "");
+		context.addServlet(new ServletHolder(new OverviewServlet(serverName, registry, housekeeper.ccu())), "");
+		context.addServlet(new ServletHolder(new StartPageServlet(serverName, version, registry, housekeeper.ccu())),
+				StartPageServlet.PATH);
 		context.addServlet(new ServletHolder(new VariablesServlet(serverName, registry, housekeeper.ccu())), VariablesServlet.PATH);
 		context.addServlet(new ServletHolder(new SettingsServlet(serverName, registry)), SettingsServlet.PATH);
 		context.addServlet(new ServletHolder(new ChangeLogServlet(serverName, registry, ZoneId.systemDefault())),

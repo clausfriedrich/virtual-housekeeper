@@ -108,15 +108,26 @@ Environment variables only, so that no addresses or keys end up in the repositor
 
 ## Admin interface
 
-A web interface for configuring the housekeeper, separate from the MCP endpoint. It starts
-when `ADMIN_PASSWORD` is set, independent of `MCP_TRANSPORT`. The pages are in English for now;
-localisation follows later.
+A web interface with an overview readable without login and an admin area for configuring the
+housekeeper, separate from the MCP endpoint. It starts when `ADMIN_PASSWORD` is set, independent
+of `MCP_TRANSPORT`. The pages are in English for now; localisation follows later.
+
+**Home network only.** The overview at `/` has no login. Never route the HTTPS port through the
+Cloudflare Tunnel or any other way to the internet (see
+[Docker Compose](#running-with-docker-compose-behind-a-cloudflare-tunnel)).
 
 | Port | Purpose |
 |---|---|
-| `ADMIN_HTTPS_PORT` (8443) | HTTPS: `/login`, start page `/`, `/variables`, `/triggers`, `/settings`, `/changes`, `/logout` |
+| `ADMIN_HTTPS_PORT` (8443) | HTTPS: overview `/` (no login), `/login`, admin start page `/admin`, `/variables`, `/triggers`, `/settings`, `/changes`, `/logout` |
 | `ADMIN_HTTP_PORT` (8080) | HTTP: only redirects to `https://<host>:<ADMIN_PUBLIC_HTTPS_PORT>/`, so the password never travels unencrypted |
 
+- **Overview** (`/`, no login): the public variables, one table per group, with value, unit,
+  state towards the CCU ("in sync", "not in sync", "error") and description. On top: "The CCU is
+  not reachable" and the newest 10 CCU warnings about public variables. Admin and secret
+  variables, error details and the version are not shown. The page reloads every 10 seconds and
+  has a "Sign in" link to the admin login; after login it links to the admin start page.
+- **Start page** (`/admin`): version, number of variables, MCP access, CCU connection and the
+  newest CCU warnings about all variables. Login leads here, logout back to the overview.
 - **Variables** (`/variables`): one row per variable with type, current value and what the admin
   decides: "AI may set", "Send to CCU" with the name of the CCU system variable (empty = the key),
   fallback time and value, and the expiry time of pending changes (empty = global default).
@@ -183,7 +194,7 @@ log shows what the cameras really send (values of `alarm.type`, repetitions, `se
   `[name, value]`), `bodyBytes`, `truncated`, `bodyIsJson` and `body` as text (or `bodyBase64` if the
   body is not UTF-8). Bodies over 1 MB are cut off.
 - **Home network only.** The endpoint has no login and uses plain HTTP. It runs on its own port so
-  that the Cloudflare Tunnel, which forwards only the MCP and admin ports, never serves it. Do not
+  that the Cloudflare Tunnel, which forwards only the MCP port, never serves it. Do not
   add port 8768 to the tunnel or to a reverse proxy.
 
 Test from another computer in the home network (replace `fca032` with the host name or IP of the
@@ -345,17 +356,21 @@ Released images are published as `ghcr.io/clausfriedrich/virtual-housekeeper:<ve
 
 `docker-compose.yml` runs the server together with `cloudflared`; no port has to be opened on
 the router. Copy `.env.example` to `.env`, fill in the token, the admin password and the tunnel
-token, then `docker compose up -d`. In the Cloudflare dashboard, add two public hostnames to the
+token, then `docker compose up -d`. In the Cloudflare dashboard, add only the MCP hostname to the
 tunnel:
 
 | Hostname | Service |
 |---|---|
 | `housekeeper-mcp.<domain>` | `http://virtual-housekeeper:8766` |
-| `housekeeper.<domain>` | `https://virtual-housekeeper:8443`, TLS setting "No TLS Verify" on (self-signed certificate) |
 
-- Do not route the admin hostname to port 8080: it only redirects to HTTPS, which loops.
-- Both hostnames are reachable from the internet. Protect the admin hostname additionally with a
-  Cloudflare Access application (e.g. one-time PIN to your e-mail address).
+- **Never add the web interface (ports 8443 or 8080) to the tunnel**, and remove an existing
+  admin hostname (e.g. `housekeeper.<domain>`) from it: the overview at `/` has no login and
+  would be readable from the internet.
+- Reach the web interface from the home network: either publish the ports (commented in
+  `docker-compose.yml`, e.g. `443:8443` and `80:8080`) or put an internal reverse proxy such as
+  Nginx Proxy Manager in front with upstream `https://virtual-housekeeper:8443` (own certificate,
+  or "No TLS Verify" for the self-signed one). Do not route the proxy to port 8080: it only
+  redirects to HTTPS, which loops.
 - The container runs with a read-only file system, a tmpfs on `/tmp`, no capabilities and
   `no-new-privileges`. This does not work together with `USE_SYSTEM_CA_CERTS=1`, which rewrites
   the Java trust store at start.
@@ -431,6 +446,7 @@ de.clausfriedrich.virtualhousekeeper
 │   ├── TlsCertificates        own or self-signed certificate
 │   ├── AdminFilter            login check, security headers
 │   ├── Credentials            constant-time comparison of user and password
+│   ├── OverviewServlet        overview without login (public variables)
 │   ├── LoginServlet, LogoutServlet, StartPageServlet
 │   ├── VariablesServlet, TriggersServlet, SettingsServlet, ChangeLogServlet
 │   └── Html                   page frame, escaping

@@ -37,7 +37,7 @@ class LoginServlet extends HttpServlet {
 	@Override
 	protected void doGet(HttpServletRequest request, HttpServletResponse response) throws IOException {
 		if (AdminFilter.loggedInUser(request) != null) {
-			response.sendRedirect("/", HttpServletResponse.SC_SEE_OTHER);
+			response.sendRedirect(StartPageServlet.PATH, HttpServletResponse.SC_SEE_OTHER);
 			return;
 		}
 		sendForm(response, HttpServletResponse.SC_OK, null);
@@ -54,7 +54,7 @@ class LoginServlet extends HttpServlet {
 			}
 			request.getSession(true).setAttribute(AdminFilter.SESSION_USER, user);
 			log.info("Admin login of '{}' from {}", user, request.getRemoteAddr());
-			response.sendRedirect("/", HttpServletResponse.SC_SEE_OTHER);
+			response.sendRedirect(StartPageServlet.PATH, HttpServletResponse.SC_SEE_OTHER);
 			return;
 		}
 		log.warn("Failed admin login from {}", request.getRemoteAddr());
@@ -77,7 +77,8 @@ class LoginServlet extends HttpServlet {
 				<label for="password">Password</label>
 				<input id="password" name="password" type="password" autocomplete="current-password" required>
 				<button type="submit">Log in</button>
-				</form>""".formatted(Html.escape(serverName), errorHtml));
+				</form>
+				<p><a href="/">Back to the overview</a></p>""".formatted(Html.escape(serverName), errorHtml));
 	}
 
 }

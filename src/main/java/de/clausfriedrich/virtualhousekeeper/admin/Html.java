@@ -26,7 +26,8 @@ final class Html {
 			button{font:inherit;padding:.4rem 1rem;margin-top:1rem}
 			.error{color:#b00020}
 			.ok{color:#1b5e20}
-			.muted{color:#666}""";
+			.muted{color:#666}
+			.warning{color:#8a4b00;background:#fff4e5;padding:.4rem .6rem}""";
 
 	private Html() {
 	}
@@ -38,6 +39,16 @@ final class Html {
 	/** Like {@link #send(HttpServletResponse, int, String, String)}; {@code wide} for pages with tables. */
 	static void send(HttpServletResponse response, int status, String title, String body, boolean wide)
 			throws IOException {
+		send(response, status, title, body, wide, 0);
+	}
+
+	/**
+	 * Like {@link #send(HttpServletResponse, int, String, String, boolean)}; with
+	 * {@code refreshSeconds} &gt; 0 the browser reloads the page after that many seconds
+	 * (meta refresh, works without scripts).
+	 */
+	static void send(HttpServletResponse response, int status, String title, String body, boolean wide,
+			int refreshSeconds) throws IOException {
 		response.setStatus(status);
 		response.setContentType("text/html");
 		response.setCharacterEncoding("UTF-8");
@@ -47,20 +58,21 @@ final class Html {
 				<head>
 				<meta charset="utf-8">
 				<meta name="viewport" content="width=device-width, initial-scale=1">
-				<title>%s</title>
+				%s<title>%s</title>
 				<style>%s</style>
 				</head>
 				<body%s>
 				%s
 				</body>
 				</html>
-				""".formatted(escape(title), STYLE, wide ? " class=\"wide\"" : "", body));
+				""".formatted(refreshSeconds > 0 ? "<meta http-equiv=\"refresh\" content=\"" + refreshSeconds + "\">\n" : "",
+				escape(title), STYLE, wide ? " class=\"wide\"" : "", body));
 	}
 
 	/** Navigation between the pages of the admin interface, with the logout button. */
 	static String nav(String user) {
 		return """
-				<nav><a href="/">Start</a><a href="/variables">Variables</a><a href="/triggers">Triggers</a><a href="/settings">Settings</a>\
+				<nav><a href="/">Overview</a><a href="/admin">Start</a><a href="/variables">Variables</a><a href="/triggers">Triggers</a><a href="/settings">Settings</a>\
 				<a href="/changes">Change log</a></nav>
 				<form method="post" action="/logout">
 				<p class="muted">Logged in as %s <button type="submit">Log out</button></p>

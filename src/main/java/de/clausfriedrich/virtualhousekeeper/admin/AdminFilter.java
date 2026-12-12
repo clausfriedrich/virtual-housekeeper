@@ -15,8 +15,8 @@ import jakarta.servlet.http.HttpSession;
  * Runs before every request of the admin interface:
  * <ul>
  * <li>sets security headers (no framing, no scripts, no caching, no referrer)</li>
- * <li>lets only logged-in sessions through; everything except {@code /login} otherwise
- * redirects to the login page</li>
+ * <li>lets only logged-in sessions through; everything except the overview ({@code /}) and
+ * {@code /login} otherwise redirects to the login page</li>
  * </ul>
  */
 class AdminFilter implements Filter {
@@ -39,11 +39,16 @@ class AdminFilter implements Filter {
 		response.setHeader("Referrer-Policy", "no-referrer");
 		response.setHeader("Cache-Control", "no-store");
 
-		if (LOGIN_PATH.equals(request.getServletPath()) || loggedInUser(request) != null) {
+		if (isPublic(request) || loggedInUser(request) != null) {
 			chain.doFilter(req, resp);
 			return;
 		}
 		response.sendRedirect(LOGIN_PATH, HttpServletResponse.SC_SEE_OTHER);
+	}
+
+	/** The overview (exactly {@code /}) and the login page are readable without login. */
+	private static boolean isPublic(HttpServletRequest request) {
+		return LOGIN_PATH.equals(request.getServletPath()) || OverviewServlet.PATH.equals(request.getRequestURI());
 	}
 
 	static String loggedInUser(HttpServletRequest request) {

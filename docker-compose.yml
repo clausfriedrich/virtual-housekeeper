@@ -3,11 +3,11 @@
 # Secrets come from a file ".env" next to this file (template: .env.example, never commit .env).
 # Start:  docker compose up -d
 #
-# Public hostnames of the tunnel (Cloudflare dashboard), using the service name below:
+# Public hostname of the tunnel (Cloudflare dashboard), using the service name below:
 #   housekeeper-mcp.<domain>  ->  http://virtual-housekeeper:8766
-#   housekeeper.<domain>      ->  https://virtual-housekeeper:8443  (TLS: "No TLS Verify" on,
-#                                 the container uses a self-signed certificate)
-# Do not route the admin hostname to port 8080: it only redirects to HTTPS, which loops.
+# Only the MCP endpoint goes through the tunnel. Never add the web interface (8443/8080): its
+# overview at "/" has no login. Remove an existing admin hostname from the tunnel. Reach the web
+# interface from the home network via the ports below or an internal reverse proxy.
 # Never add the webhook port 8768 to the tunnel: the camera webhook is for the home network only.
 
 services:
@@ -37,11 +37,11 @@ services:
       # Camera webhook, reachable from the home network on this host. Plain HTTP without login:
       # never publish it through the tunnel or a reverse proxy.
       - "8768:8768"
-    # Only needed for direct access from the home network; the tunnel does not use them.
+    # For direct access from the home network (the web interface is not in the tunnel).
     # Add them to the list under "ports" above:
     #   - "8766:8766"                   # MCP
-    #   - "80:8080"                     # admin, redirects to HTTPS
-    #   - "443:8443"                    # admin, HTTPS
+    #   - "80:8080"                     # web interface, redirects to HTTPS
+    #   - "443:8443"                    # web interface, HTTPS: overview without login, admin
     read_only: true                     # writes only to /data and /tmp
     tmpfs:
       - /tmp                            # JVM working files
