@@ -23,7 +23,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-import de.clausfriedrich.virtualhousekeeper.variables.ChangeLogEntry;
+import de.clausfriedrich.virtualhousekeeper.events.EventLog;
+import de.clausfriedrich.virtualhousekeeper.events.EventLogReader;
 import de.clausfriedrich.virtualhousekeeper.variables.ChangeSource;
 import de.clausfriedrich.virtualhousekeeper.variables.VariableDefinition;
 import de.clausfriedrich.virtualhousekeeper.variables.VariableRegistry;
@@ -78,13 +79,15 @@ class TriggerSchedulerTest {
 		return ZonedDateTime.of(date, LocalTime.of(hour, minute), BERLIN).toInstant();
 	}
 
+	private final List<String> events = new java.util.ArrayList<>();
+
 	@BeforeEach
 	void setUp() {
 		clock = new TestClock(local(DAY, 12, 0));
 		List<VariableDefinition> definitions = new java.util.ArrayList<>(Variables.builtIn());
 		definitions.add(new VariableDefinition("light.living", "Light", VariableType.BOOLEAN, null, true,
 				Visibility.PUBLIC, "false", null));
-		registry = VariableRegistry.open(dataDir, definitions, clock);
+		registry = VariableRegistry.open(dataDir, definitions, clock, new EventLog(clock, BERLIN, events::add));
 		triggers = TriggerRepository.open(dataDir, registry);
 		scheduler = new TriggerScheduler(registry, triggers, date -> Optional.empty(), clock, BERLIN, new Random(1));
 	}
@@ -112,8 +115,11 @@ class TriggerSchedulerTest {
 
 		at(18, 0);
 		assertEquals("true", light());
-		ChangeLogEntry last = registry.changeLog().newest(1).getFirst();
-		assertEquals(ChangeSource.HOUSEKEEPER, last.source());
+		assertEquals(ChangeSource.TRIGGER, registry.get("light.living").orElseThrow().value().source());
+		EventLogReader.Entry last = EventLogReader.parse(events.getLast());
+		assertEquals("trigger", last.by());
+		assertEquals("Light living room", last.trigger());
+		assertEquals("light.living", last.variable());
 
 		at(21, 59);
 		assertEquals("true", light());

@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Logging of virtual-housekeeper. Three things to keep in mind:
+  - Nothing goes to stdout: with MCP_TRANSPORT=stdio, stdout belongs to the MCP protocol alone.
+    Logback's own warnings and errors also go to stderr (LogbackStatusToStderr).
+  - Launcher sets the system properties housekeeper.timeZone and housekeeper.logLevel before
+    the first logger is created; the daily files change at midnight of that time zone.
+  - All files lie in DATA_DIR/logs (default ./data/logs), the only writable place in the container.
+-->
+<configuration>
+
+  <statusListener class="de.clausfriedrich.virtualhousekeeper.LogbackStatusToStderr" />
+
+  <property name="LOG_DIR" value="${DATA_DIR:-data}/logs" />
+  <property name="ZONE" value="${housekeeper.timeZone:-Europe/Berlin}" />
+
+  <!-- Operations log on stderr, as before -->
+  <appender name="STDERR" class="ch.qos.logback.core.ConsoleAppender">
+    <target>System.err</target>
+    <encoder>
+      <pattern>%d{yyyy-MM-dd HH:mm:ss, ${ZONE}} [%thread] %-5level %logger{0} - %msg%n</pattern>
+    </encoder>
+  </appender>
+
+  <!-- Operations log in a file per day: housekeeper-YYYY-MM-DD.log, kept 30 days, at most 200 MB -->
+  <appender name="OPERATIONS" class="ch.qos.logback.core.rolling.RollingFileAppender">
+    <rollingPolicy class="ch.qos.logback.core.rolling.TimeBasedRollingPolicy">
+      <fileNamePattern>${LOG_DIR}/housekeeper-%d{yyyy-MM-dd, ${ZONE}}.log</fileNamePattern>
+      <maxHistory>30</maxHistory>
+      <totalSizeCap>200MB</totalSizeCap>
+    </rollingPolicy>
+    <encoder>
+      <pattern>%d{yyyy-MM-dd'T'HH:mm:ss.SSSXXX, ${ZONE}} [%thread] %-5level %logger{0} - %msg%n</pattern>
+    </encoder>
+  </appender>
+
+  <!--
+    Event log: one JSON line per event, built by de.clausfriedrich.virtualhousekeeper.events.EventLog.
+    A file per day: events-YYYY-MM-DD.jsonl, kept 2 years, at most 1 GB.
+  -->
+  <appender name="EVENTS" class="ch.qos.logback.core.rolling.RollingFileAppender">
+    <rollingPolicy class="ch.qos.logback.core.rolling.TimeBasedRollingPolicy">
+      <fileNamePattern>${LOG_DIR}/events-%d{yyyy-MM-dd, ${ZONE}}.jsonl</fileNamePattern>
+      <maxHistory>730</maxHistory>
+      <totalSizeCap>1GB</totalSizeCap>
+    </rollingPolicy>
+    <encoder>
+      <pattern>%msg%n</pattern>
+    </encoder>
+  </appender>
+
+  <!-- Events go only to their own file, not to the operations log; always written, whatever LOG_LEVEL says -->
+  <logger name="events" level="INFO" additivity="false">
+    <appender-ref ref="EVENTS" />
+  </logger>
+
+  <root level="${housekeeper.logLevel:-INFO}">
+    <appender-ref ref="STDERR" />
+    <appender-ref ref="OPERATIONS" />
+  </root>
+
+</configuration>

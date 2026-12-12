@@ -26,7 +26,7 @@ import de.clausfriedrich.virtualhousekeeper.variables.Variables;
 
 /**
  * Carries out the triggers: plans the windows of yesterday and today with fresh random values every
- * day and sets the target variables at the planned times (source {@link ChangeSource#HOUSEKEEPER}).
+ * day and sets the target variables at the planned times (source {@link ChangeSource#TRIGGER} with the trigger's name).
  * <p>
  * A clock tick every {@value #TICK_SECONDS} seconds does the work, so a changed system clock or a
  * long pause of the machine is caught up at the next tick. After a start or a change of a trigger,
@@ -325,7 +325,7 @@ public final class TriggerScheduler implements AutoCloseable {
 
 	private void set(Trigger trigger, String value, String kind, Instant now) {
 		try {
-			registry.set(trigger.variable(), value, ChangeSource.HOUSEKEEPER);
+			registry.set(trigger.variable(), value, ChangeSource.TRIGGER, trigger.name());
 			log.info("Trigger '{}' ({}) set '{}' to {}", trigger.id(), kind, trigger.variable(), value);
 			record(trigger, value, kind, "ok", now);
 		}

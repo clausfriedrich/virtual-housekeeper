@@ -53,7 +53,8 @@ public final class ConfigStore {
 		GlobalSettings globalSettings = new GlobalSettings(
 				JsonFiles.bool(global, "mcpEnabled", GlobalSettings.DEFAULT.mcpEnabled(), configFile),
 				JsonFiles.bool(global, "mcpMayChangeConfiguration",
-						GlobalSettings.DEFAULT.mcpMayChangeConfiguration(), configFile));
+						GlobalSettings.DEFAULT.mcpMayChangeConfiguration(), configFile),
+				JsonFiles.string(global, "timeZone", configFile));
 		Map<String, VariableSettings> variables = new LinkedHashMap<>();
 		Map<String, Object> vars = JsonFiles.object(root, "variables", configFile);
 		for (String key : vars.keySet()) {
@@ -101,6 +102,7 @@ public final class ConfigStore {
 		Map<String, Object> global = new LinkedHashMap<>();
 		global.put("mcpEnabled", config.global().mcpEnabled());
 		global.put("mcpMayChangeConfiguration", config.global().mcpMayChangeConfiguration());
+		putIfNotNull(global, "timeZone", config.global().timeZone());
 		Map<String, Object> variables = new LinkedHashMap<>();
 		config.variables().forEach((key, s) -> {
 			Map<String, Object> v = new LinkedHashMap<>();

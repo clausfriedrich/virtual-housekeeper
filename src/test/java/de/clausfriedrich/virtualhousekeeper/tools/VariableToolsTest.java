@@ -71,7 +71,7 @@ class VariableToolsTest {
 
 	@Test
 	void listMasksSecrets() {
-		registry.updateGlobal(new GlobalSettings(true, false));
+		registry.updateGlobal(new GlobalSettings(true, false, null));
 		registry.set("secret.token", "s3cr3t", ChangeSource.ADMIN);
 
 		String json = text(tools.list(request(VariableTools.LIST, Map.of())));
@@ -84,7 +84,7 @@ class VariableToolsTest {
 
 	@Test
 	void setNeedsThePerVariableSwitch() {
-		registry.updateGlobal(new GlobalSettings(true, false));
+		registry.updateGlobal(new GlobalSettings(true, false, null));
 
 		CallToolResult refused = tools.set(request(VariableTools.SET, Map.of("key", "presence.away", "value", true)));
 		assertTrue(refused.isError());
@@ -99,7 +99,7 @@ class VariableToolsTest {
 
 	@Test
 	void getReportsUnknownKeys() {
-		registry.updateGlobal(new GlobalSettings(true, false));
+		registry.updateGlobal(new GlobalSettings(true, false, null));
 
 		CallToolResult result = tools.get(request(VariableTools.GET, Map.of("key", "nope")));
 
@@ -139,7 +139,7 @@ class VariableToolsTest {
 
 		};
 		tools = new VariableTools(registry, McpJsonDefaults.getMapper(), down);
-		registry.updateGlobal(new GlobalSettings(true, false));
+		registry.updateGlobal(new GlobalSettings(true, false, null));
 		registry.updateSettings(Map.of("presence.away", new VariableSettings(true, true, null, null, null, null)));
 
 		String got = text(tools.get(request(VariableTools.GET, Map.of("key", "presence.away"))));
@@ -152,7 +152,7 @@ class VariableToolsTest {
 
 	@Test
 	void showsNoCcuFieldsForOtherVariables() {
-		registry.updateGlobal(new GlobalSettings(true, false));
+		registry.updateGlobal(new GlobalSettings(true, false, null));
 		String got = text(tools.get(request(VariableTools.GET, Map.of("key", "presence.away"))));
 		assertFalse(got.contains("\"ccu\""), got);
 	}

@@ -16,12 +16,16 @@ import java.util.function.BiConsumer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import de.clausfriedrich.virtualhousekeeper.events.Event;
+import de.clausfriedrich.virtualhousekeeper.events.EventGroup;
+import de.clausfriedrich.virtualhousekeeper.events.EventLog;
+
 /**
  * Central registry of all variables. The admin interface and the MCP tools both work on it, so
  * a variable defined in code appears in both without further programming.
  * <p>
  * Settings go to {@value ConfigStore#CONFIG_FILE}, values to {@value ConfigStore#VALUES_FILE},
- * every change of a value to the {@link ChangeLog}. All methods are thread-safe.
+ * every change of a value to the {@link EventLog}. All methods are thread-safe.
  */
 public final class VariableRegistry {
 
@@ -31,7 +35,7 @@ public final class VariableRegistry {
 
 	private final ConfigStore store;
 
-	private final ChangeLog changeLog;
+	private final EventLog events;
 
 	private final Clock clock;
 
@@ -53,9 +57,9 @@ public final class VariableRegistry {
 
 	private final List<BiConsumer<Variable, ChangeSource>> changeListeners = new CopyOnWriteArrayList<>();
 
-	private VariableRegistry(ConfigStore store, ChangeLog changeLog, Clock clock, List<VariableDefinition> defs) {
+	private VariableRegistry(ConfigStore store, EventLog events, Clock clock, List<VariableDefinition> defs) {
 		this.store = store;
-		this.changeLog = changeLog;
+		this.events = events;
 		this.clock = clock;
 		for (VariableDefinition definition : defs) {
 			if (definitions.putIfAbsent(definition.key(), definition) != null) {
@@ -83,10 +87,17 @@ public final class VariableRegistry {
 	 *
 	 * @param dataDir     directory with {@value ConfigStore#CONFIG_FILE} and {@value ConfigStore#VALUES_FILE}
 	 * @param definitions the variables defined in code
+	 * @param events      receives every change of a value
 	 * @throws IllegalStateException if a file exists but cannot be read
 	 */
+	public static VariableRegistry open(Path dataDir, List<VariableDefinition> definitions, Clock clock,
+			EventLog events) {
+		return new VariableRegistry(new ConfigStore(dataDir), events, clock, definitions);
+	}
+
+	/** Like {@link #open(Path, List, Clock, EventLog)}, without event log (for tests). */
 	public static VariableRegistry open(Path dataDir, List<VariableDefinition> definitions, Clock clock) {
-		return new VariableRegistry(new ConfigStore(dataDir), new ChangeLog(dataDir), clock, definitions);
+		return open(dataDir, definitions, clock, EventLog.discarding());
 	}
 
 	/**
@@ -250,7 +261,15 @@ public final class VariableRegistry {
 	 * @throws IllegalArgumentException with a message for the caller if the change is not allowed
 	 *                                  or the value does not fit
 	 */
-	public synchronized Variable set(String key, String rawValue, ChangeSource source) {
+	public Variable set(String key, String rawValue, ChangeSource source) {
+		return set(key, rawValue, source, null);
+	}
+
+	/**
+	 * Like {@link #set(String, String, ChangeSource)}, with the name of the trigger that caused the
+	 * change (for {@link ChangeSource#TRIGGER}), written to the event log.
+	 */
+	public synchronized Variable set(String key, String rawValue, ChangeSource source, String triggerName) {
 		Objects.requireNonNull(source, "source");
 		VariableDefinition definition = definitions.get(key);
 		if (definition == null) {
@@ -284,9 +303,14 @@ public final class VariableRegistry {
 			throw e;
 		}
 		boolean secret = definition.visibility() == Visibility.SECRET;
-		changeLog.append(new ChangeLogEntry(changed.changedAt(), key, source,
-				secret && oldValue.value() != null ? MASKED : oldValue.value(), secret ? MASKED : newValue));
-		log.info("{} set '{}' to {}", source, key, secret ? MASKED : newValue);
+		// Never throws: a failing event log must not keep the change from reaching the listeners (CCU).
+		events.write(Event.of(EventGroup.VARIABLE, "changed")
+			.withBy(source.id())
+			.withTrigger(triggerName)
+			.withVariable(key)
+			.withValues(secret && oldValue.value() != null ? MASKED : oldValue.value(), secret ? MASKED : newValue));
+		log.info("{} set '{}' to {}", triggerName == null ? source : source + " '" + triggerName + "'", key,
+				secret ? MASKED : newValue);
 		Variable result = snapshot(definition);
 		for (BiConsumer<Variable, ChangeSource> listener : changeListeners) {
 			try {
@@ -308,9 +332,9 @@ public final class VariableRegistry {
 		changeListeners.add(Objects.requireNonNull(listener, "listener"));
 	}
 
-	/** The change log of the values. */
-	public ChangeLog changeLog() {
-		return changeLog;
+	/** The event log the changes go to. */
+	public EventLog events() {
+		return events;
 	}
 
 	private Variable snapshot(VariableDefinition definition) {
