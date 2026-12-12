@@ -11,6 +11,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
@@ -18,6 +19,9 @@ import java.util.Map;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+
+import de.clausfriedrich.virtualhousekeeper.events.EventLog;
+import de.clausfriedrich.virtualhousekeeper.events.EventLogReader;
 
 class VariableRegistryTest {
 
@@ -63,7 +67,7 @@ class VariableRegistryTest {
 		registry.set("light.level", "42.50", ChangeSource.ADMIN);
 		registry.updateSettings(Map.of("presence.away",
 				new VariableSettings(true, true, " Abwesend ", 30, "False", 15)));
-		registry.updateGlobal(new GlobalSettings(true, false));
+		registry.updateGlobal(new GlobalSettings(true, false, null));
 
 		VariableRegistry reopened = open();
 
@@ -73,7 +77,7 @@ class VariableRegistryTest {
 		assertEquals(ChangeSource.ADMIN, level.value().source());
 		assertEquals(new VariableSettings(true, true, "Abwesend", 30, "false", 15),
 				reopened.get("presence.away").orElseThrow().settings());
-		assertEquals(new GlobalSettings(true, false), reopened.global());
+		assertEquals(new GlobalSettings(true, false, null), reopened.global());
 	}
 
 	@Test
@@ -120,18 +124,49 @@ class VariableRegistryTest {
 
 	@Test
 	void changesAreLoggedAndSecretsMasked() {
-		VariableRegistry registry = open();
+		List<String> lines = new ArrayList<>();
+		VariableRegistry registry = VariableRegistry.open(dataDir, DEFINITIONS, CLOCK,
+				new EventLog(CLOCK, ZoneId.of("Europe/Berlin"), lines::add));
 		registry.set("presence.away", "true", ChangeSource.ADMIN);
 		registry.set("presence.away", "true", ChangeSource.ADMIN);
 		registry.set("secret.token", "s3cr3t", ChangeSource.ADMIN);
 
-		List<ChangeLogEntry> entries = open().changeLog().newest(10);
+		assertEquals(2, lines.size(), "setting the same value again is not logged");
+		EventLogReader.Entry first = EventLogReader.parse(lines.get(0));
+		assertEquals(new EventLogReader.Entry("2026-12-10T13:00:00.000+01:00", first.operationId(), "variable", "changed",
+				"admin", null, "presence.away", "false", "true", null, null, null), first);
+		EventLogReader.Entry secret = EventLogReader.parse(lines.get(1));
+		assertNull(secret.oldValue());
+		assertEquals("***", secret.newValue());
+		assertFalse(lines.get(1).contains("s3cr3t"));
+	}
 
-		assertEquals(2, entries.size(), "setting the same value again is not logged");
-		assertEquals(new ChangeLogEntry(CLOCK.instant(), "secret.token", ChangeSource.ADMIN, null, "***"),
-				entries.get(0));
-		assertEquals(new ChangeLogEntry(CLOCK.instant(), "presence.away", ChangeSource.ADMIN, "false", "true"),
-				entries.get(1));
+	@Test
+	void aFailingEventLogNeitherBlocksTheChangeNorTheListeners() {
+		VariableRegistry registry = VariableRegistry.open(dataDir, DEFINITIONS, CLOCK,
+				new EventLog(CLOCK, ZoneOffset.UTC, line -> {
+					throw new IllegalStateException("disk full");
+				}));
+		List<String> notified = new ArrayList<>();
+		registry.addChangeListener((variable, source) -> notified.add(variable.definition().key()));
+
+		registry.set("presence.away", "true", ChangeSource.ADMIN);
+
+		assertEquals("true", registry.get("presence.away").orElseThrow().value().value());
+		assertEquals(List.of("presence.away"), notified);
+	}
+
+	@Test
+	void theTriggerNameGoesToTheEventLog() {
+		List<String> lines = new ArrayList<>();
+		VariableRegistry registry = VariableRegistry.open(dataDir, DEFINITIONS, CLOCK,
+				new EventLog(CLOCK, ZoneOffset.UTC, lines::add));
+
+		registry.set("presence.away", "true", ChangeSource.TRIGGER, "Evening");
+
+		EventLogReader.Entry entry = EventLogReader.parse(lines.getFirst());
+		assertEquals("trigger", entry.by());
+		assertEquals("Evening", entry.trigger());
 	}
 
 	@Test
@@ -140,7 +175,7 @@ class VariableRegistryTest {
 		registry.updateSettings(Map.of("light.level", new VariableSettings(true, false, null, null, null, null)));
 
 		VariableRegistry without = VariableRegistry.open(dataDir, List.of(AWAY), CLOCK);
-		without.updateGlobal(new GlobalSettings(true, true));
+		without.updateGlobal(new GlobalSettings(true, true, null));
 
 		assertTrue(open().get("light.level").orElseThrow().settings().aiMaySet());
 	}

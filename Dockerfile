@@ -33,8 +33,8 @@ LABEL org.opencontainers.image.title="virtual-housekeeper" \
       org.opencontainers.image.source="https://github.com/clausfriedrich/virtual-housekeeper" \
       org.opencontainers.image.licenses="MIT"
 
-# Unprivileged system user without a login shell. It writes only to /data (TLS certificate,
-# later the configuration); everything else is read-only for it.
+# Unprivileged system user without a login shell. It writes only to /data (configuration, TLS
+# certificate, log files in /data/logs); everything else is read-only for it.
 RUN useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin mcp \
  && mkdir /data \
  && chown mcp /data

@@ -23,11 +23,12 @@
     <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
 
     <!-- Main class started by "java -jar" -->
-    <main.class>de.clausfriedrich.virtualhousekeeper.VirtualHousekeeperServer</main.class>
+    <main.class>de.clausfriedrich.virtualhousekeeper.Launcher</main.class>
 
     <!-- Versions in one place (like properties in an Ant build) -->
     <mcp-sdk.version>2.2.0</mcp-sdk.version>
     <slf4j.version>2.0.20</slf4j.version>
+    <logback.version>1.6.8</logback.version>
     <!-- The SDK pulls in reactor-core 3.9.0-RC1 (release candidate); we enforce the final version -->
     <reactor.version>3.9.0</reactor.version>
     <!-- Jetty 12.1 "ee11" implements Servlet 6.1, the API the SDK's HTTP transport is built against -->
@@ -46,7 +47,7 @@
         <artifactId>reactor-core</artifactId>
         <version>${reactor.version}</version>
       </dependency>
-      <!-- Jetty would pull slf4j-api 2.0.17; keep the API at the version of slf4j-simple -->
+      <!-- Jetty would pull slf4j-api 2.0.17, Logback 2.0.19; keep the API at one version -->
       <dependency>
         <groupId>org.slf4j</groupId>
         <artifactId>slf4j-api</artifactId>
@@ -87,13 +88,13 @@
     </dependency>
 
     <!--
-      Logging output. slf4j-simple writes to stderr by default.
-      This matters: with STDIO, stdout belongs to the MCP protocol alone.
+      Logging output with Logback, configured in logback.xml: stderr and files in DATA_DIR/logs.
+      Never stdout: with STDIO, stdout belongs to the MCP protocol alone.
     -->
     <dependency>
-      <groupId>org.slf4j</groupId>
-      <artifactId>slf4j-simple</artifactId>
-      <version>${slf4j.version}</version>
+      <groupId>ch.qos.logback</groupId>
+      <artifactId>logback-classic</artifactId>
+      <version>${logback.version}</version>
     </dependency>
 
     <!-- Tests (build time only, not in the final JAR) -->

@@ -13,7 +13,7 @@ The housekeeper logic itself is still to come; the variable registry it builds o
 | `get_version` | Name and version of the running server, plus the Java version |
 | `list_variables` | All variables with type, value, last change and whether the AI may set them; secret values masked |
 | `get_variable` | One variable, same fields |
-| `set_variable` | Sets a value; only for variables with "AI may set", recorded in the change log |
+| `set_variable` | Sets a value; only for variables with "AI may set", recorded in the event log |
 | `start_presence_simulation` | Sets `presence.simulation` to true; running simulation windows switch on at once |
 | `stop_presence_simulation` | Sets `presence.simulation` to false; running simulation windows get their end value at once |
 | `get_presence_simulation_status` | Whether the simulation runs, today's planned switching times, the last actions, triggers that could not be planned |
@@ -98,11 +98,12 @@ Environment variables only, so that no addresses or keys end up in the repositor
 | `ADMIN_HTTPS_PORT` | no | HTTPS port of the admin interface, default `8443` |
 | `ADMIN_PUBLIC_HTTPS_PORT` | no | HTTPS port the browser uses, for the redirect; default `ADMIN_HTTPS_PORT` (image: `443`) |
 | `ADMIN_BIND_ADDRESS` | no | Address the admin interface listens on, default `0.0.0.0` |
-| `DATA_DIR` | no | Directory for persistent data (configuration, values, change log, TLS certificate), default `data` (image: `/data`) |
+| `DATA_DIR` | no | Directory for persistent data (configuration, values, TLS certificate, log files in `logs/`), default `data` (image: `/data`) |
 | `CCU_URL` | no | Address of the CCU WebUI, e.g. `https://ccu.example`. Without it the housekeeper does not talk to the CCU |
 | `CCU_USER`, `CCU_PASSWORD` | when the CCU requires authentication | CCU user of the housekeeper; level "user" is enough |
 | `LOCATION_LATITUDE`, `LOCATION_LONGITUDE` | no | Location in degrees (north and east positive, decimal point) for the own sunrise and sunset calculation, the fallback for the astro data points of the CCU-Historian. Both or neither. Needed for triggers at sunrise or sunset; without it they are reported as "cannot be planned" |
-| `TZ` | no | Time zone of the clock times and weekdays of the triggers and of the pages, e.g. `Europe/Berlin`; default the system's (UTC in the image) |
+| `TZ` | no | Time zone of the triggers, the pages and the log files, e.g. `Europe/Berlin`. The setting on the admin page Settings takes precedence; without both, `Europe/Berlin` |
+| `LOG_LEVEL` | no | Level of the operations log: `TRACE`, `DEBUG`, `INFO` (default), `WARN`, `ERROR` or `OFF`. The event log is always written |
 | `REOLINK_WEBHOOK_PORT` | for the camera webhook | Plain HTTP port of the webhook endpoint for camera events (Compose: `8768`). Without it the endpoint does not start |
 | `REOLINK_WEBHOOK_BIND_ADDRESS` | no | Address the webhook endpoint listens on, default `0.0.0.0` |
 
@@ -128,9 +129,10 @@ localisation follows later.
   plus the form to create, change and delete a trigger (see [Triggers](#triggers-and-presence-simulation)).
 - **Settings** (`/settings`): "The AI may use the variable tools over MCP" and "The AI may change
   the configuration over MCP", both off by default. No tool changes the configuration yet.
-- **Change log** (`/changes`): the newest 200 value changes with time, variable, source (`ADMIN`,
-  `AI`, `CCU`, `HOUSEKEEPER`), old and new value. Times are shown in the server's time zone; set
-  `TZ` (e.g. `Europe/Berlin`) in the container to see local time.
+  Below that the **time zone** (see [Logging](#logging)); a change takes effect after a restart.
+- **Event log** (`/changes`): the event log of one day, chosen with a date field and filtered by
+  group, newest first in pages of 200. Earlier days can be shown as long as their file exists.
+  Lines with an unknown format version or broken JSON are skipped and counted.
 - **Login:** user name and password from `ADMIN_USER`/`ADMIN_PASSWORD`, independent of the MCP
   token. A failed attempt is answered after one second. Sessions end after 30 minutes without
   activity or on logout.
@@ -215,7 +217,7 @@ can add own variables in the admin interface. What the admin decides is stored s
 | `config.json` | Global settings, the settings per variable and the own variables (written by the admin interface) |
 | `triggers.json` | The triggers |
 | `values.json` | Current values with time and source of the last change |
-| `changes.jsonl` | Change log, one JSON object per line; values of secret variables as `***` |
+| `logs/` | Log files, see [Logging](#logging) |
 
 - Files are written to a temporary file first and then moved into place, so a crash never leaves
   half a file.
@@ -223,7 +225,8 @@ can add own variables in the admin interface. What the admin decides is stored s
   start and leaves the file untouched; the log names the problem.
 - Settings of variables that no longer exist in code are kept. A stored value or setting that no
   longer fits a changed definition is ignored with a warning.
-- The change log is not rotated yet.
+- Up to version 0.3 value changes went to `changes.jsonl`. It is no longer written or read; the
+  event log took its place. An existing file stays where it is and can be deleted.
 
 ## Triggers and presence simulation
 
@@ -246,10 +249,41 @@ devices.
 - The scheduler checks every 10 seconds. After a restart, or when a trigger is saved, a window that
   is running is brought to its current state; ended windows and earlier actions are not repeated.
   Changing or deleting a trigger whose window is switched on sets its end value first.
-- Every switching is recorded in the change log with the source `HOUSEKEEPER`; the trigger's name
-  is in the server log and on the Triggers page.
+- Every switching is recorded with the source `TRIGGER`; the event log also names the trigger.
+  A value set by a trigger is stored as `TRIGGER` in `values.json`, which version 0.3 cannot read:
+  going back to 0.3 needs a restore of `values.json` from before the update.
 - Not there yet: templates, editing triggers over MCP (`set_trigger`), keeping CCU values alive,
   triggers on variable changes.
+
+## Logging
+
+Three channels, all in `DATA_DIR/logs` (image: `/data/logs`). File names carry the date; a new
+file starts at midnight of the housekeeper's time zone.
+
+| Channel | File | Kept | Content |
+|---|---|---|---|
+| Operations log | `housekeeper-YYYY-MM-DD.log` | 30 days, at most 200 MB | Start, warnings, errors; the same lines also go to stderr |
+| Event log | `events-YYYY-MM-DD.jsonl` | 2 years, at most 1 GB | One JSON line per event, shown on the admin page Event log |
+| Webhook raw log | `reolink-raw.N.log` | 5 files of 10 MB | Unchanged webhook requests, see [Camera webhook](#camera-webhook); never shown on a page |
+
+- **Event log fields:** `v` (format version, now 1), `time` (ISO 8601 with offset), `op`
+  (operation ID), `group` (`variable`, `trigger`, `ccu`, `camera`, `admin`), `type`, `by`
+  (`ai`, `admin`, `trigger`, `ccu`, `housekeeper`), `trigger`, `variable`, `old`, `new`, `camera`,
+  `category`, `note`. Fields without a value are left out.
+- **Events so far:** every change of a value (`variable`/`changed`), start and stop
+  (`admin`/`started`, `admin`/`stopped`) and a changed time zone (`admin`/`time_zone_changed`).
+  Values of secret variables appear as `***`; tokens and passwords are never logged.
+- An error while writing a log never stops a switching action. On `docker stop` the parts are
+  stopped first, then the stop event is written, then the files are closed, so the stop event is
+  the last line of the day.
+- **Time zone:** the setting on the admin page Settings, otherwise `TZ`, otherwise
+  `Europe/Berlin`. It is read once at start, before logging starts, and also applies to the
+  trigger times and the pages. Time stamps always carry the offset.
+- **Level:** `LOG_LEVEL` sets the level of the operations log; the event log does not depend on it.
+- With `MCP_TRANSPORT=stdio` the same files are written; stdout carries only the MCP protocol,
+  Logback's own warnings go to stderr. If `DATA_DIR` is not writable, the server does not start.
+- The container's own log (stdout/stderr) is limited in `docker-compose.yml` with the `json-file`
+  driver to 3 files of 10 MB.
 
 ## Using it with Claude Desktop
 
@@ -360,8 +394,10 @@ tunnel:
   `no-new-privileges`. This does not work together with `USE_SYSTEM_CA_CERTS=1`, which rewrites
   the Java trust store at start.
 - `/data` must be writable for the container user (UID 10001). If you mount a host folder there
-  instead of the volume, run `sudo chown -R 10001 <folder>` once. The server checks this at start
-  and stops with a message that says so.
+  instead of the volume (variant in `docker-compose.yml`, e.g. a NAS share that a backup covers),
+  run `sudo chown -R 10001 <folder>` once. The server checks this at start and stops with a
+  message that says so.
+- `TZ` (default `Europe/Berlin`) and `LOG_LEVEL` can be set in `.env`.
 - The file uses the latest release (`:latest`). To run unreleased changes from `main`, use the
   commented `build:` line instead of `image:`.
 
@@ -413,8 +449,15 @@ If the tag does not match the version in `pom.xml`, the workflow fails before an
 
 ```
 de.clausfriedrich.virtualhousekeeper
+├── Launcher                   entry point: time zone and LOG_LEVEL before logging starts
 ├── VirtualHousekeeperServer   startup, transport selection, tool registration
+├── TimeZoneSetting            admin setting, TZ or Europe/Berlin
+├── ShutdownSequence           stops everything in order, stop event last
 ├── ServerConfig               MCP_TRANSPORT, MCP_PORT, MCP_BIND_ADDRESS, MCP_AUTH_TOKEN
+├── events                     event log
+│   ├── Event, EventGroup      one event and its five groups
+│   ├── EventLog               builds the JSON line, never throws
+│   └── EventLogReader         reads a day for the admin page, tolerant of broken lines
 ├── triggers                   triggers and their scheduler
 │   ├── Trigger, TimePoint, Pauses   the trigger model
 │   ├── TriggerRepository      triggers.json, checks against the target variable
@@ -432,7 +475,7 @@ de.clausfriedrich.virtualhousekeeper
 │   ├── AdminFilter            login check, security headers
 │   ├── Credentials            constant-time comparison of user and password
 │   ├── LoginServlet, LogoutServlet, StartPageServlet
-│   ├── VariablesServlet, TriggersServlet, SettingsServlet, ChangeLogServlet
+│   ├── VariablesServlet, TriggersServlet, SettingsServlet, EventLogServlet
 │   └── Html                   page frame, escaping
 ├── ccu                        CCU access
 │   ├── CcuConfig              CCU_URL, CCU_USER, CCU_PASSWORD

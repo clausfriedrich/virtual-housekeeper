@@ -68,7 +68,7 @@ class PresenceToolsTest {
 
 	@Test
 	void startNeedsAiMaySetOnTheSimulationVariable() {
-		registry.updateGlobal(new GlobalSettings(true, false));
+		registry.updateGlobal(new GlobalSettings(true, false, null));
 
 		CallToolResult refused = tools.setSimulation(PresenceTools.START, true);
 		assertTrue(refused.isError());
@@ -89,7 +89,7 @@ class PresenceToolsTest {
 
 	@Test
 	void statusAndTriggerList() {
-		registry.updateGlobal(new GlobalSettings(true, false));
+		registry.updateGlobal(new GlobalSettings(true, false, null));
 
 		assertTrue(text(tools.status()).contains("\"timeZone\":\"Europe/Berlin\""));
 		assertEquals("{\"triggers\":[]}", text(tools.listTriggers()));
