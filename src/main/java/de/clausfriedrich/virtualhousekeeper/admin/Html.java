@@ -73,7 +73,7 @@ final class Html {
 	static String nav(String user) {
 		return """
 				<nav><a href="/">Overview</a><a href="/admin">Start</a><a href="/variables">Variables</a><a href="/triggers">Triggers</a><a href="/settings">Settings</a>\
-				<a href="/changes">Change log</a></nav>
+				<a href="/changes">Event log</a></nav>
 				<form method="post" action="/logout">
 				<p class="muted">Logged in as %s <button type="submit">Log out</button></p>
 				</form>""".formatted(escape(user));

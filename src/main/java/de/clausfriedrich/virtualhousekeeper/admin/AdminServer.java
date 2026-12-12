@@ -1,7 +1,6 @@
 package de.clausfriedrich.virtualhousekeeper.admin;
 
 import java.time.Duration;
-import java.time.ZoneId;
 import java.util.EnumSet;
 
 import org.eclipse.jetty.ee11.servlet.FilterHolder;
@@ -119,9 +118,9 @@ public final class AdminServer implements AutoCloseable {
 		context.addServlet(new ServletHolder(new StartPageServlet(serverName, version, registry, housekeeper.ccu())),
 				StartPageServlet.PATH);
 		context.addServlet(new ServletHolder(new VariablesServlet(serverName, registry, housekeeper.ccu())), VariablesServlet.PATH);
-		context.addServlet(new ServletHolder(new SettingsServlet(serverName, registry)), SettingsServlet.PATH);
-		context.addServlet(new ServletHolder(new ChangeLogServlet(serverName, registry, ZoneId.systemDefault())),
-				ChangeLogServlet.PATH);
+		context.addServlet(new ServletHolder(new SettingsServlet(serverName, registry, housekeeper.zone())), SettingsServlet.PATH);
+		context.addServlet(new ServletHolder(new EventLogServlet(serverName, housekeeper.logDirectory(),
+				housekeeper.zone())), EventLogServlet.PATH);
 		context.addServlet(new ServletHolder(new TriggersServlet(serverName, housekeeper)), TriggersServlet.PATH);
 
 		// Requests on the HTTP connector (not secure) are redirected to HTTPS before reaching the context.

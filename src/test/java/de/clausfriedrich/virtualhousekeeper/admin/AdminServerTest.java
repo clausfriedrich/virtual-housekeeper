@@ -4,7 +4,9 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.IOException;
 import java.io.InputStream;
+import java.io.UncheckedIOException;
 import java.net.CookieManager;
 import java.net.URI;
 import java.net.URLEncoder;
@@ -14,10 +16,12 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.security.KeyStore;
 import java.security.cert.CertificateFactory;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.List;
 import java.util.Map;
@@ -36,6 +40,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import de.clausfriedrich.virtualhousekeeper.VirtualHousekeeperServer.Housekeeper;
+import de.clausfriedrich.virtualhousekeeper.events.EventLog;
+import de.clausfriedrich.virtualhousekeeper.events.EventLogReader;
 import de.clausfriedrich.virtualhousekeeper.ccu.CcuStatus;
 import de.clausfriedrich.virtualhousekeeper.ccu.CcuSync;
 import de.clausfriedrich.virtualhousekeeper.triggers.TriggerRepository;
@@ -101,6 +107,21 @@ class AdminServerTest {
 
 	};
 
+	private static final ZoneId ZONE = ZoneId.of("Europe/Berlin");
+
+	/** Stands in for Logback: appends the event to today's file, as the server's configuration does. */
+	private static synchronized void appendEvent(String line) {
+		try {
+			Path file = EventLogReader.file(dataDir.resolve("logs"), LocalDate.now(ZONE));
+			Files.createDirectories(file.getParent());
+			Files.writeString(file, line + "\n", StandardCharsets.UTF_8, StandardOpenOption.CREATE,
+					StandardOpenOption.APPEND);
+		}
+		catch (IOException e) {
+			throw new UncheckedIOException(e);
+		}
+	}
+
 	@BeforeAll
 	static void start() throws Exception {
 		AdminConfig config = new AdminConfig(true, "127.0.0.1", 0, 0, 443, USER, PASSWORD, dataDir);
@@ -111,13 +132,13 @@ class AdminServerTest {
 						Visibility.SECRET, null, "A secret"),
 				new VariableDefinition("astro.sunset", "Astro", VariableType.STRING, null, false,
 						Visibility.PUBLIC, null, "Read-only")),
-				Clock.systemUTC());
+				Clock.systemUTC(), new EventLog(Clock.systemUTC(), ZONE, AdminServerTest::appendEvent));
 		TriggerRepository triggers = TriggerRepository.open(dataDir, registry);
-		ZoneId zone = ZoneId.of("Europe/Berlin");
+		ZoneId zone = ZONE;
 		server = AdminServer.start(config, "virtual-housekeeper", "1.2.3", new Housekeeper(registry, triggers,
 				new TriggerScheduler(registry, triggers, date -> Optional.empty(), Clock.systemUTC(), zone,
 						new Random(1)),
-				zone, CCU));
+				zone, CCU, dataDir.resolve("logs")));
 		httpsBase = "https://127.0.0.1:" + server.httpsPort();
 
 		KeyStore trustStore = KeyStore.getInstance("PKCS12");
@@ -317,15 +338,63 @@ class AdminServerTest {
 	}
 
 	@Test
-	void changeLogPageShowsChangesAndMasksSecrets() throws Exception {
+	void eventLogPageShowsTheChosenDayAndMasksSecrets() throws Exception {
 		registry.set("secret.token", "very-secret-value", ChangeSource.ADMIN);
+		Files.writeString(EventLogReader.file(dataDir.resolve("logs"), LocalDate.of(2026, 1, 2)),
+				"{\"v\":1,\"time\":\"2026-01-02T03:04:05+01:00\",\"group\":\"variable\",\"type\":\"changed\","
+						+ "\"by\":\"trigger\",\"trigger\":\"Old <trigger>\",\"variable\":\"presence.away\"}\n"
+						+ "broken line\n");
 		HttpClient client = browser();
+		assertEquals(303, get(client, httpsBase + "/changes").statusCode(), "nothing without login");
 		login(client, USER, PASSWORD);
 
-		HttpResponse<String> page = get(client, httpsBase + "/changes");
-		assertEquals(200, page.statusCode());
-		assertTrue(page.body().contains("secret.token"), page.body());
-		assertFalse(page.body().contains("very-secret-value"), page.body());
+		HttpResponse<String> today = get(client, httpsBase + "/changes");
+		assertEquals(200, today.statusCode());
+		assertTrue(today.body().contains("secret.token"), today.body());
+		assertTrue(today.body().contains("type=\"date\""), today.body());
+		assertFalse(today.body().contains("very-secret-value"), today.body());
+		assertTrue(today.body().contains("&larr; 2026-01-02"), "link to the previous day with a file");
+
+		HttpResponse<String> old = get(client, httpsBase + "/changes?day=2026-01-02");
+		assertTrue(old.body().contains("03:04:05"), old.body());
+		assertTrue(old.body().contains("Old &lt;trigger&gt;"), old.body());
+		assertTrue(old.body().contains("1 line(s) skipped"), old.body());
+		assertFalse(old.body().contains("secret.token"), old.body());
+
+		HttpResponse<String> filtered = get(client, httpsBase + "/changes?day=2026-01-02&group=admin");
+		assertTrue(filtered.body().contains("No events."), filtered.body());
+
+		HttpResponse<String> missing = get(client, httpsBase + "/changes?day=2025-05-05");
+		assertTrue(missing.body().contains("No event log for 2025-05-05."), missing.body());
+
+		HttpResponse<String> invalid = get(client, httpsBase + "/changes?day=yesterday&page=x");
+		assertEquals(200, invalid.statusCode());
+		assertTrue(invalid.body().contains("Invalid date"), invalid.body());
+	}
+
+	@Test
+	void timeZoneCanBeSetAndTakesEffectAfterARestart() throws Exception {
+		HttpClient client = browser();
+		login(client, USER, PASSWORD);
+		try {
+			HttpResponse<String> invalid = post(client, httpsBase + "/settings", "timeZone=Mars%2FOlympus");
+			assertEquals(400, invalid.statusCode());
+			assertTrue(invalid.body().contains("Unknown time zone"), invalid.body());
+
+			assertEquals(303, post(client, httpsBase + "/settings", "timeZone=+America%2FNew_York+").statusCode());
+			assertEquals("America/New_York", registry.global().timeZone());
+			HttpResponse<String> page = get(client, httpsBase + "/settings");
+			assertTrue(page.body().contains("In effect now: Europe/Berlin"), page.body());
+			assertTrue(page.body().contains("After the next restart: America/New_York"), page.body());
+
+			String events = Files.readString(EventLogReader.file(dataDir.resolve("logs"), LocalDate.now(ZONE)));
+			assertTrue(events.contains("\"type\":\"time_zone_changed\",\"by\":\"admin\",\"new\":\"America/New_York\""),
+					events);
+		}
+		finally {
+			post(client, httpsBase + "/settings", "");
+		}
+		assertEquals(null, registry.global().timeZone());
 	}
 
 	@Test

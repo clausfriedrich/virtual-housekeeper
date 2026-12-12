@@ -1,5 +1,6 @@
 package de.clausfriedrich.virtualhousekeeper;
 
+import java.nio.file.Path;
 import java.time.Clock;
 import java.time.ZoneId;
 import java.util.ArrayList;
@@ -18,6 +19,9 @@ import de.clausfriedrich.virtualhousekeeper.ccu.CcuConfig;
 import de.clausfriedrich.virtualhousekeeper.ccu.CcuStatus;
 import de.clausfriedrich.virtualhousekeeper.ccu.CcuSync;
 import de.clausfriedrich.virtualhousekeeper.ccu.JsonRpcCcuClient;
+import de.clausfriedrich.virtualhousekeeper.events.Event;
+import de.clausfriedrich.virtualhousekeeper.events.EventGroup;
+import de.clausfriedrich.virtualhousekeeper.events.EventLog;
 import de.clausfriedrich.virtualhousekeeper.http.HttpTransportServer;
 import de.clausfriedrich.virtualhousekeeper.tools.GetVersionTool;
 import de.clausfriedrich.virtualhousekeeper.tools.PresenceTools;
@@ -38,11 +42,11 @@ import io.modelcontextprotocol.server.transport.StdioServerTransportProvider;
 import io.modelcontextprotocol.spec.McpSchema.ServerCapabilities;
 
 /**
- * Entry point. The transport is chosen with {@code MCP_TRANSPORT} (see {@link ServerConfig}):
+ * Starts the server; the entry point of the JAR is {@link Launcher}. The transport is chosen with {@code MCP_TRANSPORT} (see {@link ServerConfig}):
  * <ul>
  * <li>{@code stdio} (default): stdin/stdout, the way Claude Desktop starts the server.
- * stdout then belongs to the MCP protocol alone; all messages go through SLF4J to stderr
- * (see {@code simplelogger.properties}). Never use {@code System.out.println}!</li>
+ * stdout then belongs to the MCP protocol alone; all messages go through SLF4J and Logback to stderr
+ * and to the files in {@code DATA_DIR/logs} (see {@code logback.xml}). Never use {@code System.out.println}!</li>
  * <li>{@code http}: Streamable HTTP with bearer token, for the container
  * (see {@link HttpTransportServer}).</li>
  * </ul>
@@ -70,23 +74,44 @@ public final class VirtualHousekeeperServer {
 	/**
 	 * Everything the MCP tools and the admin interface work on.
 	 *
-	 * @param ccu state of the CCU connection, {@link CcuStatus#DISABLED} without CCU
+	 * @param ccu          state of the CCU connection, {@link CcuStatus#DISABLED} without CCU
+	 * @param logDirectory directory of the log files ({@code DATA_DIR/logs}), {@code null} if unknown
 	 */
 	public record Housekeeper(VariableRegistry registry, TriggerRepository triggers, TriggerScheduler scheduler,
-			ZoneId zone, CcuStatus ccu) {
+			ZoneId zone, CcuStatus ccu, Path logDirectory) {
 
-		/** Without CCU. */
+		/** Without log directory. */
+		public Housekeeper(VariableRegistry registry, TriggerRepository triggers, TriggerScheduler scheduler,
+				ZoneId zone, CcuStatus ccu) {
+			this(registry, triggers, scheduler, zone, ccu, null);
+		}
+
+		/** Without CCU and log directory. */
 		public Housekeeper(VariableRegistry registry, TriggerRepository triggers, TriggerScheduler scheduler,
 				ZoneId zone) {
-			this(registry, triggers, scheduler, zone, CcuStatus.DISABLED);
+			this(registry, triggers, scheduler, zone, CcuStatus.DISABLED, null);
 		}
 
 	}
 
+	/** Directory of the log files below the data directory; must match {@code logback.xml}. */
+	static final String LOG_DIRECTORY = "logs";
+
 	private VirtualHousekeeperServer() {
 	}
 
-	public static void main(String[] args) {
+	/**
+	 * Starts everything. Called by {@link Launcher} once time zone and log level are set.
+	 *
+	 * @param zone     the time zone in effect
+	 * @param warnings problems found before logging started
+	 */
+	static void run(TimeZoneSetting.Resolved zone, List<String> warnings) {
+		ShutdownSequence shutdown = new ShutdownSequence();
+		shutdown.install();
+		log.info("Time zone {} (from {}).", zone.zone().getId(), zone.origin());
+		warnings.forEach(log::warn);
+
 		ServerConfig serverConfig;
 		AdminConfig adminConfig;
 		CcuConfig ccuConfig;
@@ -114,19 +139,20 @@ public final class VirtualHousekeeperServer {
 			return;
 		}
 
+		EventLog events = EventLog.toLogger(Clock.systemUTC(), zone.zone());
 		Housekeeper housekeeper;
 		try {
 			VariableRegistry registry = VariableRegistry.open(adminConfig.dataDir(), Variables.builtIn(),
-					Clock.systemUTC());
+					Clock.systemUTC(), events);
 			TriggerRepository triggers = TriggerRepository.open(adminConfig.dataDir(), registry);
-			ZoneId zone = ZoneId.systemDefault();
 			if (location.isEmpty()) {
 				log.warn("{} and {} are not set: triggers at sunrise or sunset cannot be planned.",
 						Location.ENV_LATITUDE, Location.ENV_LONGITUDE);
 			}
 			TriggerScheduler scheduler = new TriggerScheduler(registry, triggers,
-					SunTimesSource.calculated(location, zone), Clock.systemUTC(), zone, new Random());
-			housekeeper = new Housekeeper(registry, triggers, scheduler, zone, startCcuSync(ccuConfig, registry));
+					SunTimesSource.calculated(location, zone.zone()), Clock.systemUTC(), zone.zone(), new Random());
+			housekeeper = new Housekeeper(registry, triggers, scheduler, zone.zone(),
+					startCcuSync(ccuConfig, registry, shutdown), adminConfig.dataDir().resolve(LOG_DIRECTORY));
 		}
 		catch (RuntimeException e) {
 			log.error("Cannot load the configuration from {}: {}", adminConfig.dataDir(),
@@ -142,7 +168,7 @@ public final class VirtualHousekeeperServer {
 				McpSyncServer server = configure(McpServer.sync(new StdioServerTransportProvider(jsonMapper)),
 						jsonMapper, housekeeper)
 					.build();
-				Runtime.getRuntime().addShutdownHook(new Thread(server::closeGracefully, "mcp-shutdown"));
+				shutdown.add("MCP server", server::closeGracefully);
 				// No need to wait here: the STDIO transport keeps the process alive with its own
 				// threads until stdin is closed.
 			}
@@ -157,63 +183,55 @@ public final class VirtualHousekeeperServer {
 					System.exit(1);
 					return;
 				}
-				Runtime.getRuntime().addShutdownHook(new Thread(() -> {
-					try {
-						server.close();
-					}
-					catch (Exception e) {
-						log.warn("Error while stopping the HTTP server: {}", e.getMessage());
-					}
-				}, "mcp-shutdown"));
+				shutdown.add("HTTP server", server::close);
 				// Jetty's threads keep the process alive until it is stopped.
 			}
 		}
-		startAdminInterface(adminConfig, housekeeper);
-		startWebhookEndpoint(webhookConfig);
+		startAdminInterface(adminConfig, housekeeper, shutdown);
+		startWebhookEndpoint(webhookConfig, zone, shutdown);
 		housekeeper.scheduler().start();
-		Runtime.getRuntime().addShutdownHook(new Thread(housekeeper.scheduler()::close, "scheduler-shutdown"));
+		shutdown.add("trigger scheduler", housekeeper.scheduler()::close);
 		log.info("{} {} started, {}, {}, {}, {}", SERVER_NAME, version(), serverConfig, adminConfig, ccuConfig,
 				webhookConfig);
+		events.write(Event.of(EventGroup.ADMIN, "started").withBy("housekeeper")
+			.withNote(SERVER_NAME + " " + version() + ", transport " + serverConfig.transport().name().toLowerCase()
+					+ ", time zone " + zone.zone().getId()));
+		shutdown.writeLastWith(() -> events.write(Event.of(EventGroup.ADMIN, "stopped").withBy("housekeeper")));
 	}
 
 	/** Keeps the variables with "Send to CCU" in step with the CCU, if the CCU is configured. */
-	private static CcuStatus startCcuSync(CcuConfig ccuConfig, VariableRegistry registry) {
+	private static CcuStatus startCcuSync(CcuConfig ccuConfig, VariableRegistry registry, ShutdownSequence shutdown) {
 		if (!ccuConfig.enabled()) {
 			log.info("CCU disabled: {} is not set.", CcuConfig.ENV_URL);
 			return CcuStatus.DISABLED;
 		}
 		CcuSync sync = CcuSync.start(registry, new JsonRpcCcuClient(ccuConfig));
-		Runtime.getRuntime().addShutdownHook(new Thread(sync::close, "ccu-shutdown"));
+		shutdown.add("CCU sync", sync::close);
 		return sync;
 	}
 
 	/** Starts the webhook endpoint for camera events if a port is configured; exits if that fails. */
-	private static void startWebhookEndpoint(WebhookConfig webhookConfig) {
+	private static void startWebhookEndpoint(WebhookConfig webhookConfig, TimeZoneSetting.Resolved zone,
+			ShutdownSequence shutdown) {
 		if (!webhookConfig.enabled()) {
 			log.info("Webhook endpoint disabled: {} is not set.", WebhookConfig.ENV_PORT);
 			return;
 		}
 		WebhookServer webhook;
 		try {
-			webhook = WebhookServer.start(webhookConfig, Clock.systemUTC(), ZoneId.systemDefault());
+			webhook = WebhookServer.start(webhookConfig, Clock.systemUTC(), zone.zone());
 		}
 		catch (Exception e) {
 			log.error("Could not start the webhook endpoint: {}", DataDirectory.describe(e));
 			System.exit(1);
 			return;
 		}
-		Runtime.getRuntime().addShutdownHook(new Thread(() -> {
-			try {
-				webhook.close();
-			}
-			catch (Exception e) {
-				log.warn("Error while stopping the webhook endpoint: {}", e.getMessage());
-			}
-		}, "webhook-shutdown"));
+		shutdown.add("webhook endpoint", webhook::close);
 	}
 
 	/** Starts the admin web interface if a password is configured; exits if that fails. */
-	private static void startAdminInterface(AdminConfig adminConfig, Housekeeper housekeeper) {
+	private static void startAdminInterface(AdminConfig adminConfig, Housekeeper housekeeper,
+			ShutdownSequence shutdown) {
 		if (!adminConfig.enabled()) {
 			log.info("Admin interface disabled: {} is not set.", AdminConfig.ENV_PASSWORD);
 			return;
@@ -227,14 +245,7 @@ public final class VirtualHousekeeperServer {
 			System.exit(1);
 			return;
 		}
-		Runtime.getRuntime().addShutdownHook(new Thread(() -> {
-			try {
-				admin.close();
-			}
-			catch (Exception e) {
-				log.warn("Error while stopping the admin interface: {}", e.getMessage());
-			}
-		}, "admin-shutdown"));
+		shutdown.add("admin interface", admin::close);
 	}
 
 	/**

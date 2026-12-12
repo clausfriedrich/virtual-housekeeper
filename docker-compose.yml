@@ -25,14 +25,20 @@ services:
       CCU_URL: ${CCU_URL:-}
       CCU_USER: ${CCU_USER:-}
       CCU_PASSWORD: ${CCU_PASSWORD:-}
-      # Time zone of the trigger times and of the pages
+      # Time zone of the trigger times, the pages and the log files (the admin page Settings
+      # can override it)
       TZ: ${TZ:-Europe/Berlin}
+      # Level of the operations log: TRACE, DEBUG, INFO, WARN, ERROR or OFF
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
       # Location for sunrise and sunset (optional, from .env)
       LOCATION_LATITUDE: ${LOCATION_LATITUDE:-}
       LOCATION_LONGITUDE: ${LOCATION_LONGITUDE:-}
       REOLINK_WEBHOOK_PORT: 8768        # webhook of the Reolink cameras, plain HTTP
     volumes:
-      - housekeeper-data:/data          # configuration, values, triggers, change log, TLS certificate, logs/reolink-raw.*.log
+      - housekeeper-data:/data          # configuration, values, triggers, TLS certificate, logs/
+      # Variant: a folder of the host instead of the volume, e.g. one that a backup covers.
+      # It must be writable for user ID 10001 (sudo chown -R 10001 <folder>):
+      # - /path/on/host/data:/data
     ports:
       # Camera webhook, reachable from the home network on this host. Plain HTTP without login:
       # never publish it through the tunnel or a reverse proxy.
@@ -49,6 +55,13 @@ services:
       - ALL
     security_opt:
       - no-new-privileges:true
+    # The housekeeper keeps its own log files in /data/logs; the container log (stdout/stderr)
+    # is limited to 3 files of 10 MB, whatever log driver the Docker host uses by default.
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
 
   cloudflared:
     image: cloudflare/cloudflared:latest
