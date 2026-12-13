@@ -319,6 +319,7 @@ can add own variables in the admin interface. What the admin decides is stored s
 
 | File | Content |
 |---|---|
+| `weather.json` | Settings of the rain logic |
 | `config.json` | Global settings, the settings per variable and the own variables (written by the admin interface) |
 | `triggers.json` | The triggers |
 | `values.json` | Current values with time and source of the last change |
@@ -405,6 +406,26 @@ trigger entry today whose status variable is off) appear on the overview and und
 What was already set or planned is kept in `DATA_DIR/calendar-state.json`, the settings in
 `DATA_DIR/calendar.json`. Repeating events are read as their single dates if the server expands
 them; they cannot be changed from the housekeeper.
+
+## Weather and rain logic
+
+The page `/weather` shows the forecast of [Open-Meteo](https://open-meteo.com) (no key needed) for
+yesterday, today and tomorrow and holds the settings of the rain logic. Open-Meteo is only asked
+when `LOCATION_LATITUDE` and `LOCATION_LONGITUDE` are set; the housekeeper asks once an hour and
+sends nothing but the location.
+
+The rain logic sets an on/off variable of your choice, e.g. `garden.rain_enough`, every minute:
+
+- **On** if the rain of yesterday plus the forecast rain of today reaches the threshold (mm), or
+  if the optional weather station variable (a number variable with the rain of today in mm, e.g.
+  filled by a CCU program) reaches the threshold.
+- **Off** otherwise, also if Open-Meteo cannot be reached or its forecast is older than six hours
+  and there is no station value. Then the irrigation runs as planned.
+
+Irrigation triggers get the condition `garden.rain_enough off`. The condition is checked before
+the start (so a trigger does not switch on and off at once) and while it runs (so rain measured by
+the station ends it). The settings are kept in `DATA_DIR/weather.json`. The connection to
+Open-Meteo appears on the overview and under `/status` as `openMeteo`.
 
 ## Logging
 

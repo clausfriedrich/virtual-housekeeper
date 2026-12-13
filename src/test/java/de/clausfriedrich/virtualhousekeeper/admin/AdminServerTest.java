@@ -296,6 +296,16 @@ class AdminServerTest {
 	}
 
 	@Test
+	void weatherPageWithoutWeatherSaysNotAvailable() throws Exception {
+		HttpClient client = browser();
+		assertEquals(303, get(client, httpsBase + "/weather").statusCode(), "needs a login");
+		login(client, USER, PASSWORD);
+		HttpResponse<String> page = get(client, httpsBase + "/weather");
+		assertEquals(200, page.statusCode());
+		assertTrue(page.body().contains("Not available."), page.body());
+	}
+
+	@Test
 	void unknownPathAfterLoginIsNotFound() throws Exception {
 		HttpClient client = browser();
 		login(client, USER, PASSWORD);

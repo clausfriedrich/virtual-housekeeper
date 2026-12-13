@@ -14,7 +14,10 @@ public enum ChangeSource {
 	CAMERA,
 
 	/** An all-day entry of the calendar (day status). */
-	CALENDAR;
+	CALENDAR,
+
+	/** The rain logic of the weather (forecast and weather station). */
+	WEATHER;
 
 	/** The name as written to the event log, e.g. {@code "ai"}. */
 	public String id() {
