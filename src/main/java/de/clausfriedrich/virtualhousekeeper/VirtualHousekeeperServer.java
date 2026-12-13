@@ -26,6 +26,7 @@ import de.clausfriedrich.virtualhousekeeper.events.EventGroup;
 import de.clausfriedrich.virtualhousekeeper.events.EventLog;
 import de.clausfriedrich.virtualhousekeeper.http.HttpTransportServer;
 import de.clausfriedrich.virtualhousekeeper.tools.GetVersionTool;
+import de.clausfriedrich.virtualhousekeeper.tools.LogTools;
 import de.clausfriedrich.virtualhousekeeper.tools.PresenceTools;
 import de.clausfriedrich.virtualhousekeeper.tools.VariableTools;
 import de.clausfriedrich.virtualhousekeeper.triggers.SunTimesSource;
@@ -72,6 +73,7 @@ public final class VirtualHousekeeperServer {
 			(only where the admin allowed it). \
 			'start_presence_simulation' and 'stop_presence_simulation' switch the presence simulation, \
 			'get_presence_simulation_status' shows today's planned switching times, 'list_triggers' the triggers. \
+			'get_logs' reads the operations log, the event log or the raw camera log (only where the admin allowed it). \
 			These tools work only while the admin has switched on MCP access in the admin interface.""";
 
 	/**
@@ -294,6 +296,8 @@ public final class VirtualHousekeeperServer {
 		tools.add(new GetVersionTool(SERVER_NAME, version(), jsonMapper).specification());
 		tools.addAll(new VariableTools(housekeeper.registry(), jsonMapper, housekeeper.ccu()).specifications());
 		tools.addAll(new PresenceTools(housekeeper.registry(), housekeeper.triggers(), housekeeper.scheduler(),
+				housekeeper.zone(), jsonMapper).specifications());
+		tools.addAll(new LogTools(housekeeper.registry(), housekeeper.logDirectory(), Clock.systemUTC(),
 				housekeeper.zone(), jsonMapper).specifications());
 		spec.tools(tools);
 		return spec;

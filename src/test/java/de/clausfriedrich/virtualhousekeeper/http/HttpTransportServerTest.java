@@ -91,7 +91,7 @@ class HttpTransportServerTest {
 			ListToolsResult tools = client.listTools();
 			assertEquals(List.of("get_version", "list_variables", "get_variable", "set_variable",
 					"start_presence_simulation", "stop_presence_simulation", "get_presence_simulation_status",
-					"list_triggers"), tools.tools().stream().map(t -> t.name()).toList());
+					"list_triggers", "get_logs"), tools.tools().stream().map(t -> t.name()).toList());
 
 			CallToolResult result = client
 				.callTool(CallToolRequest.builder().name("get_version").arguments(Map.of()).build());
