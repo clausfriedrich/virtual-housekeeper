@@ -14,7 +14,7 @@ final class Html {
 			nav a{margin-right:1rem}
 			label{display:block;margin:.8rem 0 .2rem}
 			label.check{display:flex;gap:.5rem;align-items:center}
-			input,select{font:inherit;padding:.4rem;width:100%;box-sizing:border-box}
+			input,select,textarea{font:inherit;padding:.4rem;width:100%;box-sizing:border-box}
 			fieldset{border:1px solid #ddd;margin:1rem 0;padding:.5rem 1rem}
 			.row{display:flex;gap:.5rem;flex-wrap:wrap}
 			.row>*{flex:1;min-width:8rem}

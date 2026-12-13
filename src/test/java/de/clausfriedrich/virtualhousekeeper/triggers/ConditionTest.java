@@ -1,0 +1,43 @@
+package de.clausfriedrich.virtualhousekeeper.triggers;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.math.BigDecimal;
+import java.util.List;
+
+import org.junit.jupiter.api.Test;
+
+class ConditionTest {
+
+	@Test
+	void parsesAndWritesTheThreeForms() {
+		List<Condition> list = Condition.parseLines("rain.enough off\n\n  temperature.outside < 5,5 \nhistorian:32 MIN 24h > -2");
+		assertEquals(3, list.size());
+		assertEquals("rain.enough off", list.get(0).toString());
+		assertEquals("temperature.outside < 5.5", list.get(1).toString());
+		assertEquals("historian:32 min 24h > -2", list.get(2).toString());
+		assertEquals(list, Condition.parseLines(String.join("\n", list.stream().map(Condition::toString).toList())));
+	}
+
+	@Test
+	void compares() {
+		assertTrue(Condition.parse("a on").test(true));
+		assertTrue(Condition.parse("a off").test(false));
+		assertTrue(Condition.parse("a < 5").test(new BigDecimal("4.9")));
+		assertFalse(Condition.parse("a < 5").test(new BigDecimal("5")));
+		assertTrue(Condition.parse("a > 5").test(new BigDecimal("6")));
+	}
+
+	@Test
+	void rejectsWhatItDoesNotUnderstand() {
+		assertThrows(IllegalArgumentException.class, () -> Condition.parse("a = 5"));
+		assertThrows(IllegalArgumentException.class, () -> Condition.parse("a <"));
+		assertThrows(IllegalArgumentException.class, () -> Condition.parse("a on 5"));
+		assertThrows(IllegalArgumentException.class, () -> Condition.parse("historian:32 min 24h on"));
+		assertThrows(IllegalArgumentException.class, () -> Condition.parse("historian:32 min 0h < 5"));
+	}
+
+}

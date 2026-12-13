@@ -2,6 +2,7 @@ package de.clausfriedrich.virtualhousekeeper.triggers;
 
 import java.time.DayOfWeek;
 import java.util.EnumSet;
+import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import java.util.regex.Pattern;
@@ -23,10 +24,12 @@ import java.util.stream.Collectors;
  * @param start                start of the window
  * @param end                  end of the window; if it lies before the start, it is on the next day
  * @param pauses               random pauses within the window, {@code null} for none
+ * @param conditions           all must be fulfilled for the trigger to switch on; checked at every
+ *                             start and while the window runs; empty for none
  */
 public record Trigger(String id, String name, boolean active, boolean aiMayEdit, boolean onlyDuringSimulation,
 		Set<DayOfWeek> weekdays, String variable, String value, String endValue, TimePoint start, TimePoint end,
-		Pauses pauses) {
+		Pauses pauses, List<Condition> conditions) {
 
 	private static final Pattern ID = Pattern.compile("[a-z0-9]+(-[a-z0-9]+)*");
 
@@ -56,6 +59,15 @@ public record Trigger(String id, String name, boolean active, boolean aiMayEdit,
 		Objects.requireNonNull(endValue, "endValue");
 		Objects.requireNonNull(start, "start");
 		Objects.requireNonNull(end, "end");
+		conditions = conditions == null ? List.of() : List.copyOf(conditions);
+	}
+
+	/** A trigger without conditions. */
+	public Trigger(String id, String name, boolean active, boolean aiMayEdit, boolean onlyDuringSimulation,
+			Set<DayOfWeek> weekdays, String variable, String value, String endValue, TimePoint start, TimePoint end,
+			Pauses pauses) {
+		this(id, name, active, aiMayEdit, onlyDuringSimulation, weekdays, variable, value, endValue, start, end, pauses,
+				List.of());
 	}
 
 	/** Whether the window depends on sunrise or sunset. */

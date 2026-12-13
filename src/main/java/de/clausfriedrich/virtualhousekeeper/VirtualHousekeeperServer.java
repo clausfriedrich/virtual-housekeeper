@@ -25,6 +25,9 @@ import de.clausfriedrich.virtualhousekeeper.events.Event;
 import de.clausfriedrich.virtualhousekeeper.events.EventGroup;
 import de.clausfriedrich.virtualhousekeeper.events.EventLog;
 import de.clausfriedrich.virtualhousekeeper.http.HttpTransportServer;
+import de.clausfriedrich.virtualhousekeeper.historian.HistorianConfig;
+import de.clausfriedrich.virtualhousekeeper.historian.HistorianStatistics;
+import de.clausfriedrich.virtualhousekeeper.historian.McpHistorianClient;
 import de.clausfriedrich.virtualhousekeeper.tools.GetVersionTool;
 import de.clausfriedrich.virtualhousekeeper.tools.LogTools;
 import de.clausfriedrich.virtualhousekeeper.tools.PresenceTools;
@@ -87,7 +90,15 @@ public final class VirtualHousekeeperServer {
 	 */
 	public record Housekeeper(VariableRegistry registry, TriggerRepository triggers, TriggerScheduler scheduler,
 			ZoneId zone, CcuStatus ccu, Path logDirectory, CameraRepository cameras, CameraPipeline cameraPipeline,
-			boolean webhookEnabled, WebhookActivity webhookActivity) {
+			boolean webhookEnabled, WebhookActivity webhookActivity, HistorianStatistics historian) {
+
+		/** Without the CCU-Historian. */
+		public Housekeeper(VariableRegistry registry, TriggerRepository triggers, TriggerScheduler scheduler,
+				ZoneId zone, CcuStatus ccu, Path logDirectory, CameraRepository cameras, CameraPipeline cameraPipeline,
+				boolean webhookEnabled, WebhookActivity webhookActivity) {
+			this(registry, triggers, scheduler, zone, ccu, logDirectory, cameras, cameraPipeline, webhookEnabled,
+					webhookActivity, null);
+		}
 
 		/** Without activity of the webhook endpoint (shown as not configured on the status page). */
 		public Housekeeper(VariableRegistry registry, TriggerRepository triggers, TriggerScheduler scheduler,
@@ -139,10 +150,12 @@ public final class VirtualHousekeeperServer {
 		CcuConfig ccuConfig;
 		Optional<Location> location;
 		WebhookConfig webhookConfig;
+		HistorianConfig historianConfig;
 		try {
 			serverConfig = ServerConfig.fromEnvironment(System.getenv());
 			adminConfig = AdminConfig.fromEnvironment(System.getenv());
 			ccuConfig = CcuConfig.fromEnvironment(System.getenv());
+			historianConfig = HistorianConfig.fromEnvironment(System.getenv());
 			location = Location.fromEnvironment(System.getenv());
 			webhookConfig = WebhookConfig.fromEnvironment(System.getenv(), adminConfig.dataDir());
 		}
@@ -171,8 +184,13 @@ public final class VirtualHousekeeperServer {
 				log.warn("{} and {} are not set: triggers at sunrise or sunset cannot be planned.",
 						Location.ENV_LATITUDE, Location.ENV_LONGITUDE);
 			}
+			HistorianStatistics historian = new HistorianStatistics(
+					historianConfig.enabled() ? new McpHistorianClient(historianConfig) : null, triggers,
+					Clock.systemUTC());
+			shutdown.add("CCU-Historian", historian::close);
 			TriggerScheduler scheduler = new TriggerScheduler(registry, triggers,
-					SunTimesSource.calculated(location, zone.zone()), Clock.systemUTC(), zone.zone(), new Random());
+					SunTimesSource.calculated(location, zone.zone()), Clock.systemUTC(), zone.zone(), new Random(),
+					historian);
 			CameraRepository cameras = CameraRepository.open(adminConfig.dataDir(), registry);
 			CcuStatus ccu = startCcuSync(ccuConfig, registry, shutdown);
 			// After the CCU sync, so that resetting the camera variables reaches the CCU.
@@ -180,7 +198,7 @@ public final class VirtualHousekeeperServer {
 			shutdown.add("camera events", cameraPipeline::close);
 			housekeeper = new Housekeeper(registry, triggers, scheduler, zone.zone(), ccu,
 					adminConfig.dataDir().resolve(LOG_DIRECTORY), cameras, cameraPipeline, webhookConfig.enabled(),
-					webhookConfig.enabled() ? new WebhookActivity() : null);
+					webhookConfig.enabled() ? new WebhookActivity() : null, historian);
 		}
 		catch (RuntimeException e) {
 			log.error("Cannot load the configuration from {}: {}", adminConfig.dataDir(),
@@ -217,6 +235,11 @@ public final class VirtualHousekeeperServer {
 		}
 		startAdminInterface(adminConfig, housekeeper, shutdown);
 		startWebhookEndpoint(webhookConfig, zone, housekeeper, shutdown);
+		housekeeper.historian().start();
+		if (!historianConfig.enabled()) {
+			log.info("{} is not set: trigger conditions on CCU-Historian values count as fulfilled.",
+					HistorianConfig.ENV_URL);
+		}
 		housekeeper.scheduler().start();
 		shutdown.add("trigger scheduler", housekeeper.scheduler()::close);
 		log.info("{} {} started, {}, {}, {}, {}", SERVER_NAME, version(), serverConfig, adminConfig, ccuConfig,

@@ -135,6 +135,7 @@ public class PresenceTools {
 				m.put("name", t.name());
 				m.put("active", t.active());
 				m.put("onlyDuringSimulation", t.onlyDuringSimulation());
+				m.put("conditions", t.conditions().stream().map(Object::toString).toList());
 				m.put("aiMayEdit", t.aiMayEdit());
 				m.put("weekdays", t.describeWeekdays());
 				m.put("variable", t.variable());
