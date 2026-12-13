@@ -57,6 +57,13 @@ public final class VariableRegistry {
 
 	private final List<BiConsumer<Variable, ChangeSource>> changeListeners = new CopyOnWriteArrayList<>();
 
+	private final VariableHolds holds = new VariableHolds();
+
+	/** Who holds which variable right now (triggers, cameras); see {@link VariableHolds}. */
+	public VariableHolds holds() {
+		return holds;
+	}
+
 	private VariableRegistry(ConfigStore store, EventLog events, Clock clock, List<VariableDefinition> defs) {
 		this.store = store;
 		this.events = events;

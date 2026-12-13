@@ -12,6 +12,7 @@ import de.clausfriedrich.virtualhousekeeper.variables.Variable;
 import de.clausfriedrich.virtualhousekeeper.variables.VariableDefinition;
 import de.clausfriedrich.virtualhousekeeper.variables.VariableRegistry;
 import de.clausfriedrich.virtualhousekeeper.variables.VariableType;
+import de.clausfriedrich.virtualhousekeeper.variables.Variables;
 
 /**
  * The camera settings, stored in {@value CameraStore#FILE}. Checks every assignment against its
@@ -64,6 +65,10 @@ public final class CameraRepository {
 	public CameraSettings save(CameraSettings newSettings) {
 		CameraSettings checked = newSettings.validate();
 		for (CameraSettings.Assignment a : checked.assignments()) {
+			String blocked = Variables.blockedTarget(a.variable());
+			if (blocked != null) {
+				throw new IllegalArgumentException(blocked);
+			}
 			checkVariable(a.variable(), VariableType.BOOLEAN);
 			if (a.counterVariable() != null) {
 				checkVariable(a.counterVariable(), VariableType.NUMBER);

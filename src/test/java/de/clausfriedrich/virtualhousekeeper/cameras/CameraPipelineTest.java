@@ -2,6 +2,7 @@ package de.clausfriedrich.virtualhousekeeper.cameras;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.file.Path;
@@ -22,6 +23,7 @@ import org.junit.jupiter.api.io.TempDir;
 import de.clausfriedrich.virtualhousekeeper.variables.ChangeSource;
 import de.clausfriedrich.virtualhousekeeper.variables.VariableDefinition;
 import de.clausfriedrich.virtualhousekeeper.variables.VariableRegistry;
+import de.clausfriedrich.virtualhousekeeper.variables.Variables;
 import de.clausfriedrich.virtualhousekeeper.variables.VariableType;
 import de.clausfriedrich.virtualhousekeeper.variables.Visibility;
 
@@ -401,6 +403,38 @@ class CameraPipelineTest {
 		assertEquals(CameraCategory.SONSTIGES, s.categoryOf("MD"));
 		assertTrue(s.rawLog());
 		assertTrue(s.cameras().isEmpty());
+	}
+
+	// --- shared hold rule and blocked targets ------------------------------------------------------
+
+	@Test
+	void aTriggerHoldKeepsTheVariableOnAfterTheHoldTime() {
+		detect("keller", "PEOPLE");
+		registry.holds().hold("camera.keller_person", "trigger t");
+		clock.advance(61);
+		pipeline.tick();
+		assertEquals("true", value("camera.keller_person"));
+		assertFalse(registry.holds().release("camera.keller_person", "camera keller/PERSON"));
+		assertTrue(registry.holds().release("camera.keller_person", "trigger t"));
+	}
+
+	@Test
+	void resetAtStartLeavesHeldVariablesAlone() {
+		registry.set("camera.keller_person", "true", ChangeSource.ADMIN);
+		registry.holds().hold("camera.keller_person", "trigger t");
+		pipeline.resetAll();
+		assertEquals("true", value("camera.keller_person"));
+		assertEquals("false", value("camera.keller_vehicle"));
+	}
+
+	@Test
+	void theMainSwitchIsNeverACameraTarget() {
+		registry.addCustom(VariableDefinition.custom(Variables.PRESENCE_SIMULATION, "Presence", VariableType.BOOLEAN,
+				Visibility.PUBLIC, null));
+		CameraSettings base = repository.settings();
+		assertThrows(IllegalArgumentException.class, () -> repository.save(new CameraSettings(base.cameras(),
+				base.types(), List.of(new CameraSettings.Assignment("keller", CameraCategory.PERSON,
+						Variables.PRESENCE_SIMULATION, 60)), true)));
 	}
 
 }
