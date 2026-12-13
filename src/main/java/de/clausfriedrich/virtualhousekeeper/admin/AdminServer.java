@@ -30,6 +30,7 @@ import de.clausfriedrich.virtualhousekeeper.status.StatusThresholds;
 import de.clausfriedrich.virtualhousekeeper.calendar.CalendarService;
 import de.clausfriedrich.virtualhousekeeper.historian.HistorianStatistics;
 import de.clausfriedrich.virtualhousekeeper.status.SystemStatus;
+import de.clausfriedrich.virtualhousekeeper.weather.WeatherService;
 import de.clausfriedrich.virtualhousekeeper.variables.VariableRegistry;
 import jakarta.servlet.DispatcherType;
 
@@ -132,6 +133,9 @@ public final class AdminServer implements AutoCloseable {
 		if (housekeeper.calendar() != null) {
 			status.withCheck(() -> calendarCheck(housekeeper.calendar().status()));
 		}
+		if (housekeeper.weather() != null) {
+			status.withCheck(() -> weatherCheck(housekeeper.weather().status()));
+		}
 		Credentials credentials = new Credentials(config.user(), config.password());
 		context.addServlet(new ServletHolder(new LoginServlet(credentials, serverName, LOGIN_FAILURE_DELAY)),
 				AdminFilter.LOGIN_PATH);
@@ -146,6 +150,7 @@ public final class AdminServer implements AutoCloseable {
 				housekeeper.zone())), EventLogServlet.PATH);
 		context.addServlet(new ServletHolder(new TriggersServlet(serverName, housekeeper)), TriggersServlet.PATH);
 		context.addServlet(new ServletHolder(new CalendarServlet(serverName, housekeeper)), CalendarServlet.PATH);
+		context.addServlet(new ServletHolder(new WeatherServlet(serverName, housekeeper)), WeatherServlet.PATH);
 		context.addServlet(new ServletHolder(new CamerasServlet(serverName, housekeeper)), CamerasServlet.PATH);
 		context.addServlet(new ServletHolder(new StatusServlet(status, housekeeper.zone())), StatusServlet.PATH);
 
@@ -176,6 +181,21 @@ public final class AdminServer implements AutoCloseable {
 		}
 		return new SystemStatus.Check("historian", SystemStatus.Level.OK,
 				s.lastSuccess() == null ? "nothing to read yet" : "readable", details);
+	}
+
+	static SystemStatus.Check weatherCheck(WeatherService.Status s) {
+		Map<String, Object> details = new LinkedHashMap<>();
+		details.put("configured", s.configured());
+		details.put("lastFetch", s.forecast() == null ? null : s.forecast().fetchedAt());
+		details.put("rainLogic", s.settings().active());
+		if (!s.configured()) {
+			return new SystemStatus.Check("openMeteo", SystemStatus.Level.OK, "no location configured", details);
+		}
+		if (s.error() != null) {
+			return new SystemStatus.Check("openMeteo", SystemStatus.Level.WARN, "not readable: " + s.error(), details);
+		}
+		return new SystemStatus.Check("openMeteo", SystemStatus.Level.OK,
+				s.forecast() == null ? "not read yet" : "readable", details);
 	}
 
 	static SystemStatus.Check calendarCheck(CalendarService.Status s) {

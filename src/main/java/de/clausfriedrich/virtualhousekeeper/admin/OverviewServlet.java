@@ -172,7 +172,7 @@ class OverviewServlet extends HttpServlet {
 
 	private static final Map<String, String> PART_NAMES = Map.of("scheduler", "Trigger scheduler", "ccu", "CCU",
 			"webhook", "Camera webhook", "dataDirectory", "Data directory", "historian", "CCU-Historian", "calendar",
-			"Calendar");
+			"Calendar", "openMeteo", "Open-Meteo");
 
 	/** State towards the CCU: empty if the variable is not sent to the CCU. */
 	private String ccuState(Variable v) {
