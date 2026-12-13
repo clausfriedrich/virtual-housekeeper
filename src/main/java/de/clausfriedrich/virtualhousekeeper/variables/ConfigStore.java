@@ -54,7 +54,8 @@ public final class ConfigStore {
 				JsonFiles.bool(global, "mcpEnabled", GlobalSettings.DEFAULT.mcpEnabled(), configFile),
 				JsonFiles.bool(global, "mcpMayChangeConfiguration",
 						GlobalSettings.DEFAULT.mcpMayChangeConfiguration(), configFile),
-				JsonFiles.string(global, "timeZone", configFile));
+				JsonFiles.string(global, "timeZone", configFile),
+				JsonFiles.bool(global, "mcpMayReadLogs", GlobalSettings.DEFAULT.mcpMayReadLogs(), configFile));
 		Map<String, VariableSettings> variables = new LinkedHashMap<>();
 		Map<String, Object> vars = JsonFiles.object(root, "variables", configFile);
 		for (String key : vars.keySet()) {
@@ -103,6 +104,7 @@ public final class ConfigStore {
 		global.put("mcpEnabled", config.global().mcpEnabled());
 		global.put("mcpMayChangeConfiguration", config.global().mcpMayChangeConfiguration());
 		putIfNotNull(global, "timeZone", config.global().timeZone());
+		global.put("mcpMayReadLogs", config.global().mcpMayReadLogs());
 		Map<String, Object> variables = new LinkedHashMap<>();
 		config.variables().forEach((key, s) -> {
 			Map<String, Object> v = new LinkedHashMap<>();

@@ -18,11 +18,13 @@ The housekeeper logic itself is still to come; the variable registry it builds o
 | `stop_presence_simulation` | Sets `presence.simulation` to false; running simulation windows get their end value at once |
 | `get_presence_simulation_status` | Whether the simulation runs, today's planned switching times, the last actions, triggers that could not be planned |
 | `list_triggers` | All triggers with weekdays, target variable, start, end and pauses |
+| `get_logs` | Last lines of the operations log, the event log (per day) or the raw camera log, filtered by level or text; needs its own switch |
 
 All tools except `get_version` answer with an error until MCP access is switched on in the admin
 interface (Settings); it is off by default. Starting and stopping the simulation sets the variable
 `presence.simulation` as the AI, so it also needs "AI may set" on that variable. Neither switch can
-be changed over MCP. Triggers are edited only in the admin interface for now.
+be changed over MCP. `get_logs` also needs "The AI may read the log files over MCP"
+(Settings, off by default). Triggers are edited only in the admin interface for now.
 
 New tools get their own class in the package `tools` and are registered in
 `VirtualHousekeeperServer.configure`. Errors are returned as tool results with `isError`,
@@ -141,6 +143,7 @@ Cloudflare Tunnel or any other way to the internet (see
   plus the form to create, change and delete a trigger (see [Triggers](#triggers-and-presence-simulation)).
 - **Settings** (`/settings`): "The AI may use the variable tools over MCP" and "The AI may change
   the configuration over MCP", both off by default. No tool changes the configuration yet.
+  "The AI may read the log files over MCP" (off by default) allows the tool `get_logs`.
   Below that the **time zone** (see [Logging](#logging)); a change takes effect after a restart.
 - **Event log** (`/changes`): the event log of one day, chosen with a date field and filtered by
   group, newest first in pages of 200. Earlier days can be shown as long as their file exists.
@@ -615,7 +618,8 @@ de.clausfriedrich.virtualhousekeeper
 ├── tools                      thin MCP layer, one class per tool, ToolSupport for shared parts
 │   ├── GetVersionTool         get_version
 │   ├── VariableTools          list_variables, get_variable, set_variable
-│   └── PresenceTools          start/stop_presence_simulation, get_presence_simulation_status, list_triggers
+│   ├── PresenceTools          start/stop_presence_simulation, get_presence_simulation_status, list_triggers
+│   └── LogTools               get_logs
 └── webhook                    camera webhooks (own embedded Jetty, plain HTTP, home network only)
     ├── WebhookConfig          REOLINK_WEBHOOK_PORT, REOLINK_WEBHOOK_BIND_ADDRESS
     ├── WebhookServer          Jetty setup, /hooks/reolink/*

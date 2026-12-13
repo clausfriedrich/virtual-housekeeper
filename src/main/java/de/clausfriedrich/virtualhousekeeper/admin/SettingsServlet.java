@@ -60,7 +60,8 @@ class SettingsServlet extends HttpServlet {
 		}
 		GlobalSettings old = registry.global();
 		GlobalSettings settings = new GlobalSettings(request.getParameter("mcpEnabled") != null,
-				request.getParameter("mcpMayChangeConfiguration") != null, timeZone);
+				request.getParameter("mcpMayChangeConfiguration") != null, timeZone,
+				request.getParameter("mcpMayReadLogs") != null);
 		try {
 			registry.updateGlobal(settings);
 		}
@@ -108,6 +109,10 @@ class SettingsServlet extends HttpServlet {
 				<label class="check"><input type="checkbox" name="mcpMayChangeConfiguration"%s> \
 				The AI may change the configuration over MCP</label>
 				<p class="muted">No MCP tool changes the configuration yet; this switch is stored for later.</p>
+				<label class="check"><input type="checkbox" name="mcpMayReadLogs"%s> \
+				The AI may read the log files over MCP</label>
+				<p class="muted">The tool get_logs reads the operations log, the event log and the raw camera \
+				log, so that errors can be discussed with the AI. Read-only; needs the first switch as well.</p>
 				<h2>Time zone</h2>
 				<label for="timeZone">Time zone of the triggers, the pages and the log files</label>
 				<input id="timeZone" name="timeZone" value="%s" placeholder="e.g. Europe/Berlin">
@@ -116,7 +121,7 @@ class SettingsServlet extends HttpServlet {
 				<button type="submit">Save</button>
 				</form>""".formatted(Html.nav(AdminFilter.loggedInUser(request)), Html.message("ok", ok),
 				Html.message("error", error), PATH, Html.checked(global.mcpEnabled()),
-				Html.checked(global.mcpMayChangeConfiguration()), Html.escape(timeZoneField == null ? "" : timeZoneField),
+				Html.checked(global.mcpMayChangeConfiguration()), Html.checked(global.mcpMayReadLogs()), Html.escape(timeZoneField == null ? "" : timeZoneField),
 				Html.escape(zone.getId()), pending));
 	}
 
