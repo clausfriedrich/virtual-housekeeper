@@ -14,6 +14,7 @@ import org.slf4j.LoggerFactory;
 import de.clausfriedrich.virtualhousekeeper.variables.Variable;
 import de.clausfriedrich.virtualhousekeeper.variables.VariableDefinition;
 import de.clausfriedrich.virtualhousekeeper.variables.VariableRegistry;
+import de.clausfriedrich.virtualhousekeeper.variables.Variables;
 import de.clausfriedrich.virtualhousekeeper.variables.VariableType;
 
 /**
@@ -72,6 +73,10 @@ public final class TriggerRepository {
 		VariableDefinition d = variable.definition();
 		if (!d.writable()) {
 			throw new IllegalArgumentException("Variable '" + d.key() + "' is read-only.");
+		}
+		String blocked = Variables.blockedTarget(d.key());
+		if (blocked != null) {
+			throw new IllegalArgumentException(blocked);
 		}
 		String value = normalize(d, "value", trigger.value());
 		String endValue;

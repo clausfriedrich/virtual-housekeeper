@@ -25,6 +25,7 @@ import org.slf4j.LoggerFactory;
 
 import de.clausfriedrich.virtualhousekeeper.variables.ChangeSource;
 import de.clausfriedrich.virtualhousekeeper.variables.VariableRegistry;
+import de.clausfriedrich.virtualhousekeeper.variables.Variables;
 
 /**
  * Turns camera detections into variable values:
@@ -35,8 +36,9 @@ import de.clausfriedrich.virtualhousekeeper.variables.VariableRegistry;
  * <li><b>Filter</b>: only PERSON, FAHRZEUG and TIER go on.</li>
  * <li><b>Hold</b>: the assigned boolean variable is set to true. After the hold time without a
  * further event of the same camera and category it is set back to false; every event starts the
- * hold time again. If several assignments share one variable, it falls back only when none of them
- * is active any more.</li>
+ * hold time again. If several assignments or triggers share one variable, it falls back only when
+ * none of them holds it any more (shared hold rule). The main switch of the presence simulation is
+ * never set.</li>
  * <li><b>Count</b>: an optional number variable of the assignment is raised by one every time the
  * pair becomes active, i.e. per visit, not per message. It is never reset.</li>
  * </ol>
@@ -130,7 +132,10 @@ public final class CameraPipeline implements Consumer<CameraDetection>, AutoClos
 	synchronized void resetAll() {
 		Set<String> variables = new LinkedHashSet<>();
 		for (CameraSettings.Assignment a : repository.settings().assignments()) {
-			variables.add(a.variable());
+			// Neither the main switch nor a variable a trigger holds right now is touched.
+			if (Variables.blockedTarget(a.variable()) == null && !registry.holds().isHeld(a.variable())) {
+				variables.add(a.variable());
+			}
 		}
 		for (String variable : variables) {
 			try {
@@ -171,9 +176,14 @@ public final class CameraPipeline implements Consumer<CameraDetection>, AutoClos
 		}
 		CameraSettings.Assignment a = assignment.get();
 		HoldTimers.Key key = new HoldTimers.Key(event.camera(), event.category());
+		String blocked = Variables.blockedTarget(a.variable());
+		if (blocked != null) {
+			log.warn("Camera '{}': {} detected, nothing is set: {}", event.camera(), event.category(), blocked);
+			return;
+		}
 		String previous = activeVariables.put(key, a.variable());
 		if (previous != null && !previous.equals(a.variable())) {
-			releaseIfUnused(previous);
+			release(key, previous);
 		}
 		if (timers.event(key, event.receivedAt(), Duration.ofSeconds(a.holdSeconds()))) {
 			log.info("Camera '{}': {} detected, '{}' on for {} s.", event.camera(), event.category(), a.variable(),
@@ -182,6 +192,7 @@ public final class CameraPipeline implements Consumer<CameraDetection>, AutoClos
 				count(a.counterVariable());
 			}
 		}
+		registry.holds().hold(a.variable(), holder(key));
 		// Every event sets true again: if something else set false meanwhile, the event wins.
 		set(a.variable(), true);
 	}
@@ -201,7 +212,7 @@ public final class CameraPipeline implements Consumer<CameraDetection>, AutoClos
 			String variable = activeVariables.remove(key);
 			if (variable != null) {
 				log.info("Camera '{}': no {} for the hold time.", key.camera(), key.category());
-				releaseIfUnused(variable);
+				release(key, variable);
 			}
 		}
 	}
@@ -216,16 +227,28 @@ public final class CameraPipeline implements Consumer<CameraDetection>, AutoClos
 			if (!unchanged) {
 				timers.remove(key);
 				activeVariables.remove(key);
-				releaseIfUnused(variable);
+				release(key, variable);
 			}
 		}
 	}
 
-	/** Sets a variable to false unless another active pair still holds it. */
-	private void releaseIfUnused(String variable) {
-		if (!activeVariables.containsValue(variable)) {
+	/**
+	 * The pair lets its variable go; it becomes false unless another pair or a trigger still holds
+	 * it (shared hold rule, {@link de.clausfriedrich.virtualhousekeeper.variables.VariableHolds}).
+	 */
+	private void release(HoldTimers.Key key, String variable) {
+		if (registry.holds().release(variable, holder(key))) {
 			set(variable, false);
 		}
+		else {
+			log.info("Camera '{}': '{}' stays on, still held by {}", key.camera(), variable,
+					registry.holds().holders(variable));
+		}
+	}
+
+	/** How a camera and category pair appears in the hold rule. */
+	static String holder(HoldTimers.Key key) {
+		return "camera " + key;
 	}
 
 	private void set(String variable, boolean value) {

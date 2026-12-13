@@ -254,8 +254,9 @@ The admin page **Cameras** (`/cameras`) holds everything, stored in `DATA_DIR/ca
 - **Assignments:** a camera and a category (PERSON, FAHRZEUG or TIER) set a writable boolean
   variable, with a hold time (default 60 s). On an event the variable becomes true; after the hold
   time without a further event of the same camera and category it falls back to false. Every event
-  starts the hold time again. Several assignments may share one variable; it falls back when none of
-  them is active. Optionally a number variable counts: it goes up by one every time the variable
+  starts the hold time again. Several assignments and triggers may share one variable; it falls back
+  when none of them holds it (shared hold rule, see Triggers). `presence.simulation` cannot be
+  assigned. Optionally a number variable counts: it goes up by one every time the variable
   turns true (per visit, not per message) and is never reset; the CCU-Historian evaluates it like a
   meter reading. The cameras send no end message and repeat about every 20–40 s while a detection
   lasts, so the hold time must be longer than that.
@@ -339,6 +340,13 @@ devices.
 - **Only during the presence simulation:** the trigger switches only while `presence.simulation`
   is true. Switching the simulation on (tool, admin or `set_variable`) switches running windows on at
   once; switching it off sets them to their end value at once.
+- **Shared hold rule:** several triggers and camera assignments may switch the same variable. It
+  gets its end value only when none of them holds it any more, e.g. two overlapping windows: the
+  light stays on until the later one ends. A manual change (admin, CCU, AI) holds nothing: a trigger
+  that starts or ends afterwards still sets its value. Holds are kept in memory; after a restart the
+  running windows hold again.
+- **`presence.simulation`** is the main switch and cannot be the target of a trigger or a camera
+  assignment. Triggers saved with it before are not carried out and shown as a problem.
 - **Random values** are drawn anew every day, after a change of the trigger and after a restart.
 - **Sunrise and sunset** come from the own calculation (`LOCATION_LATITUDE`, `LOCATION_LONGITUDE`).
   The astro data points of the CCU-Historian are to follow, with the calculation as fallback.

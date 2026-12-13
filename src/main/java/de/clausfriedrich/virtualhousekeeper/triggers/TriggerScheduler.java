@@ -21,6 +21,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import de.clausfriedrich.virtualhousekeeper.variables.ChangeSource;
+import de.clausfriedrich.virtualhousekeeper.variables.VariableHolds;
 import de.clausfriedrich.virtualhousekeeper.variables.VariableRegistry;
 import de.clausfriedrich.virtualhousekeeper.variables.Variables;
 
@@ -32,6 +33,10 @@ import de.clausfriedrich.virtualhousekeeper.variables.Variables;
  * long pause of the machine is caught up at the next tick. After a start or a change of a trigger,
  * a window that is already running is brought to its current state: the value of its last action
  * so far is set, earlier actions are not repeated.
+ * <p>
+ * Several triggers and cameras may switch the same variable: the shared hold rule
+ * ({@link VariableHolds}) sets the end value only when none of them holds it any more.
+ * Triggers whose target is blocked ({@link Variables#blockedTarget}) are not carried out.
  * <p>
  * Triggers marked "only during simulation" switch only while {@value Variables#PRESENCE_SIMULATION}
  * is true. When it becomes true, their running windows are brought to the current state; when it
@@ -257,7 +262,7 @@ public final class TriggerScheduler implements AutoCloseable {
 				// A window that is switched on right now is switched off; the new plan may switch it on again.
 				Optional<DayPlanner.Action> current = w.currentAction(now);
 				if (w.running(now) && current.isPresent() && current.get().kind().on() && allowed(w.trigger())) {
-					set(w.trigger(), w.trigger().endValue(), "end (trigger changed)", now);
+					set(w.trigger(), false, "end (trigger changed)", now);
 				}
 			}
 			problems.get(entry.getKey()).removeIf(p -> p.triggerId().equals(id));
@@ -277,6 +282,12 @@ public final class TriggerScheduler implements AutoCloseable {
 
 	/** Plans the window of a trigger on a day and brings it to its current state. */
 	private void plan(Trigger trigger, LocalDate date, Instant now) {
+		String blocked = Variables.blockedTarget(trigger.variable());
+		if (blocked != null && trigger.active()) {
+			problems.get(date).add(new Problem(trigger.id(), trigger.name(), date, blocked));
+			log.warn("Trigger '{}' is not carried out: {}", trigger.id(), blocked);
+			return;
+		}
 		Optional<DayPlanner.Result> result = planner.plan(trigger, date, random);
 		if (result.isEmpty()) {
 			return;
@@ -320,7 +331,7 @@ public final class TriggerScheduler implements AutoCloseable {
 					execute(w.trigger(), current.get(), now);
 				}
 				else if (current.get().kind().on()) {
-					set(w.trigger(), w.trigger().endValue(), "end (simulation stopped)", now);
+					set(w.trigger(), false, "end (simulation stopped)", now);
 				}
 			}
 		}
@@ -333,10 +344,27 @@ public final class TriggerScheduler implements AutoCloseable {
 			record(trigger, value, kind, "skipped: simulation not running", now);
 			return;
 		}
-		set(trigger, value, kind, now);
+		set(trigger, action.kind().on(), kind, now);
 	}
 
-	private void set(Trigger trigger, String value, String kind, Instant now) {
+	/**
+	 * Sets the value ({@code on}) or the end value. The shared hold rule applies: setting the value
+	 * holds the variable, the end value is set only when no other trigger or camera still holds it.
+	 */
+	private void set(Trigger trigger, boolean on, String kind, Instant now) {
+		String value = on ? trigger.value() : trigger.endValue();
+		VariableHolds holds = registry.holds();
+		String holder = holder(trigger);
+		if (on) {
+			holds.hold(trigger.variable(), holder);
+		}
+		else if (!holds.release(trigger.variable(), holder)) {
+			List<String> others = holds.holders(trigger.variable());
+			log.info("Trigger '{}' ({}) leaves '{}' as it is: still held by {}", trigger.id(), kind,
+					trigger.variable(), others);
+			record(trigger, value, kind, "skipped: still held by " + String.join(", ", others), now);
+			return;
+		}
 		try {
 			registry.set(trigger.variable(), value, ChangeSource.TRIGGER, trigger.name());
 			log.info("Trigger '{}' ({}) set '{}' to {}", trigger.id(), kind, trigger.variable(), value);
@@ -347,6 +375,11 @@ public final class TriggerScheduler implements AutoCloseable {
 					e.getMessage());
 			record(trigger, value, kind, "error: " + e.getMessage(), now);
 		}
+	}
+
+	/** How a trigger appears in the hold rule. */
+	static String holder(Trigger trigger) {
+		return "trigger " + trigger.id();
 	}
 
 	private boolean allowed(Trigger trigger) {

@@ -2,6 +2,7 @@ package de.clausfriedrich.virtualhousekeeper.triggers;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -270,6 +271,56 @@ class TriggerSchedulerTest {
 		assertTrue(sawOff, "expected a pause between 18:00 and 23:00");
 		at(23, 0);
 		assertEquals("false", light());
+	}
+
+	// --- shared hold rule and blocked targets ------------------------------------------------------
+
+	private Trigger window(String id, int fromHour, int toHour) {
+		return new Trigger(id, "Trigger " + id, true, false, false, EnumSet.allOf(DayOfWeek.class), "light.living",
+				"true", "", DayPlannerTest.at(fromHour, 0, 0), DayPlannerTest.at(toHour, 0, 0), null);
+	}
+
+	@Test
+	void variableStaysOnUntilTheLastTriggerEnds() {
+		triggers.save(window("a", 18, 20));
+		triggers.save(window("b", 19, 22));
+		at(18, 0);
+		assertEquals("true", light());
+		at(19, 0);
+		at(20, 0);
+		assertEquals("true", light(), "b still holds the light");
+		assertEquals("skipped: still held by trigger b", scheduler.status().history().getFirst().result());
+		at(22, 0);
+		assertEquals("false", light());
+	}
+
+	@Test
+	void aCameraHoldKeepsTheVariableOn() {
+		triggers.save(window("a", 18, 20));
+		at(18, 0);
+		registry.holds().hold("light.living", "camera keller/PERSON");
+		at(20, 0);
+		assertEquals("true", light());
+		assertTrue(registry.holds().release("light.living", "camera keller/PERSON"));
+	}
+
+	@Test
+	void aTriggerSetsItsValueEvenAfterAManualChange() {
+		triggers.save(window("a", 18, 20));
+		at(18, 0);
+		registry.set("light.living", "false", ChangeSource.ADMIN);
+		at(20, 0);
+		assertEquals("false", light());
+		triggers.save(window("a", 21, 22));
+		at(21, 0);
+		assertEquals("true", light());
+	}
+
+	@Test
+	void theMainSwitchIsNeverATriggerTarget() {
+		assertThrows(IllegalArgumentException.class, () -> triggers.save(new Trigger("sim", "Sim", true, false, false,
+				EnumSet.allOf(DayOfWeek.class), Variables.PRESENCE_SIMULATION, "true", "", DayPlannerTest.at(18, 0, 0),
+				DayPlannerTest.at(20, 0, 0), null)));
 	}
 
 }
