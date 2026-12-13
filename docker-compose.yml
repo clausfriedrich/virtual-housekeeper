@@ -34,6 +34,9 @@ services:
       LOCATION_LATITUDE: ${LOCATION_LATITUDE:-}
       LOCATION_LONGITUDE: ${LOCATION_LONGITUDE:-}
       REOLINK_WEBHOOK_PORT: 8768        # webhook of the Reolink cameras, plain HTTP
+      # Java heap at most half of the memory limit below (the JVM default is a quarter). The rest
+      # is for the JVM itself and the health check, which starts a second short-lived Java.
+      JAVA_TOOL_OPTIONS: -XX:MaxRAMPercentage=50
     volumes:
       - housekeeper-data:/data          # configuration, values, triggers, TLS certificate, logs/
       # Variant: a folder of the host instead of the volume, e.g. one that a backup covers.
@@ -55,6 +58,16 @@ services:
       - ALL
     security_opt:
       - no-new-privileges:true
+    # Protects the Docker host (e.g. a Synology NAS) against overload, e.g. by many MCP requests.
+    # Memory: hard limit. When it is reached, the kernel stops the container and "restart"
+    # above starts it again. CPU: on many Synology kernels a hard CPU limit ("cpus") fails with
+    # "NanoCPUs can not be set"; cpu_shares instead gives the container half the weight of
+    # other containers (default 1024) when the CPU is busy, and has no effect otherwise.
+    deploy:
+      resources:
+        limits:
+          memory: 1g
+    cpu_shares: 512
     # The housekeeper keeps its own log files in /data/logs; the container log (stdout/stderr)
     # is limited to 3 files of 10 MB, whatever log driver the Docker host uses by default.
     logging:
