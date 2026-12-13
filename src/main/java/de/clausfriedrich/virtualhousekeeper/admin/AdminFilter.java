@@ -34,7 +34,7 @@ class AdminFilter implements Filter {
 		HttpServletResponse response = (HttpServletResponse) resp;
 
 		response.setHeader("Content-Security-Policy",
-				"default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'");
+				"default-src 'none'; style-src 'self' 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'");
 		response.setHeader("X-Frame-Options", "DENY");
 		response.setHeader("X-Content-Type-Options", "nosniff");
 		response.setHeader("Referrer-Policy", "no-referrer");
@@ -47,10 +47,14 @@ class AdminFilter implements Filter {
 		response.sendRedirect(LOGIN_PATH, HttpServletResponse.SC_SEE_OTHER);
 	}
 
-	/** The overview (exactly {@code /}), the status for monitoring and the login page are readable without login. */
+	/**
+	 * The overview (exactly {@code /}), the status for monitoring, the login page, the style
+	 * sheets and the help are readable without login.
+	 */
 	private static boolean isPublic(HttpServletRequest request) {
 		return LOGIN_PATH.equals(request.getServletPath()) || OverviewServlet.PATH.equals(request.getRequestURI())
-				|| StatusServlet.PATH.equals(request.getRequestURI());
+				|| StatusServlet.PATH.equals(request.getRequestURI()) || "/assets".equals(request.getServletPath())
+				|| HelpServlet.PATH.equals(request.getServletPath());
 	}
 
 	static String loggedInUser(HttpServletRequest request) {

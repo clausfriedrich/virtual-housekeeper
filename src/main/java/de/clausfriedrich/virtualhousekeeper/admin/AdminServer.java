@@ -141,7 +141,7 @@ public final class AdminServer implements AutoCloseable {
 				AdminFilter.LOGIN_PATH);
 		context.addServlet(new ServletHolder(new LogoutServlet()), "/logout");
 		// "" maps exactly the root "/"; any other path is answered with 404
-		context.addServlet(new ServletHolder(new OverviewServlet(serverName, registry, housekeeper.ccu(), status)), "");
+		context.addServlet(new ServletHolder(new OverviewServlet(serverName, housekeeper, status)), "");
 		context.addServlet(new ServletHolder(new StartPageServlet(serverName, version, registry, housekeeper.ccu())),
 				StartPageServlet.PATH);
 		context.addServlet(new ServletHolder(new VariablesServlet(serverName, registry, housekeeper.ccu())), VariablesServlet.PATH);
@@ -153,6 +153,9 @@ public final class AdminServer implements AutoCloseable {
 		context.addServlet(new ServletHolder(new WeatherServlet(serverName, housekeeper)), WeatherServlet.PATH);
 		context.addServlet(new ServletHolder(new CamerasServlet(serverName, housekeeper)), CamerasServlet.PATH);
 		context.addServlet(new ServletHolder(new StatusServlet(status, housekeeper.zone())), StatusServlet.PATH);
+		context.addServlet(new ServletHolder(new AssetServlet()), AssetServlet.PATH);
+		context.addServlet(new ServletHolder(new HelpServlet(serverName)), HelpServlet.PATH + "/*");
+		Html.useStatus(status);
 
 		// Requests on the HTTP connector (not secure) are redirected to HTTPS before reaching the context.
 		jetty.setHandler(new SecuredRedirectHandler(context));

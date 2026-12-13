@@ -299,6 +299,15 @@ public final class CalendarService implements CalendarSlots, AutoCloseable {
 
 	// --- day status ----------------------------------------------------------------------------------
 
+	/** The day status names (as in the settings) that have an all-day entry on the date. */
+	public synchronized List<String> activeDayStatus(LocalDate date) {
+		return settings.dayStatus()
+			.keySet()
+			.stream()
+			.filter(name -> entries.stream().anyMatch(e -> e.covers(date) && e.title().equalsIgnoreCase(name)))
+			.toList();
+	}
+
 	/**
 	 * Switches the variable of a day status on on each of its days (once a day, so that a manual
 	 * switch-off holds until midnight) and off on the first day after it. Needs the calendar read

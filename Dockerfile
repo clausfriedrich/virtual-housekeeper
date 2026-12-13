@@ -11,6 +11,7 @@ WORKDIR /src
 
 COPY pom.xml .
 COPY src ./src
+COPY docs ./docs
 
 # The cache mount keeps the local Maven repository between builds (needs BuildKit).
 # "package" also runs the tests.

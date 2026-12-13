@@ -4,7 +4,7 @@ A virtual housekeeper: an MCP server for Claude.
 
 The server infrastructure (transports, bearer token, health check, container image, build
 pipeline) follows [ccu-historian-mcp](https://github.com/clausfriedrich/ccu-historian-mcp).
-The housekeeper logic itself is still to come; the variable registry it builds on is in place.
+The user guide is in [docs/en](docs/en/index.md) and in the admin interface under `/help`.
 
 ## Tools
 
@@ -122,6 +122,11 @@ Environment variables only, so that no addresses or keys end up in the repositor
 A web interface with an overview readable without login and an admin area for configuring the
 housekeeper, separate from the MCP endpoint. It starts when `ADMIN_PASSWORD` is set, independent
 of `MCP_TRANSPORT`. The pages are in English for now; localisation follows later.
+They use [Pico CSS](https://picocss.com) (MIT licence), shipped in the JAR under `/assets/` (no CDN,
+so the pages work without internet access), light or dark following the device. Admin pages have a
+sidebar with the menu (a **Menu** button on phones, still without scripts) and a bar on top with
+the connections to the CCU, the CCU-Historian and Open-Meteo (green ok, yellow warning, red down,
+grey not configured) and the number of open warnings.
 
 **Home network only.** The overview at `/` has no login. Never route the HTTPS port through the
 Cloudflare Tunnel or any other way to the internet (see
@@ -129,10 +134,13 @@ Cloudflare Tunnel or any other way to the internet (see
 
 | Port | Purpose |
 |---|---|
-| `ADMIN_HTTPS_PORT` (8443) | HTTPS: overview `/` and `/status` (no login), `/login`, admin start page `/admin`, `/variables`, `/triggers`, `/settings`, `/changes`, `/logout` |
+| `ADMIN_HTTPS_PORT` (8443) | HTTPS: overview `/`, `/status`, `/help` and `/assets/` (no login), `/login`, admin start page `/admin`, `/variables`, `/calendar`, `/weather`, `/triggers`, `/cameras`, `/settings`, `/changes`, `/logout` |
 | `ADMIN_HTTP_PORT` (8080) | HTTP: only redirects to `https://<host>:<ADMIN_PUBLIC_HTTPS_PORT>/`, so the password never travels unencrypted |
 
-- **Overview** (`/`, no login): the public variables, one table per group, with value, unit,
+- **Overview** (`/`, no login): tiles for presence (`presence.home` if such a variable exists,
+  and today's day status from the calendar, shown side by side), the simulation, the weather
+  forecast of today and the weather station; below them today's upcoming switching times of public
+  variables and the warnings (parts of `/status` that are not ok, CCU warnings). Then the public variables, one table per group, with value, unit,
   state towards the CCU ("in sync", "not in sync", "error") and description. On top: "The CCU is
   not reachable" and the newest 10 CCU warnings about public variables. Admin and secret
   variables, error details and the version are not shown. The page reloads every 10 seconds and
@@ -156,6 +164,8 @@ Cloudflare Tunnel or any other way to the internet (see
 - **Event log** (`/changes`): the event log of one day, chosen with a date field and filtered by
   group, newest first in pages of 200. Earlier days can be shown as long as their file exists.
   Lines with an unknown format version or broken JSON are skipped and counted.
+- **Help** (`/help`, no login, last menu entry): the user guide from `docs/en/` (Markdown,
+  shipped in the JAR). A German version can later go to `docs/de/`.
 - **Login:** user name and password from `ADMIN_USER`/`ADMIN_PASSWORD`, independent of the MCP
   token. A failed attempt is answered after one second. Sessions end after 30 minutes without
   activity or on logout.

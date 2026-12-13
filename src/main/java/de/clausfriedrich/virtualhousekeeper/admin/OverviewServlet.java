@@ -1,6 +1,8 @@
 package de.clausfriedrich.virtualhousekeeper.admin;
 
 import java.io.IOException;
+import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
@@ -11,12 +13,17 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.stream.Collectors;
 
+import de.clausfriedrich.virtualhousekeeper.VirtualHousekeeperServer.Housekeeper;
 import de.clausfriedrich.virtualhousekeeper.ccu.CcuStatus;
 import de.clausfriedrich.virtualhousekeeper.ccu.CcuSync;
+import de.clausfriedrich.virtualhousekeeper.triggers.TriggerScheduler;
 import de.clausfriedrich.virtualhousekeeper.variables.Variable;
 import de.clausfriedrich.virtualhousekeeper.variables.VariableDefinition;
 import de.clausfriedrich.virtualhousekeeper.variables.VariableRegistry;
+import de.clausfriedrich.virtualhousekeeper.variables.Variables;
 import de.clausfriedrich.virtualhousekeeper.variables.Visibility;
+import de.clausfriedrich.virtualhousekeeper.weather.Forecast;
+import de.clausfriedrich.virtualhousekeeper.weather.WeatherService;
 import de.clausfriedrich.virtualhousekeeper.status.StatusServlet;
 import de.clausfriedrich.virtualhousekeeper.status.SystemStatus;
 import jakarta.servlet.http.HttpServlet;
@@ -25,9 +32,10 @@ import jakarta.servlet.http.HttpServletResponse;
 
 /**
  * {@code GET /}: overview readable without login, meant for the home network only (never route
- * this port through the Cloudflare Tunnel). Shows only public variables, grouped, with their
- * state towards the CCU, and on top the warnings about public variables and whether the CCU is
- * reachable, at the bottom the state of the parts (as {@code /status}). Reloads itself every {@value #REFRESH_SECONDS} seconds. Links to the admin login.
+ * this port through the Cloudflare Tunnel). On top tiles for presence, simulation, weather
+ * forecast and weather station, then today's plan (public variables only), the warnings, the
+ * public variables grouped with their state towards the CCU, at the bottom the state of the parts
+ * (as {@code /status}). Reloads itself every {@value #REFRESH_SECONDS} seconds. Links to the admin login.
  */
 class OverviewServlet extends HttpServlet {
 
@@ -42,7 +50,14 @@ class OverviewServlet extends HttpServlet {
 
 	private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
 
+	private static final DateTimeFormatter HOUR = DateTimeFormatter.ofPattern("HH:mm");
+
+	/** Presence at home, e.g. from a switch at the CCU; an own variable, shown if it exists. */
+	static final String PRESENCE_HOME = "presence.home";
+
 	private final String serverName;
+
+	private final transient Housekeeper housekeeper;
 
 	private final transient VariableRegistry registry;
 
@@ -52,12 +67,13 @@ class OverviewServlet extends HttpServlet {
 
 	private final ZoneId zone;
 
-	OverviewServlet(String serverName, VariableRegistry registry, CcuStatus ccu, SystemStatus status) {
+	OverviewServlet(String serverName, Housekeeper housekeeper, SystemStatus status) {
 		this.serverName = serverName;
-		this.registry = registry;
-		this.ccu = ccu;
+		this.housekeeper = housekeeper;
+		this.registry = housekeeper.registry();
+		this.ccu = housekeeper.ccu();
 		this.status = status;
-		this.zone = ZoneId.systemDefault();
+		this.zone = housekeeper.zone();
 	}
 
 	@Override
@@ -67,25 +83,139 @@ class OverviewServlet extends HttpServlet {
 			.filter(v -> v.definition().visibility() == Visibility.PUBLIC)
 			.toList();
 		String user = AdminFilter.loggedInUser(request);
-		String account = user == null ? "<p><a href=\"/login\">Sign in</a></p>"
+		String account = user == null
+				? "<p><a href=\"/login\">Sign in</a> · <a href=\"" + HelpServlet.PATH + "\">Help</a></p>"
 				: "<p class=\"muted\">Logged in as " + Html.escape(user) + " · <a href=\"" + StartPageServlet.PATH
-						+ "\">Admin</a></p>";
+						+ "\">Admin</a> · <a href=\"" + HelpServlet.PATH + "\">Help</a></p>";
 		Html.send(response, HttpServletResponse.SC_OK, serverName + " – Overview", """
 				<h1>%s</h1>
 				%s
+				%s
+				%s
 				%s%s
-				%s""".formatted(Html.escape(serverName), account, warnings(visible), variables(visible), system()), true,
-				REFRESH_SECONDS);
+				%s""".formatted(Html.escape(serverName), account, tiles(), dayPlan(), warnings(visible),
+				variables(visible), system()), true, REFRESH_SECONDS);
+	}
+
+	// --- tiles --------------------------------------------------------------------------------------
+
+	/** Presence, simulation, weather forecast and weather station. */
+	private String tiles() {
+		LocalDate today = LocalDate.now(zone);
+		StringBuilder html = new StringBuilder("<section class=\"tiles\">\n");
+		// Presence: presence.home and the day status of the calendar, shown together, not merged
+		String home = value(PRESENCE_HOME);
+		String presence = home == null ? "not set" : Boolean.parseBoolean(home) ? "At home" : "Away";
+		String dot = home == null ? "off" : Boolean.parseBoolean(home) ? "ok" : "warn";
+		List<String> dayStatus = housekeeper.calendar() == null ? List.of()
+				: housekeeper.calendar().activeDayStatus(today);
+		html.append(tile("Presence", Html.dot(dot) + Html.escape(presence),
+				dayStatus.isEmpty() ? "No day status today" : "Today: " + String.join(", ", dayStatus)));
+		String simulation = value(Variables.PRESENCE_SIMULATION);
+		boolean running = Boolean.parseBoolean(simulation);
+		html.append(tile("Simulation", Html.dot(running ? "ok" : "off") + (running ? "On" : "Off"),
+				running ? "The presence simulation runs" : "The presence simulation is off"));
+		html.append(forecastTile(today));
+		html.append(stationTile());
+		return html.append("</section>").toString();
+	}
+
+	private String forecastTile(LocalDate today) {
+		WeatherService weather = housekeeper.weather();
+		WeatherService.Status s = weather == null ? null : weather.status();
+		Forecast.Day day = s == null || s.forecast() == null ? null : s.forecast().day(today);
+		if (day == null) {
+			return tile("Weather forecast", Html.dot("off") + "–",
+					s != null && s.error() != null ? "Open-Meteo not readable" : "No forecast");
+		}
+		String temps = (day.minC() == null ? "–" : number(day.minC())) + " / "
+				+ (day.maxC() == null ? "–" : number(day.maxC())) + " °C";
+		String rain = day.rainMm() == null ? "rain unknown" : number(day.rainMm()) + " mm rain";
+		String code = Forecast.describe(day.weatherCode());
+		return tile("Weather forecast", Html.escape(temps),
+				(code.isEmpty() ? "" : code + " · ") + rain + " today");
+	}
+
+	private String stationTile() {
+		WeatherService weather = housekeeper.weather();
+		String station = weather == null ? null : weather.settings().stationVariable();
+		if (station == null) {
+			return tile("Weather station", Html.dot("off") + "–", "No weather station set");
+		}
+		BigDecimal rain = weather.status().stationRainMm();
+		return tile("Weather station", Html.escape(rain == null ? "–" : number(rain) + " mm"),
+				"Rain measured today");
+	}
+
+	private static String tile(String title, String bigHtml, String text) {
+		return "<article><h3>" + Html.escape(title) + "</h3><span class=\"big\">" + bigHtml
+				+ "</span><small class=\"muted\">" + Html.escape(text) + "</small></article>\n";
+	}
+
+	private String value(String key) {
+		return registry.get(key).map(v -> v.value().value()).filter(v -> v != null && !v.isBlank()).orElse(null);
+	}
+
+	private static String number(BigDecimal value) {
+		return value.stripTrailingZeros().toPlainString();
+	}
+
+	/** Today's upcoming switching times of public variables. */
+	private String dayPlan() {
+		if (housekeeper.scheduler() == null) {
+			return "";
+		}
+		Set<String> keys = registry.list()
+			.stream()
+			.filter(v -> v.definition().visibility() == Visibility.PUBLIC)
+			.map(v -> v.definition().key())
+			.collect(Collectors.toSet());
+		LocalDate today = LocalDate.now(zone);
+		List<TriggerScheduler.PlannedAction> plan = housekeeper.scheduler()
+			.status()
+			.plan()
+			.stream()
+			.filter(a -> !a.done() && keys.contains(a.variable())
+					&& LocalDate.ofInstant(a.time(), zone).equals(today))
+			.sorted(Comparator.comparing(TriggerScheduler.PlannedAction::time))
+			.toList();
+		StringBuilder html = new StringBuilder("<h2>Today's plan</h2>\n");
+		if (plan.isEmpty()) {
+			return html.append("<p class=\"muted\">Nothing more planned today.</p>\n").toString();
+		}
+		html.append("<table><tr><th>Time</th><th>Trigger</th><th>Variable</th><th>Value</th></tr>");
+		for (TriggerScheduler.PlannedAction a : plan) {
+			html.append("<tr><td>")
+				.append(Html.escape(HOUR.format(a.time().atZone(zone))))
+				.append("</td><td>")
+				.append(Html.escape(a.triggerName()))
+				.append("</td><td>")
+				.append(Html.escape(a.variable()))
+				.append("</td><td>")
+				.append(Html.escape(a.value()))
+				.append("</td></tr>");
+		}
+		return html.append("</table>\n").toString();
 	}
 
 	/** CCU outage and the warnings about public variables, newest first. */
 	private String warnings(List<Variable> visible) {
-		StringBuilder html = new StringBuilder();
+		StringBuilder html = new StringBuilder("<h2>Warnings</h2>\n");
+		int empty = html.length();
 		if (ccu.enabled() && !ccu.reachable()) {
 			html.append("<p class=\"warning\">The CCU is not reachable")
 				.append(ccu.lastContact() == null ? ""
 						: " (last contact " + Html.escape(TIME.format(ccu.lastContact().atZone(zone))) + ")")
 				.append(".</p>\n");
+		}
+		for (SystemStatus.Check check : status.report().checks()) {
+			if (check.level() != SystemStatus.Level.OK && !"ccu".equals(check.name())) {
+				html.append("<p class=\"warning\">")
+					.append(Html.escape(PART_NAMES.getOrDefault(check.name(), check.name())))
+					.append(": ")
+					.append(Html.escape(check.message()))
+					.append("</p>\n");
+			}
 		}
 		Set<String> keys = visible.stream().map(v -> v.definition().key()).collect(Collectors.toSet());
 		List<CcuSync.Warning> shown = ccu.warnings()
@@ -105,6 +235,9 @@ class OverviewServlet extends HttpServlet {
 					.append("</td></tr>");
 			}
 			html.append("</table>\n");
+		}
+		if (html.length() == empty) {
+			html.append("<p class=\"muted\">No warnings.</p>\n");
 		}
 		return html.toString();
 	}
@@ -157,10 +290,10 @@ class OverviewServlet extends HttpServlet {
 				+ "<th style=\"width:15%\">State</th><th>Details</th></tr>");
 		for (SystemStatus.Check check : report.checks()) {
 			html.append("<tr")
-				.append(check.level() == SystemStatus.Level.OK ? "" : " class=\"warning\"")
 				.append("><td>")
 				.append(Html.escape(PART_NAMES.getOrDefault(check.name(), check.name())))
 				.append("</td><td>")
+				.append(Html.dot(check))
 				.append(Html.escape(check.level().id()))
 				.append("</td><td>")
 				.append(Html.escape(check.message()))

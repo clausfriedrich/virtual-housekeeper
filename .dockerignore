@@ -1,4 +1,4 @@
-# Only pom.xml and src/ are needed to build the image.
+# Only pom.xml, src/ and docs/ (the help shipped in the JAR) are needed to build the image.
 .git
 .gitignore
 .dockerignore
@@ -9,6 +9,7 @@ bin/
 .project
 .env
 *.md
+!docs/**
 Dockerfile
 docker-compose.yml
 .env.example

@@ -2,6 +2,7 @@ package de.clausfriedrich.virtualhousekeeper.admin;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
@@ -229,7 +230,66 @@ class AdminServerTest {
 		String body = get(browser(), httpsBase + "/").body();
 		assertTrue(body.contains("<h2>System</h2>"), body);
 		assertTrue(body.contains("Overall: <strong>warn</strong>"), body);
-		assertTrue(body.contains("<td>Trigger scheduler</td><td>ok</td>"), body);
+		assertTrue(body.contains("<td>Trigger scheduler</td><td><span class=\"dot ok\"></span>ok</td>"), body);
+	}
+
+	@Test
+	void overviewShowsTilesPlanAndHelpLink() throws Exception {
+		String body = get(browser(), httpsBase + "/").body();
+		assertTrue(body.contains("<h3>Presence</h3>"), body);
+		assertTrue(body.contains("<h3>Simulation</h3>"), body);
+		assertTrue(body.contains("<h3>Weather forecast</h3>"), body);
+		assertTrue(body.contains("<h3>Weather station</h3>"), body);
+		assertTrue(body.contains("<h2>Today's plan</h2>"), body);
+		assertTrue(body.contains("<h2>Warnings</h2>"), body);
+		assertTrue(body.contains("href=\"/help\""), body);
+		assertTrue(body.contains("<link rel=\"stylesheet\" href=\"/assets/pico.min.css\">"), body);
+		assertFalse(body.contains("class=\"layout\""), "no admin menu without login");
+	}
+
+	@Test
+	void picoCssIsServedWithoutLogin() throws Exception {
+		HttpResponse<String> css = get(browser(), httpsBase + "/assets/pico.min.css");
+		assertEquals(200, css.statusCode());
+		assertTrue(css.body().contains("Pico CSS"), "the shipped file");
+		assertEquals("text/css;charset=utf-8", css.headers().firstValue("Content-Type").orElse("").toLowerCase());
+		assertEquals(404, get(browser(), httpsBase + "/assets/other.css").statusCode());
+		assertNotEquals(200, get(browser(), httpsBase + "/assets/../docs/en/index.md").statusCode());
+	}
+
+	@Test
+	void helpIsReadableWithoutLoginAndShowsTheMenuAfterLogin() throws Exception {
+		HttpResponse<String> index = get(browser(), httpsBase + "/help");
+		assertEquals(200, index.statusCode());
+		assertTrue(index.body().contains("<h1>Help</h1>"), index.body());
+		assertTrue(index.body().contains("href=\"/help/calendar\""), "links between the pages: " + index.body());
+		assertTrue(index.body().contains("<table>"), "tables are rendered");
+		HttpResponse<String> page = get(browser(), httpsBase + "/help/calendar");
+		assertEquals(200, page.statusCode());
+		assertTrue(page.body().contains("<h1>Calendar</h1>"), page.body());
+		assertEquals(404, get(browser(), httpsBase + "/help/nothing").statusCode());
+		assertNotEquals(200, get(browser(), httpsBase + "/help/..%2Fpom").statusCode());
+
+		HttpClient client = browser();
+		login(client, USER, PASSWORD);
+		String body = get(client, httpsBase + "/help/calendar").body();
+		assertTrue(body.contains("class=\"layout\""), body);
+		assertTrue(body.contains("<a href=\"/help\" aria-current=\"page\">Help</a>"), body);
+		assertFalse(body.contains("<a href=\"/calendar\" aria-current"), body);
+	}
+
+	@Test
+	void adminPagesHaveSidebarAndTopBar() throws Exception {
+		HttpClient client = browser();
+		login(client, USER, PASSWORD);
+		String body = get(client, httpsBase + "/variables").body();
+		assertTrue(body.contains("<a href=\"/variables\" aria-current=\"page\">Variables</a>"), body);
+		assertTrue(body.contains("<label for=\"menu-toggle\""), "menu button for phones");
+		assertTrue(body.contains("<header class=\"topbar\">"), body);
+		assertTrue(body.contains("CCU</span>"), body);
+		assertTrue(body.contains("Log out"), body);
+		String start = get(client, httpsBase + "/admin").body();
+		assertTrue(start.contains("<a href=\"/admin\" aria-current=\"page\">Start</a>"), start);
 	}
 
 	@Test

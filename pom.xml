@@ -33,6 +33,7 @@
     <reactor.version>3.9.0</reactor.version>
     <!-- Jetty 12.1 "ee11" implements Servlet 6.1, the API the SDK's HTTP transport is built against -->
     <jetty.version>12.1.15</jetty.version>
+    <commonmark.version>0.33.0</commonmark.version>
     <junit.version>6.1.3</junit.version>
   </properties>
 
@@ -97,6 +98,18 @@
       <version>${logback.version}</version>
     </dependency>
 
+    <!-- Markdown to HTML for the help pages (docs/ in the JAR) -->
+    <dependency>
+      <groupId>org.commonmark</groupId>
+      <artifactId>commonmark</artifactId>
+      <version>${commonmark.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>org.commonmark</groupId>
+      <artifactId>commonmark-ext-gfm-tables</artifactId>
+      <version>${commonmark.version}</version>
+    </dependency>
+
     <!-- Tests (build time only, not in the final JAR) -->
     <dependency>
       <groupId>org.junit.jupiter</groupId>
@@ -106,6 +119,16 @@
   </dependencies>
 
   <build>
+    <!-- The help (docs/) is shipped in the JAR and shown under /help -->
+    <resources>
+      <resource>
+        <directory>src/main/resources</directory>
+      </resource>
+      <resource>
+        <directory>docs</directory>
+        <targetPath>docs</targetPath>
+      </resource>
+    </resources>
     <!--
       pluginManagement pins the plugin versions. Without it, Maven uses default
       versions that can differ between Maven versions.

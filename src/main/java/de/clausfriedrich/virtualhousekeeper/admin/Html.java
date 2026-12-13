@@ -1,35 +1,89 @@
 package de.clausfriedrich.virtualhousekeeper.admin;
 
 import java.io.IOException;
+import java.util.List;
+
+import de.clausfriedrich.virtualhousekeeper.status.SystemStatus;
 
 import jakarta.servlet.http.HttpServletResponse;
 
-/** Small helpers for the HTML pages of the admin interface. No scripts, only inline CSS. */
+/**
+ * Small helpers for the HTML pages: Pico CSS from {@code /assets} plus a little inline CSS, no
+ * scripts. Admin pages get a sidebar (a menu button on small screens) and a top bar with the
+ * connections and open warnings.
+ */
 final class Html {
 
 	private static final String STYLE = """
-			body{font-family:system-ui,sans-serif;max-width:40rem;margin:3rem auto;padding:0 1rem;color:#222}
-			body.wide{max-width:80rem}
-			h1{font-size:1.4rem}
-			nav a{margin-right:1rem}
-			label{display:block;margin:.8rem 0 .2rem}
-			label.check{display:flex;gap:.5rem;align-items:center}
-			input,select,textarea{font:inherit;padding:.4rem;width:100%;box-sizing:border-box}
-			fieldset{border:1px solid #ddd;margin:1rem 0;padding:.5rem 1rem}
-			.row{display:flex;gap:.5rem;flex-wrap:wrap}
+			:root{--pico-font-size:100%}
+			body>main.page{max-width:44rem;padding:1.5rem 1rem}
+			body.wide>main.page{max-width:90rem}
+			h1{font-size:1.6rem;margin-bottom:1rem}
+			h2{font-size:1.25rem;margin-top:1.5rem}
+			.row{display:flex;gap:.75rem;flex-wrap:wrap}
 			.row>*{flex:1;min-width:8rem}
 			.inline{display:inline}
-			input[type=checkbox]{width:auto}
-			table{border-collapse:collapse;width:100%}
-			th,td{border-bottom:1px solid #ddd;padding:.3rem .4rem;text-align:left;vertical-align:top}
-			td input,td select{padding:.2rem;min-width:4rem}
-			button{font:inherit;padding:.4rem 1rem;margin-top:1rem}
-			.error{color:#b00020}
-			.ok{color:#1b5e20}
-			.muted{color:#666}
-			.warning{color:#8a4b00;background:#fff4e5;padding:.4rem .6rem}""";
+			label.check{display:flex;gap:.5rem;align-items:center}
+			td input,td select{margin-bottom:0;padding:.25rem .5rem;min-width:4rem;height:auto}
+			table{font-size:.95rem}
+			.error{color:var(--pico-del-color)}
+			.ok{color:var(--pico-ins-color)}
+			.muted{color:var(--pico-muted-color)}
+			.warning{color:#8a4b00;background:#fff4e5;padding:.4rem .6rem;border-radius:var(--pico-border-radius)}
+			@media (prefers-color-scheme:dark){.warning{color:#ffcc80;background:#3e2a10}}
+			tr.warning td{background:inherit;color:inherit}
+			.dot{display:inline-block;width:.7rem;height:.7rem;border-radius:50%;margin-right:.35rem;vertical-align:baseline;background:#9e9e9e}
+			.dot.ok{background:#2e7d32}.dot.warn{background:#f9a825}.dot.down{background:#c62828}.dot.off{background:#9e9e9e}
+			.layout{display:grid;grid-template-columns:15rem 1fr;min-height:100vh}
+			.layout>aside{border-right:1px solid var(--pico-muted-border-color);padding:1rem}
+			.layout>aside .brand{font-weight:bold;display:block;margin-bottom:.5rem}
+			.layout>aside nav.side ul{display:block;padding:0;margin:0}
+			.layout>aside nav.side li{display:block;padding:.15rem 0;list-style:none}
+			.layout>aside nav.side a[aria-current]{font-weight:bold;text-decoration:underline}
+			.layout>aside form{margin-top:1rem;font-size:.9rem}
+			.layout>aside form button{padding:.3rem .8rem;width:auto}
+			#menu-toggle,label.menu-button{display:none}
+			.content{min-width:0}
+			.topbar{display:flex;gap:1.25rem;flex-wrap:wrap;align-items:center;padding:.6rem 1.5rem;border-bottom:1px solid var(--pico-muted-border-color);font-size:.9rem}
+			.topbar .warnings{margin-left:auto}
+			.content>main{padding:1.5rem;max-width:44rem}
+			body.wide .content>main{max-width:90rem}
+			@media (max-width:768px){
+			.layout{grid-template-columns:1fr}
+			.layout>aside{border-right:none;border-bottom:1px solid var(--pico-muted-border-color)}
+			label.menu-button{display:inline-block;cursor:pointer;margin:0}
+			.layout>aside nav.side,.layout>aside form{display:none}
+			#menu-toggle:checked~nav.side,#menu-toggle:checked~form{display:block}
+			.content>main{padding:1rem}
+			.topbar{padding:.5rem 1rem}}
+			.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(13rem,1fr));gap:1rem;margin-bottom:1rem}
+			.tiles>article{margin:0;padding:1rem}
+			.tiles h3{font-size:1rem;margin-bottom:.4rem}
+			.tiles .big{font-size:1.5rem;font-weight:bold;display:block}""";
+
+	/** The pages of the admin menu, in this order. */
+	private static final List<String[]> MENU = List.of(new String[] { "/", "Overview" },
+			new String[] { "/admin", "Start" }, new String[] { "/variables", "Variables" },
+			new String[] { "/calendar", "Calendar" }, new String[] { "/weather", "Weather" },
+			new String[] { "/triggers", "Triggers" }, new String[] { "/cameras", "Cameras" },
+			new String[] { "/settings", "Settings" }, new String[] { "/changes", "Event log" },
+			new String[] { "/help", "Help" });
+
+	/** The connections shown in the top bar: check name and label. */
+	private static final List<String[]> CONNECTIONS = List.of(new String[] { "ccu", "CCU" },
+			new String[] { "historian", "CCU-Historian" }, new String[] { "openMeteo", "Open-Meteo" });
+
+	/** Marks the navigation in a body; {@link #send} turns it into the sidebar layout. */
+	private static final char MARK = '\u0000';
+
+	/** Source of the top bar; set once by {@link AdminServer}. */
+	private static volatile SystemStatus status;
 
 	private Html() {
+	}
+
+	static void useStatus(SystemStatus systemStatus) {
+		status = systemStatus;
 	}
 
 	static void send(HttpServletResponse response, int status, String title, String body) throws IOException {
@@ -45,7 +99,7 @@ final class Html {
 	/**
 	 * Like {@link #send(HttpServletResponse, int, String, String, boolean)}; with
 	 * {@code refreshSeconds} &gt; 0 the browser reloads the page after that many seconds
-	 * (meta refresh, works without scripts).
+	 * (meta refresh, works without scripts). A body with {@link #nav(String)} gets the admin layout.
 	 */
 	static void send(HttpServletResponse response, int status, String title, String body, boolean wide,
 			int refreshSeconds) throws IOException {
@@ -58,7 +112,9 @@ final class Html {
 				<head>
 				<meta charset="utf-8">
 				<meta name="viewport" content="width=device-width, initial-scale=1">
+				<meta name="color-scheme" content="light dark">
 				%s<title>%s</title>
+				<link rel="stylesheet" href="%s">
 				<style>%s</style>
 				</head>
 				<body%s>
@@ -66,17 +122,97 @@ final class Html {
 				</body>
 				</html>
 				""".formatted(refreshSeconds > 0 ? "<meta http-equiv=\"refresh\" content=\"" + refreshSeconds + "\">\n" : "",
-				escape(title), STYLE, wide ? " class=\"wide\"" : "", body));
+				escape(title), AssetServlet.PICO, STYLE, wide ? " class=\"wide\"" : "", layout(title, body)));
 	}
 
-	/** Navigation between the pages of the admin interface, with the logout button. */
-	static String nav(String user) {
+	/** Puts a body with navigation into sidebar, top bar and main part; others into a plain main part. */
+	private static String layout(String title, String body) {
+		int start = body.indexOf(MARK);
+		int end = start < 0 ? -1 : body.indexOf(MARK, start + 1);
+		if (end < 0) {
+			return "<main class=\"container page\">\n" + body + "\n</main>";
+		}
+		String user = body.substring(start + 1, end);
+		String rest = body.substring(0, start) + body.substring(end + 1);
+		String page = title.contains(" – ") ? title.substring(title.lastIndexOf(" – ") + 3) : title;
+		StringBuilder menu = new StringBuilder();
+		for (String[] item : MENU) {
+			boolean current = item[1].equals(page) || "Start".equals(item[1]) && "Configuration".equals(page)
+					|| "Help".equals(item[1]) && page.startsWith("Help");
+			menu.append("<li><a href=\"")
+				.append(item[0])
+				.append('"')
+				.append(current ? " aria-current=\"page\"" : "")
+				.append('>')
+				.append(item[1])
+				.append("</a></li>");
+		}
 		return """
-				<nav><a href="/">Overview</a><a href="/admin">Start</a><a href="/variables">Variables</a><a href="/calendar">Calendar</a><a href="/weather">Weather</a><a href="/triggers">Triggers</a><a href="/cameras">Cameras</a><a href="/settings">Settings</a>\
-				<a href="/changes">Event log</a></nav>
+				<div class="layout">
+				<aside>
+				<span class="brand">Virtual Housekeeper</span>
+				<input type="checkbox" id="menu-toggle"><label for="menu-toggle" class="menu-button" role="button">☰ Menu</label>
+				<nav class="side"><ul>%s</ul></nav>
 				<form method="post" action="/logout">
-				<p class="muted">Logged in as %s <button type="submit">Log out</button></p>
-				</form>""".formatted(escape(user));
+				<p class="muted">Logged in as %s<br><button type="submit" class="secondary outline">Log out</button></p>
+				</form>
+				</aside>
+				<div class="content">
+				%s
+				<main>
+				%s
+				</main>
+				</div>
+				</div>""".formatted(menu, escape(user), topBar(), rest);
+	}
+
+	/** Connections to CCU, CCU-Historian and Open-Meteo, and the number of open warnings. */
+	static String topBar() {
+		SystemStatus s = status;
+		if (s == null) {
+			return "";
+		}
+		SystemStatus.Report report = s.report();
+		StringBuilder html = new StringBuilder("<header class=\"topbar\">");
+		for (String[] connection : CONNECTIONS) {
+			report.checks()
+				.stream()
+				.filter(c -> c.name().equals(connection[0]))
+				.findFirst()
+				.ifPresent(c -> html.append("<span title=\"")
+					.append(escape(c.message()))
+					.append("\">")
+					.append(dot(c))
+					.append(connection[1])
+					.append("</span>"));
+		}
+		long open = report.checks().stream().filter(c -> c.level() != SystemStatus.Level.OK).count();
+		html.append("<a class=\"warnings\" href=\"/\">")
+			.append(open == 0 ? "<span class=\"dot ok\"></span>No warnings"
+					: "<span class=\"dot warn\"></span>" + open + (open == 1 ? " warning" : " warnings"))
+			.append("</a></header>");
+		return html.toString();
+	}
+
+	/** A coloured dot for a check: green ok, yellow warn, red down, grey not configured. */
+	static String dot(SystemStatus.Check check) {
+		String css = switch (check.level()) {
+			case OK -> check.message().contains("not configured") || check.message().startsWith("no location")
+					? "off" : "ok";
+			case WARN -> "warn";
+			case DOWN -> "down";
+		};
+		return dot(css);
+	}
+
+	/** A coloured dot: {@code ok}, {@code warn}, {@code down} or {@code off}. */
+	static String dot(String css) {
+		return "<span class=\"dot " + css + "\"></span>";
+	}
+
+	/** Marks the page as admin page: {@link #send} builds the sidebar with the logout button from it. */
+	static String nav(String user) {
+		return MARK + (user == null ? "" : user) + MARK;
 	}
 
 	/** A message paragraph, or an empty string if there is none. */
