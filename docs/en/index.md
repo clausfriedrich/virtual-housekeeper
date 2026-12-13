@@ -1,0 +1,38 @@
+# Help
+
+The virtual housekeeper switches **variables** at the right times: by triggers, by a calendar, by
+camera events, by the weather and by the AI (Claude over MCP). The housekeeper never switches a
+device itself. Variables that are sent to the CCU become CCU system variables, and your CCU
+programs switch the lights, shutters or valves.
+
+**Basic rule:** planned triggers simply run. Everything else (calendar, conditions, weather,
+CCU-Historian) is optional. If extra information cannot be reached, a trigger runs as it was
+planned.
+
+## Contents
+
+- [Getting started](getting-started.md): first setup, variables, the CCU program
+- [Presence simulation](presence-simulation.md): triggers, random times and pauses, holiday
+- [Calendar](calendar.md): day status, trigger entries, planning at 18:00
+- [Conditions and weather](conditions-and-weather.md): conditions, CCU-Historian values, rain logic, irrigation
+- [Cameras](cameras.md): variables from camera events
+- [AI and MCP](ai-and-mcp.md): what the AI may do and how to allow it
+- [Overview, status and logs](monitoring.md): what the pages show, warnings, log files
+
+## The pages at a glance
+
+| Page | What it is for |
+|---|---|
+| Overview | Presence, simulation, weather, today's plan and warnings; readable without login |
+| Start | Version, MCP access, CCU connection |
+| Variables | All variables, which the AI may set and which go to the CCU; own variables |
+| Calendar | The calendar entries and what each means; new entries from presets |
+| Weather | Forecast, rain balance, settings of the rain logic |
+| Triggers | The triggers, today's switching times, the last actions |
+| Cameras | Cameras, camera types and which variable an event sets |
+| Settings | Switches for the AI, day status names, time zone |
+| Event log | Every change of a variable, per day |
+
+The bar on top of the admin pages shows the connections to the CCU, the CCU-Historian and
+Open-Meteo (green: fine, yellow: warning, red: down, grey: not configured) and the number of open
+warnings. On a phone the menu opens with the **Menu** button.

@@ -267,6 +267,21 @@ class VariablesServlet extends HttpServlet {
 			.orElse("not checked yet");
 	}
 
+	/** Coloured dot for the CCU state; empty if the variable is not sent to the CCU. */
+	private String ccuDot(Variable v) {
+		if (!v.settings().sendToCcu()) {
+			return "";
+		}
+		if (!ccu.enabled()) {
+			return Html.dot("off");
+		}
+		return Html.dot(ccu.status(v.definition().key()).map(s -> switch (s.state()) {
+			case SYNCHRONIZED -> "ok";
+			case NOT_SYNCHRONIZED -> "warn";
+			case ERROR -> "down";
+		}).orElse("off"));
+	}
+
 	private String row(Variable v, Row row) {
 		VariableDefinition d = v.definition();
 		String key = Html.escape(d.key());
@@ -281,7 +296,7 @@ class VariablesServlet extends HttpServlet {
 				<td><input name="%s%s" value="%s" aria-label="Fallback value of %s"></td>\
 				<td><input name="%s%s" value="%s" inputmode="numeric" aria-label="Expiry minutes of %s"></td></tr>
 				""".formatted(key, Html.escape(d.group()), Html.escape(d.description()), Html.escape(type),
-				Html.escape(v.displayValue()), Html.escape(ccuState(v)),
+				Html.escape(v.displayValue()), ccuDot(v) + Html.escape(ccuState(v)),
 				AI, key, key, Html.checked(row.aiMaySet()), d.aiMaySetAllowed() ? "" : " disabled",
 				CCU, key, key, Html.checked(row.sendToCcu()), d.writable() ? "" : " disabled",
 				CCU_NAME, key, Html.escape(row.ccuName()), key, key,

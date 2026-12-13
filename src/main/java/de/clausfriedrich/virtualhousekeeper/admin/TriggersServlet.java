@@ -213,9 +213,9 @@ class TriggersServlet extends HttpServlet {
 		StringBuilder rows = new StringBuilder();
 		for (Trigger t : housekeeper.triggers().list()) {
 			rows.append("""
-					<tr><td><a href="%s?edit=%s">%s</a>%s</td><td>%s</td><td>%s</td><td>%s → %s</td><td>%s</td>\
+					<tr><td>%s<a href="%s?edit=%s">%s</a>%s</td><td>%s</td><td>%s</td><td>%s → %s</td><td>%s</td>\
 					<td>%s</td><td>%s</td><td>%s</td></tr>
-					""".formatted(PATH, Html.escape(t.id()), Html.escape(t.name()),
+					""".formatted(Html.dot(t.active() ? "ok" : "off"), PATH, Html.escape(t.id()), Html.escape(t.name()),
 					t.active() ? "" : " <span class=\"muted\">(inactive)</span>", Html.escape(t.describeWeekdays()),
 					Html.escape(t.variable()), Html.escape(t.value()), Html.escape(t.endValue()),
 					Html.escape(t.start().describe()), Html.escape(t.end().describe()),
