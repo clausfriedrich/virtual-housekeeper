@@ -11,7 +11,10 @@ public enum ChangeSource {
 	TRIGGER,
 
 	/** A camera detection (or its hold time running out). */
-	CAMERA;
+	CAMERA,
+
+	/** An all-day entry of the calendar (day status). */
+	CALENDAR;
 
 	/** The name as written to the event log, e.g. {@code "ai"}. */
 	public String id() {

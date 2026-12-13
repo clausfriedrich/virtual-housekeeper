@@ -46,11 +46,11 @@ class TriggersServlet extends HttpServlet {
 			Set<DayOfWeek> weekdays, String variable, String value, String endValue, String startKind,
 			String startTime, String startOffset, String startRandom, String endKind, String endTime, String endOffset,
 			String endRandom, boolean pauses, String minOn, String maxOn, String minPause, String maxPause,
-			String conditions) {
+			String conditions, boolean calendar) {
 
 		static Form empty() {
 			return new Form("", "", true, false, true, EnumSet.allOf(DayOfWeek.class), "", "true", "", "sunset",
-					"", "0", "0", "time", "22:30", "0", "0", false, "20", "60", "5", "15", "");
+					"", "0", "0", "time", "22:30", "0", "0", false, "20", "60", "5", "15", "", false);
 		}
 
 		static Form of(Trigger t) {
@@ -62,7 +62,7 @@ class TriggersServlet extends HttpServlet {
 					Integer.toString(t.end().randomMinutes()), p != null, p == null ? "20" : text(p.minOnMinutes()),
 					p == null ? "60" : text(p.maxOnMinutes()), p == null ? "5" : text(p.minPauseMinutes()),
 					p == null ? "15" : text(p.maxPauseMinutes()),
-					String.join("\n", t.conditions().stream().map(Condition::toString).toList()));
+					String.join("\n", t.conditions().stream().map(Condition::toString).toList()), t.calendar());
 		}
 
 		static Form of(HttpServletRequest r) {
@@ -77,7 +77,7 @@ class TriggersServlet extends HttpServlet {
 					p(r, "variable"), p(r, "value"), p(r, "endValue"), p(r, "startKind"), p(r, "startTime"),
 					p(r, "startOffset"), p(r, "startRandom"), p(r, "endKind"), p(r, "endTime"), p(r, "endOffset"),
 					p(r, "endRandom"), r.getParameter("pauses") != null, p(r, "minOn"), p(r, "maxOn"),
-					p(r, "minPause"), p(r, "maxPause"), p(r, "conditions"));
+					p(r, "minPause"), p(r, "maxPause"), p(r, "conditions"), r.getParameter("calendar") != null);
 		}
 
 		Trigger toTrigger(String newId) {
@@ -86,7 +86,7 @@ class TriggersServlet extends HttpServlet {
 					timePoint("end", endKind, endTime, endOffset, endRandom),
 					pauses ? new Pauses(number("shortest on phase", minOn), number("longest on phase", maxOn),
 							number("shortest pause", minPause), number("longest pause", maxPause)) : null,
-					Condition.parseLines(conditions));
+					Condition.parseLines(conditions), calendar);
 		}
 
 		private static TimePoint timePoint(String what, String kind, String time, String offset, String random) {
@@ -234,7 +234,8 @@ class TriggersServlet extends HttpServlet {
 
 	private static String switches(Trigger t) {
 		List<String> parts = new ArrayList<>();
-		parts.add(t.onlyDuringSimulation() ? "only during simulation" : "always");
+		parts.add(t.calendar() ? "calendar entries 'TR: " + t.name() + "'"
+				: t.onlyDuringSimulation() ? "only during simulation" : "always");
 		t.conditions().forEach(c -> parts.add("if " + c));
 		return Html.escape(String.join(", ", parts));
 	}
@@ -306,6 +307,12 @@ class TriggersServlet extends HttpServlet {
 				<label class="check"><input type="checkbox" name="active"%s> Active</label>
 				<label class="check"><input type="checkbox" name="onlyDuringSimulation"%s> \
 				Only during the presence simulation</label>
+				<label class="check"><input type="checkbox" name="calendar"%s> \
+				Calendar trigger: switches only at the times of calendar entries 'TR: name'</label>
+				<p class="muted">A calendar trigger needs a status variable as condition, e.g. \
+				<code>presence.simulation on</code>. Its own times and weekdays below are the standard from which the \
+				housekeeper plans the next day at 18:00; offset, random scatter, pauses and conditions also apply \
+				to the times of an entry. Without an entry it rests.</p>
 				<label class="check"><input type="checkbox" name="aiMayEdit"%s> \
 				The AI may edit times and values (stored for later; no MCP tool edits triggers yet)</label>
 				<fieldset><legend>Weekdays (the day the window starts)</legend><div class="row">%s</div></fieldset>
@@ -334,7 +341,8 @@ class TriggersServlet extends HttpServlet {
 				</form>
 				%s""".formatted(existing ? "Edit trigger " + Html.escape(f.name()) : "New trigger", PATH,
 				Html.escape(f.id()), Html.escape(f.name()), Html.checked(f.active()),
-				Html.checked(f.onlyDuringSimulation()), Html.checked(f.aiMayEdit()), days, variables,
+				Html.checked(f.onlyDuringSimulation()), Html.checked(f.calendar()), Html.checked(f.aiMayEdit()), days,
+				variables,
 				Html.escape(f.value()), Html.escape(f.endValue()),
 				timeFields("start", "Start", f.startKind(), f.startTime(), f.startOffset(), f.startRandom()),
 				timeFields("end", "End", f.endKind(), f.endTime(), f.endOffset(), f.endRandom()),

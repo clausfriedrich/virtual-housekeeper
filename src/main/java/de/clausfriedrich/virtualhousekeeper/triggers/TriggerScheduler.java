@@ -8,6 +8,10 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.Deque;
+import java.util.EnumSet;
+import java.util.HashSet;
+import java.util.Set;
+import java.time.DayOfWeek;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -80,8 +84,17 @@ public final class TriggerScheduler implements AutoCloseable {
 		/** Why the window switches nothing any more (a condition failed), {@code null} while it may. */
 		String aborted;
 
-		PlannedWindow(DayPlanner.Window window) {
+		/** The calendar entry of a calendar trigger's window, {@code null} for a normal window. */
+		final String slotKey;
+
+		PlannedWindow(DayPlanner.Window window, String slotKey) {
 			this.window = window;
+			this.slotKey = slotKey;
+		}
+
+		/** How the window appears in the hold rule. */
+		String holder() {
+			return "trigger " + trigger().id() + (slotKey == null ? "" : " (" + slotKey + ")");
 		}
 
 		Trigger trigger() {
@@ -120,6 +133,8 @@ public final class TriggerScheduler implements AutoCloseable {
 	private final RandomGenerator random;
 
 	private final ConditionValues conditionValues;
+
+	private CalendarSlots calendar = CalendarSlots.NONE;
 
 	/** Windows of the planned days, key: start date. */
 	private final Map<LocalDate, List<PlannedWindow>> windows = new LinkedHashMap<>();
@@ -164,6 +179,15 @@ public final class TriggerScheduler implements AutoCloseable {
 		triggers.addListener(this::triggerChanged);
 	}
 
+	/**
+	 * Connects the calendar; call before {@link #start()}. Calendar triggers then switch at the
+	 * times of their entries, and a change of the entries is applied at once.
+	 */
+	public synchronized void useCalendar(CalendarSlots slots) {
+		this.calendar = slots;
+		slots.addListener(this::calendarChanged);
+	}
+
 	/** Plans yesterday and today, brings running windows to their state and starts the clock tick. */
 	public synchronized void start() {
 		tick();
@@ -194,7 +218,7 @@ public final class TriggerScheduler implements AutoCloseable {
 	}
 
 	/** Plans new days and carries out the actions that are due. Called by the clock tick and the tests. */
-	synchronized void tick() {
+	public synchronized void tick() {
 		Instant now = clock.instant();
 		LocalDate today = LocalDate.ofInstant(now, zone);
 		windows.keySet().removeIf(date -> date.isBefore(today.minusDays(1)));
@@ -277,7 +301,7 @@ public final class TriggerScheduler implements AutoCloseable {
 				// A window that is switched on right now is switched off; the new plan may switch it on again.
 				Optional<DayPlanner.Action> current = w.currentAction(now);
 				if (w.running(now) && current.isPresent() && current.get().kind().on() && allowed(w.trigger())) {
-					set(w.trigger(), false, "end (trigger changed)", now);
+					set(w, false, "end (trigger changed)", now);
 				}
 			}
 			problems.get(entry.getKey()).removeIf(p -> p.triggerId().equals(id));
@@ -295,8 +319,73 @@ public final class TriggerScheduler implements AutoCloseable {
 		}
 	}
 
-	/** Plans the window of a trigger on a day and brings it to its current state. */
+	/**
+	 * Plans a trigger on a day: a normal trigger by its own times and weekdays, a calendar trigger
+	 * once for each of its calendar entries starting that day.
+	 */
 	private void plan(Trigger trigger, LocalDate date, Instant now) {
+		if (!trigger.calendar()) {
+			planWindow(trigger, date, null, now);
+			return;
+		}
+		for (CalendarSlots.Slot slot : calendar.slots(date)) {
+			if (slot.triggerId().equals(trigger.id())) {
+				planSlot(trigger, slot, date, now);
+			}
+		}
+	}
+
+	/**
+	 * The entry's times replace start and end of the trigger; its offset, random scatter, pauses
+	 * and conditions stay. The weekdays do not count for an entry.
+	 */
+	private void planSlot(Trigger trigger, CalendarSlots.Slot slot, LocalDate date, Instant now) {
+		TimePoint start = new TimePoint(TimePoint.Kind.TIME, slot.start().atZone(zone).toLocalTime(),
+				trigger.start().offsetMinutes(), trigger.start().randomMinutes());
+		TimePoint end = new TimePoint(TimePoint.Kind.TIME, slot.end().atZone(zone).toLocalTime(),
+				trigger.end().offsetMinutes(), trigger.end().randomMinutes());
+		planWindow(trigger.withTimes(start, end, EnumSet.allOf(DayOfWeek.class)), date, slot.key(), now);
+	}
+
+	/** After the calendar entries changed: windows of removed entries end, new entries are planned. */
+	private synchronized void calendarChanged() {
+		Instant now = clock.instant();
+		for (Map.Entry<LocalDate, List<PlannedWindow>> entry : windows.entrySet()) {
+			LocalDate date = entry.getKey();
+			List<CalendarSlots.Slot> slots = calendar.slots(date);
+			Set<String> keys = new HashSet<>();
+			slots.forEach(slot -> keys.add(slot.triggerId() + "|" + slot.key()));
+			List<PlannedWindow> list = entry.getValue();
+			Set<String> existing = new HashSet<>();
+			for (PlannedWindow w : List.copyOf(list)) {
+				if (w.slotKey == null) {
+					continue;
+				}
+				String key = w.trigger().id() + "|" + w.slotKey;
+				if (keys.contains(key)) {
+					existing.add(key);
+					continue;
+				}
+				list.remove(w);
+				Optional<DayPlanner.Action> current = w.currentAction(now);
+				if (w.running(now) && current.isPresent() && current.get().kind().on() && w.aborted == null
+						&& allowed(w.trigger())) {
+					set(w, false, "end (calendar entry removed)", now);
+				}
+			}
+			for (CalendarSlots.Slot slot : slots) {
+				if (existing.contains(slot.triggerId() + "|" + slot.key())) {
+					continue;
+				}
+				triggers.get(slot.triggerId())
+					.filter(Trigger::calendar)
+					.ifPresent(t -> planSlot(t, slot, date, now));
+			}
+		}
+	}
+
+	/** Plans the window of a trigger on a day and brings it to its current state. */
+	private void planWindow(Trigger trigger, LocalDate date, String slotKey, Instant now) {
 		String blocked = Variables.blockedTarget(trigger.variable());
 		if (blocked != null && trigger.active()) {
 			problems.get(date).add(new Problem(trigger.id(), trigger.name(), date, blocked));
@@ -313,7 +402,7 @@ public final class TriggerScheduler implements AutoCloseable {
 			log.warn("Trigger '{}' cannot be planned for {}: {}", trigger.id(), date, message);
 			return;
 		}
-		PlannedWindow w = new PlannedWindow(result.get().window().get());
+		PlannedWindow w = new PlannedWindow(result.get().window().get(), slotKey);
 		List<DayPlanner.Action> actions = w.window.actions();
 		while (w.next < actions.size() && !actions.get(w.next).time().isAfter(now)) {
 			w.next++;
@@ -346,7 +435,7 @@ public final class TriggerScheduler implements AutoCloseable {
 					execute(w, current.get(), now);
 				}
 				else if (current.get().kind().on()) {
-					set(w.trigger(), false, "end (simulation stopped)", now);
+					set(w, false, "end (simulation stopped)", now);
 				}
 			}
 		}
@@ -374,7 +463,7 @@ public final class TriggerScheduler implements AutoCloseable {
 				return;
 			}
 		}
-		set(trigger, action.kind().on(), kind, now);
+		set(w, action.kind().on(), kind, now);
 	}
 
 	/**
@@ -396,7 +485,7 @@ public final class TriggerScheduler implements AutoCloseable {
 				if (failed != null) {
 					w.aborted = "condition no longer met (" + failed + ")";
 					log.info("Trigger '{}' ends early: condition no longer met ({})", w.trigger().id(), failed);
-					set(w.trigger(), false, "end (" + w.aborted + ")", now);
+					set(w, false, "end (" + w.aborted + ")", now);
 				}
 			}
 		}
@@ -444,10 +533,11 @@ public final class TriggerScheduler implements AutoCloseable {
 	 * Sets the value ({@code on}) or the end value. The shared hold rule applies: setting the value
 	 * holds the variable, the end value is set only when no other trigger or camera still holds it.
 	 */
-	private void set(Trigger trigger, boolean on, String kind, Instant now) {
+	private void set(PlannedWindow w, boolean on, String kind, Instant now) {
+		Trigger trigger = w.trigger();
 		String value = on ? trigger.value() : trigger.endValue();
 		VariableHolds holds = registry.holds();
-		String holder = holder(trigger);
+		String holder = w.holder();
 		if (on) {
 			holds.hold(trigger.variable(), holder);
 		}
@@ -468,11 +558,6 @@ public final class TriggerScheduler implements AutoCloseable {
 					e.getMessage());
 			record(trigger, value, kind, "error: " + e.getMessage(), now);
 		}
-	}
-
-	/** How a trigger appears in the hold rule. */
-	static String holder(Trigger trigger) {
-		return "trigger " + trigger.id();
 	}
 
 	private boolean allowed(Trigger trigger) {

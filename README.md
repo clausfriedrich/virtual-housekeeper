@@ -18,6 +18,8 @@ The housekeeper logic itself is still to come; the variable registry it builds o
 | `stop_presence_simulation` | Sets `presence.simulation` to false; running simulation windows get their end value at once |
 | `get_presence_simulation_status` | Whether the simulation runs, today's planned switching times, the last actions, triggers that could not be planned |
 | `list_triggers` | All triggers with weekdays, target variable, start, end and pauses |
+| `list_calendar_entries` | The calendar entries from yesterday to the day after tomorrow with what each means, the calendar triggers, day status names and warnings |
+| `create_calendar_entry`, `update_calendar_entry`, `delete_calendar_entry` | Change the calendar; the tool writes the title and marks the entry as planned by the AI. Need "The AI may write to the calendar" |
 | `get_logs` | Last lines of the operations log, the event log (per day) or the raw camera log, filtered by level or text; needs its own switch |
 
 All tools except `get_version` answer with an error until MCP access is switched on in the admin
@@ -105,6 +107,10 @@ Environment variables only, so that no addresses or keys end up in the repositor
 | `CCU_USER`, `CCU_PASSWORD` | when the CCU requires authentication | CCU user of the housekeeper; level "user" is enough |
 | `HISTORIAN_MCP_URL` | no | Address of the MCP endpoint of the CCU-Historian, e.g. `https://historian.example/mcp`. Needed for trigger conditions on historian values; without it they count as fulfilled |
 | `HISTORIAN_MCP_TOKEN` | if the CCU-Historian requires it | Bearer token for `HISTORIAN_MCP_URL` |
+| `CALENDAR_USER` | for the calendar | Apple ID (or CalDAV user) of the calendar that controls the housekeeper. Without it the calendar is off |
+| `CALENDAR_PASSWORD` | with `CALENDAR_USER` | For iCloud an app-specific password (appleid.apple.com), not the Apple ID password |
+| `CALENDAR_NAME` | with `CALENDAR_USER` | Display name of the calendar, e.g. `Family` |
+| `CALENDAR_URL` | no | CalDAV server, default `https://caldav.icloud.com` |
 | `LOCATION_LATITUDE`, `LOCATION_LONGITUDE` | no | Location in degrees (north and east positive, decimal point) for the own sunrise and sunset calculation, the fallback for the astro data points of the CCU-Historian. Both or neither. Needed for triggers at sunrise or sunset; without it they are reported as "cannot be planned" |
 | `TZ` | no | Time zone of the triggers, the pages and the log files, e.g. `Europe/Berlin`. The setting on the admin page Settings takes precedence; without both, `Europe/Berlin` |
 | `LOG_LEVEL` | no | Level of the operations log: `TRACE`, `DEBUG`, `INFO` (default), `WARN`, `ERROR` or `OFF`. The event log is always written |
@@ -368,6 +374,37 @@ devices.
   going back to 0.3 needs a restore of `values.json` from before the update.
 - Not there yet: templates, editing triggers over MCP (`set_trigger`), keeping CCU values alive,
   triggers on variable changes.
+
+## Calendar
+
+A CalDAV calendar (iCloud) controls the housekeeper. It is read every 15 minutes (yesterday to the
+day after tomorrow); the page **Calendar** (`/calendar`) shows the entries with their meaning and
+creates entries from presets. Every entry is one of:
+
+- **Day status:** an all-day entry whose title is a name from Settings → Calendar, e.g.
+  `Urlaub = presence.simulation`. The variable is switched on at 00:00 of each day of the entry and
+  off at 00:00 after its last day. Switched off by hand (CCU, admin), it stays off until midnight.
+- **Trigger entry:** `TR: <trigger name>` (upper or lower case) with start and end plays the
+  calendar trigger of that name at these times. Offset, random scatter, pauses and conditions of
+  the trigger still apply; its weekdays do not. Entries may overlap (shared hold rule). All-day
+  trigger entries and unknown names are ignored and shown as a warning.
+- **Planned marker:** an all-day entry `Geplant` (name in the settings) says the day is planned.
+- Anything else is information only.
+
+**Calendar triggers** (checkbox on the Triggers page) switch only at the times of their entries;
+without an entry they rest. They need a status variable as condition, e.g.
+`presence.simulation on`. Their own times and weekdays are the standard: at 18:00 the
+housekeeper plans the next day from them (sunrise and sunset of that day, without offset and
+random scatter) and creates the trigger entries and the planned marker, unless the day already has
+the marker, e.g. because the AI planned it. The trigger entries are ordinary calendar entries:
+they can be moved or deleted in the calendar app.
+
+If the calendar cannot be read, the entries read last stay in use; a day status is only set after
+the calendar was read once since the start. Warnings (calendar not readable, ignored entries, a
+trigger entry today whose status variable is off) appear on the overview and under `/status`.
+What was already set or planned is kept in `DATA_DIR/calendar-state.json`, the settings in
+`DATA_DIR/calendar.json`. Repeating events are read as their single dates if the server expands
+them; they cannot be changed from the housekeeper.
 
 ## Logging
 

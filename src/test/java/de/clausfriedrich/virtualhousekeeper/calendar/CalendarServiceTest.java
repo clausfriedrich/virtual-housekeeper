@@ -1,0 +1,290 @@
+package de.clausfriedrich.virtualhousekeeper.calendar;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.nio.file.Path;
+import java.time.Clock;
+import java.time.DayOfWeek;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.LocalTime;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.EnumSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Random;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import de.clausfriedrich.virtualhousekeeper.triggers.Condition;
+import de.clausfriedrich.virtualhousekeeper.triggers.TimePoint;
+import de.clausfriedrich.virtualhousekeeper.triggers.Trigger;
+import de.clausfriedrich.virtualhousekeeper.triggers.TriggerRepository;
+import de.clausfriedrich.virtualhousekeeper.triggers.TriggerScheduler;
+import de.clausfriedrich.virtualhousekeeper.variables.ChangeSource;
+import de.clausfriedrich.virtualhousekeeper.variables.VariableDefinition;
+import de.clausfriedrich.virtualhousekeeper.variables.VariableRegistry;
+import de.clausfriedrich.virtualhousekeeper.variables.VariableType;
+import de.clausfriedrich.virtualhousekeeper.variables.Variables;
+import de.clausfriedrich.virtualhousekeeper.variables.Visibility;
+
+class CalendarServiceTest {
+
+	private static final ZoneId BERLIN = ZoneId.of("Europe/Berlin");
+
+	private static final LocalDate DAY = LocalDate.of(2026, 12, 14); // a Monday
+
+	private static final class TestClock extends Clock {
+
+		Instant now;
+
+		@Override
+		public ZoneId getZone() {
+			return ZoneOffset.UTC;
+		}
+
+		@Override
+		public Clock withZone(ZoneId zone) {
+			return this;
+		}
+
+		@Override
+		public Instant instant() {
+			return now;
+		}
+
+	}
+
+	/** The calendar in memory. */
+	private static final class FakeCalendar implements CalDavClient {
+
+		final List<CalendarEntry> entries = new ArrayList<>();
+
+		boolean down;
+
+		@Override
+		public List<CalendarEntry> entries(Instant from, Instant to) {
+			if (down) {
+				throw new CalendarException("not reachable");
+			}
+			return List.copyOf(entries);
+		}
+
+		@Override
+		public CalendarEntry create(CalendarEntry entry) {
+			CalendarEntry saved = entry.withLocation("/cal/" + entry.uid() + ".ics", "\"1\"");
+			entries.add(saved);
+			return saved;
+		}
+
+		@Override
+		public CalendarEntry update(CalendarEntry entry) {
+			entries.removeIf(e -> e.uid().equals(entry.uid()));
+			entries.add(entry);
+			return entry;
+		}
+
+		@Override
+		public void delete(CalendarEntry entry) {
+			entries.removeIf(e -> e.uid().equals(entry.uid()));
+		}
+
+	}
+
+	@TempDir
+	Path dataDir;
+
+	private final TestClock clock = new TestClock();
+
+	private final FakeCalendar fake = new FakeCalendar();
+
+	private VariableRegistry registry;
+
+	private TriggerRepository triggers;
+
+	private CalendarService service;
+
+	private static Instant at(LocalDate date, int hour, int minute) {
+		return LocalDateTime.of(date, LocalTime.of(hour, minute)).atZone(BERLIN).toInstant();
+	}
+
+	@BeforeEach
+	void setUp() {
+		clock.now = at(DAY, 12, 0);
+		List<VariableDefinition> definitions = new ArrayList<>(Variables.builtIn());
+		definitions.add(new VariableDefinition("eg.wohnen", "Living", VariableType.BOOLEAN, null, true,
+				Visibility.PUBLIC, "false", null));
+		registry = VariableRegistry.open(dataDir, definitions, clock);
+		triggers = TriggerRepository.open(dataDir, registry);
+		triggers.save(new Trigger("wohnen", "Erdgeschoss Wohnen", true, false, false,
+				EnumSet.of(DayOfWeek.TUESDAY), "eg.wohnen", "true", "",
+				new TimePoint(TimePoint.Kind.TIME, LocalTime.of(19, 0), 0, 0),
+				new TimePoint(TimePoint.Kind.TIME, LocalTime.of(21, 0), 0, 0), null,
+				Condition.parseLines("presence.simulation on"), true));
+		service = newService();
+		service.saveSettings(new CalendarSettings(Map.of("Urlaub", Variables.PRESENCE_SIMULATION), null, true));
+	}
+
+	private CalendarService newService() {
+		return new CalendarService(fake, "Family", dataDir, triggers, registry, date -> Optional.empty(), clock, BERLIN);
+	}
+
+	private String simulation() {
+		return registry.get(Variables.PRESENCE_SIMULATION).orElseThrow().value().value();
+	}
+
+	@Test
+	void classifiesEntries() {
+		fake.entries.add(CalendarEntry.timed("1", "tr: erdgeschoss wohnen", "", at(DAY, 19, 0), at(DAY, 21, 0)));
+		fake.entries.add(CalendarEntry.timed("2", "TR: Keller", "", at(DAY, 19, 0), at(DAY, 21, 0)));
+		fake.entries.add(CalendarEntry.allDay("3", "TR: Erdgeschoss Wohnen", "", DAY, DAY));
+		fake.entries.add(CalendarEntry.allDay("4", "urlaub", "", DAY, DAY));
+		fake.entries.add(CalendarEntry.allDay("5", "Geplant", "", DAY, DAY));
+		fake.entries.add(CalendarEntry.timed("6", "Zahnarzt", "", at(DAY, 9, 0), at(DAY, 10, 0)));
+		service.refresh();
+		List<CalendarService.Kind> kinds = service.entries().stream().map(e -> service.classify(e).kind()).toList();
+		assertEquals(List.of(CalendarService.Kind.IGNORED, CalendarService.Kind.DAY_STATUS,
+				CalendarService.Kind.PLANNED, CalendarService.Kind.INFO, CalendarService.Kind.TRIGGER,
+				CalendarService.Kind.IGNORED), kinds);
+		assertEquals(1, service.slots(DAY).size());
+		assertEquals("wohnen", service.slots(DAY).getFirst().triggerId());
+		List<String> warnings = service.status().warnings();
+		assertTrue(warnings.stream().anyMatch(w -> w.contains("names no trigger")), warnings.toString());
+		assertTrue(warnings.stream().anyMatch(w -> w.contains("all-day")), warnings.toString());
+	}
+
+	@Test
+	void dayStatusOnEachDayAndOffAfterTheLast() {
+		fake.entries.add(CalendarEntry.allDay("u", "Urlaub", "", DAY, DAY.plusDays(1)));
+		service.tick();
+		assertEquals("true", simulation());
+		assertEquals(ChangeSource.CALENDAR, registry.get(Variables.PRESENCE_SIMULATION).orElseThrow().value().source());
+
+		registry.set(Variables.PRESENCE_SIMULATION, "false", ChangeSource.CCU);
+		clock.now = at(DAY, 23, 0);
+		service.tick();
+		assertEquals("false", simulation(), "a manual switch-off holds until midnight");
+
+		// After a restart on the same day nothing is set again.
+		service = newService();
+		service.tick();
+		assertEquals("false", simulation());
+
+		clock.now = at(DAY.plusDays(1), 0, 0);
+		service.tick();
+		assertEquals("true", simulation(), "on again on the next day of the entry");
+
+		clock.now = at(DAY.plusDays(2), 0, 0);
+		service.tick();
+		assertEquals("false", simulation(), "off after the last day");
+	}
+
+	@Test
+	void nothingIsSetBeforeTheCalendarWasRead() {
+		fake.down = true;
+		service.tick();
+		assertEquals("false", simulation());
+		assertTrue(service.status().warnings().getFirst().contains("not readable"));
+	}
+
+	@Test
+	void plansTheNextDayAt18() {
+		clock.now = at(DAY, 17, 59);
+		service.tick();
+		assertTrue(fake.entries.isEmpty());
+		clock.now = at(DAY, 18, 0);
+		service.tick();
+		assertEquals(2, fake.entries.size(), fake.entries.toString());
+		CalendarEntry tr = fake.entries.stream().filter(e -> !e.allDay()).findFirst().orElseThrow();
+		assertEquals("TR: Erdgeschoss Wohnen", tr.title());
+		assertEquals(at(DAY.plusDays(1), 19, 0), tr.start());
+		assertEquals(at(DAY.plusDays(1), 21, 0), tr.end());
+		assertTrue(fake.entries.stream().anyMatch(e -> e.allDay() && e.title().equals("Geplant")
+				&& e.covers(DAY.plusDays(1))));
+		clock.now = at(DAY, 20, 0);
+		service.tick();
+		assertEquals(2, fake.entries.size(), "planned once");
+	}
+
+	@Test
+	void aPlannedDayIsLeftAlone() {
+		fake.entries.add(CalendarEntry.allDay("p", "geplant", "by the AI", DAY.plusDays(1), DAY.plusDays(1)));
+		clock.now = at(DAY, 18, 30);
+		service.tick();
+		assertEquals(1, fake.entries.size());
+	}
+
+	@Test
+	void createWritesTheTitle() {
+		service.create("erdgeschoss wohnen", LocalDateTime.of(DAY, LocalTime.of(19, 0)),
+				LocalDateTime.of(DAY, LocalTime.of(20, 0)), null, null, "x");
+		service.create("URLAUB", null, null, DAY, DAY.plusDays(3), "");
+		assertEquals(List.of("TR: Erdgeschoss Wohnen", "Urlaub"), fake.entries.stream().map(CalendarEntry::title).toList());
+		assertThrows(IllegalArgumentException.class, () -> service.create("Keller", null, null, DAY, DAY, ""));
+		assertThrows(IllegalArgumentException.class, () -> service.saveSettings(
+				new CalendarSettings(Map.of("Urlaub", "missing"), null, false)));
+	}
+
+	@Test
+	void theSchedulerPlaysTheEntriesOfCalendarTriggers() {
+		TriggerScheduler scheduler = new TriggerScheduler(registry, triggers, date -> Optional.empty(), clock, BERLIN,
+				new Random(1));
+		scheduler.useCalendar(service);
+		registry.set(Variables.PRESENCE_SIMULATION, "true", ChangeSource.ADMIN);
+		service.refresh();
+		scheduler.tick();
+		clock.now = at(DAY, 19, 30);
+		scheduler.tick();
+		assertEquals("false", registry.get("eg.wohnen").orElseThrow().value().value(), "no entry, the trigger rests");
+
+		service.create("Erdgeschoss Wohnen", LocalDateTime.of(DAY, LocalTime.of(19, 0)),
+				LocalDateTime.of(DAY, LocalTime.of(20, 0)), null, null, "");
+		assertEquals("true", registry.get("eg.wohnen").orElseThrow().value().value(), "a running entry switches at once");
+		clock.now = at(DAY, 20, 0);
+		scheduler.tick();
+		assertEquals("false", registry.get("eg.wohnen").orElseThrow().value().value());
+
+		clock.now = at(DAY, 19, 30);
+		service.create("Erdgeschoss Wohnen", LocalDateTime.of(DAY, LocalTime.of(19, 15)),
+				LocalDateTime.of(DAY, LocalTime.of(22, 0)), null, null, "");
+		scheduler.tick();
+		assertEquals("true", registry.get("eg.wohnen").orElseThrow().value().value());
+		String uid = fake.entries.getLast().uid();
+		service.delete(uid);
+		assertFalse(Boolean.parseBoolean(registry.get("eg.wohnen").orElseThrow().value().value()),
+				"a removed entry ends at once");
+	}
+
+	@Test
+	void calendarTriggersNeedAStatusVariable() {
+		Trigger t = triggers.get("wohnen").orElseThrow();
+		assertThrows(IllegalArgumentException.class, () -> triggers.save(new Trigger("x", "X", true, false, false,
+				t.weekdays(), "eg.wohnen", "true", "", t.start(), t.end(), null, List.of(), true)));
+		assertThrows(IllegalArgumentException.class, () -> triggers.save(new Trigger("x", "erdgeschoss wohnen", true,
+				false, false, t.weekdays(), "eg.wohnen", "true", "", t.start(), t.end(), null, t.conditions(), true)));
+	}
+
+	@Test
+	void mcpToolsNeedTheirSwitches() {
+		var tools = new de.clausfriedrich.virtualhousekeeper.tools.CalendarToolsAccess(registry, service, triggers, clock,
+				BERLIN);
+		assertTrue(tools.list().isError(), "MCP off");
+		registry.updateGlobal(new de.clausfriedrich.virtualhousekeeper.variables.GlobalSettings(true, false, null, false));
+		assertFalse(tools.list().isError());
+		service.saveSettings(new CalendarSettings(Map.of(), null, false));
+		assertTrue(tools.create(Map.of("name", "Geplant", "firstDay", "2026-12-15", "lastDay", "2026-12-15")).isError());
+		service.saveSettings(new CalendarSettings(Map.of(), null, true));
+		assertFalse(tools.create(Map.of("name", "Geplant", "firstDay", "2026-12-15", "lastDay", "2026-12-15")).isError());
+		assertTrue(fake.entries.getFirst().description().startsWith("Planned by the AI"));
+	}
+
+}
