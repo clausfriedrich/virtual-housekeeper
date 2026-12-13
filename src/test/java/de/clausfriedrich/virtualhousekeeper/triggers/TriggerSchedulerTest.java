@@ -323,4 +323,80 @@ class TriggerSchedulerTest {
 				DayPlannerTest.at(20, 0, 0), null)));
 	}
 
+	// --- conditions ---------------------------------------------------------------------------------
+
+	private void addVariable(String key, VariableType type, String value) {
+		registry.addCustom(VariableDefinition.custom(key, "Test", type, Visibility.PUBLIC, null));
+		if (value != null) {
+			registry.set(key, value, ChangeSource.ADMIN);
+		}
+	}
+
+	private Trigger withConditions(String conditions) {
+		Trigger t = window(18, 22, false);
+		return new Trigger(t.id(), t.name(), true, false, false, t.weekdays(), t.variable(), "true", "", t.start(),
+				t.end(), null, Condition.parseLines(conditions));
+	}
+
+	@Test
+	void doesNotSwitchOnWhenAConditionFails() {
+		addVariable("rain.enough", VariableType.BOOLEAN, "true");
+		triggers.save(withConditions("rain.enough off"));
+		at(18, 0);
+		assertEquals("false", light());
+		assertTrue(scheduler.status().history().getFirst().result().startsWith("skipped: condition not met"));
+		registry.set("rain.enough", "false", ChangeSource.ADMIN);
+		at(19, 0);
+		assertEquals("false", light(), "a window that did not start stays off");
+	}
+
+	@Test
+	void endsEarlyWhenAConditionFailsWhileRunning() {
+		addVariable("rain.enough", VariableType.BOOLEAN, "false");
+		triggers.save(withConditions("rain.enough off"));
+		at(18, 0);
+		assertEquals("true", light());
+		registry.set("rain.enough", "true", ChangeSource.ADMIN);
+		at(18, 10);
+		assertEquals("false", light());
+		registry.set("rain.enough", "false", ChangeSource.ADMIN);
+		at(18, 20);
+		assertEquals("false", light(), "no restart in the same window");
+	}
+
+	@Test
+	void unknownValuesCountAsFulfilled() {
+		addVariable("temperature", VariableType.NUMBER, null);
+		triggers.save(withConditions("temperature < 5\nhistorian:32 min 24h < 5"));
+		at(18, 0);
+		assertEquals("true", light());
+	}
+
+	@Test
+	void numbersAndHistorianValues() {
+		addVariable("temperature", VariableType.NUMBER, "3");
+		scheduler = new TriggerScheduler(registry, triggers, date -> Optional.empty(), clock, BERLIN, new Random(1),
+				(id, statistic, hours) -> Optional.of(new java.math.BigDecimal("7")));
+		triggers.save(withConditions("temperature < 5\nhistorian:32 min 24h < 5"));
+		at(18, 0);
+		assertEquals("false", light(), "the historian minimum of 7 is not below 5");
+	}
+
+	@Test
+	void conditionsNeedAVariableOfTheRightType() {
+		addVariable("temperature", VariableType.NUMBER, "3");
+		assertThrows(IllegalArgumentException.class, () -> triggers.save(withConditions("temperature on")));
+		assertThrows(IllegalArgumentException.class, () -> triggers.save(withConditions("light.living < 5")));
+		assertThrows(IllegalArgumentException.class, () -> triggers.save(withConditions("missing on")));
+	}
+
+	@Test
+	void conditionsAreStored() {
+		addVariable("temperature", VariableType.NUMBER, "3");
+		triggers.save(withConditions("temperature < 5\nhistorian:32 mean 48h > 1"));
+		assertEquals(List.of("temperature < 5", "historian:32 mean 48h > 1"),
+				TriggerRepository.open(dataDir, registry).get("light").orElseThrow().conditions().stream()
+					.map(Condition::toString).toList());
+	}
+
 }

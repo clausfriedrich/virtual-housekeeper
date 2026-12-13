@@ -6,7 +6,9 @@ import java.time.LocalTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
+import java.util.ArrayList;
 import java.util.EnumSet;
+import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 
@@ -14,6 +16,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import de.clausfriedrich.virtualhousekeeper.VirtualHousekeeperServer.Housekeeper;
+import de.clausfriedrich.virtualhousekeeper.triggers.Condition;
 import de.clausfriedrich.virtualhousekeeper.triggers.Pauses;
 import de.clausfriedrich.virtualhousekeeper.triggers.TimePoint;
 import de.clausfriedrich.virtualhousekeeper.triggers.Trigger;
@@ -42,11 +45,12 @@ class TriggersServlet extends HttpServlet {
 	private record Form(String id, String name, boolean active, boolean aiMayEdit, boolean onlyDuringSimulation,
 			Set<DayOfWeek> weekdays, String variable, String value, String endValue, String startKind,
 			String startTime, String startOffset, String startRandom, String endKind, String endTime, String endOffset,
-			String endRandom, boolean pauses, String minOn, String maxOn, String minPause, String maxPause) {
+			String endRandom, boolean pauses, String minOn, String maxOn, String minPause, String maxPause,
+			String conditions) {
 
 		static Form empty() {
 			return new Form("", "", true, false, true, EnumSet.allOf(DayOfWeek.class), "", "true", "", "sunset",
-					"", "0", "0", "time", "22:30", "0", "0", false, "20", "60", "5", "15");
+					"", "0", "0", "time", "22:30", "0", "0", false, "20", "60", "5", "15", "");
 		}
 
 		static Form of(Trigger t) {
@@ -57,7 +61,8 @@ class TriggersServlet extends HttpServlet {
 					kind(t.end()), time(t.end()), Integer.toString(t.end().offsetMinutes()),
 					Integer.toString(t.end().randomMinutes()), p != null, p == null ? "20" : text(p.minOnMinutes()),
 					p == null ? "60" : text(p.maxOnMinutes()), p == null ? "5" : text(p.minPauseMinutes()),
-					p == null ? "15" : text(p.maxPauseMinutes()));
+					p == null ? "15" : text(p.maxPauseMinutes()),
+					String.join("\n", t.conditions().stream().map(Condition::toString).toList()));
 		}
 
 		static Form of(HttpServletRequest r) {
@@ -72,7 +77,7 @@ class TriggersServlet extends HttpServlet {
 					p(r, "variable"), p(r, "value"), p(r, "endValue"), p(r, "startKind"), p(r, "startTime"),
 					p(r, "startOffset"), p(r, "startRandom"), p(r, "endKind"), p(r, "endTime"), p(r, "endOffset"),
 					p(r, "endRandom"), r.getParameter("pauses") != null, p(r, "minOn"), p(r, "maxOn"),
-					p(r, "minPause"), p(r, "maxPause"));
+					p(r, "minPause"), p(r, "maxPause"), p(r, "conditions"));
 		}
 
 		Trigger toTrigger(String newId) {
@@ -80,7 +85,8 @@ class TriggersServlet extends HttpServlet {
 					variable, value, endValue, timePoint("start", startKind, startTime, startOffset, startRandom),
 					timePoint("end", endKind, endTime, endOffset, endRandom),
 					pauses ? new Pauses(number("shortest on phase", minOn), number("longest on phase", maxOn),
-							number("shortest pause", minPause), number("longest pause", maxPause)) : null);
+							number("shortest pause", minPause), number("longest pause", maxPause)) : null,
+					Condition.parseLines(conditions));
 		}
 
 		private static TimePoint timePoint(String what, String kind, String time, String offset, String random) {
@@ -214,7 +220,7 @@ class TriggersServlet extends HttpServlet {
 					Html.escape(t.variable()), Html.escape(t.value()), Html.escape(t.endValue()),
 					Html.escape(t.start().describe()), Html.escape(t.end().describe()),
 					t.pauses() == null ? "" : Html.escape(t.pauses().describe()),
-					t.onlyDuringSimulation() ? "only during simulation" : "always"));
+					switches(t)));
 		}
 		if (rows.isEmpty()) {
 			return "<p class=\"muted\">No triggers yet.</p>";
@@ -224,6 +230,13 @@ class TriggersServlet extends HttpServlet {
 				<tr><th>Trigger</th><th>Days</th><th>Variable</th><th>Value</th><th>Start</th><th>End</th>\
 				<th>Pauses</th><th>Switches</th></tr>
 				%s</table>""".formatted(rows);
+	}
+
+	private static String switches(Trigger t) {
+		List<String> parts = new ArrayList<>();
+		parts.add(t.onlyDuringSimulation() ? "only during simulation" : "always");
+		t.conditions().forEach(c -> parts.add("if " + c));
+		return Html.escape(String.join(", ", parts));
 	}
 
 	private String planTable(TriggerScheduler.Status s) {
@@ -313,6 +326,8 @@ class TriggersServlet extends HttpServlet {
 				<label>Pause from (min)<input name="minPause" value="%s" inputmode="numeric"></label>
 				<label>to (min)<input name="maxPause" value="%s" inputmode="numeric"></label>
 				</div></fieldset>
+				<label>Conditions (one per line, all must be fulfilled)<textarea name="conditions" rows="3" 				placeholder="rain.enough off&#10;temperature.outside &lt; 5&#10;historian:32 min 24h &lt; 5">%s</textarea>				</label>
+				<p class="muted">Conditions are checked before switching on and while the window runs: if one is 				not fulfilled, the trigger does not switch on, or ends early and stays off for the rest of the 				window. Boolean variables take <code>on</code> or <code>off</code>, number variables 				<code>&lt;</code> or <code>&gt;</code> and a number. <code>historian:ID min|max|mean Nh</code> uses 				a data point of the CCU-Historian over the last N hours. A value that is not known (no value, 				CCU-Historian not reachable) counts as fulfilled, so the trigger runs as planned.</p>
 				<p class="muted">If the end lies before the start, the window ends on the next day. The random \
 				scatter shifts a time by up to ± the given minutes.</p>
 				<button type="submit">Save trigger</button>
@@ -324,7 +339,7 @@ class TriggersServlet extends HttpServlet {
 				timeFields("start", "Start", f.startKind(), f.startTime(), f.startOffset(), f.startRandom()),
 				timeFields("end", "End", f.endKind(), f.endTime(), f.endOffset(), f.endRandom()),
 				Html.checked(f.pauses()), Html.escape(f.minOn()), Html.escape(f.maxOn()), Html.escape(f.minPause()),
-				Html.escape(f.maxPause()), delete);
+				Html.escape(f.maxPause()), Html.escape(f.conditions()), delete);
 	}
 
 	private static String timeFields(String prefix, String legend, String kind, String time, String offset,

@@ -77,6 +77,9 @@ public final class TriggerScheduler implements AutoCloseable {
 
 		int next;
 
+		/** Why the window switches nothing any more (a condition failed), {@code null} while it may. */
+		String aborted;
+
 		PlannedWindow(DayPlanner.Window window) {
 			this.window = window;
 		}
@@ -116,6 +119,8 @@ public final class TriggerScheduler implements AutoCloseable {
 
 	private final RandomGenerator random;
 
+	private final ConditionValues conditionValues;
+
 	/** Windows of the planned days, key: start date. */
 	private final Map<LocalDate, List<PlannedWindow>> windows = new LinkedHashMap<>();
 
@@ -140,6 +145,15 @@ public final class TriggerScheduler implements AutoCloseable {
 	 */
 	public TriggerScheduler(VariableRegistry registry, TriggerRepository triggers, SunTimesSource sun, Clock clock,
 			ZoneId zone, RandomGenerator random) {
+		this(registry, triggers, sun, clock, zone, random, ConditionValues.NONE);
+	}
+
+	/**
+	 * @param conditionValues values of historian conditions; unknown values count as fulfilled
+	 */
+	public TriggerScheduler(VariableRegistry registry, TriggerRepository triggers, SunTimesSource sun, Clock clock,
+			ZoneId zone, RandomGenerator random, ConditionValues conditionValues) {
+		this.conditionValues = conditionValues;
 		this.registry = registry;
 		this.triggers = triggers;
 		this.planner = new DayPlanner(zone, sun);
@@ -206,8 +220,9 @@ public final class TriggerScheduler implements AutoCloseable {
 			while (w.next < w.window.actions().size() && !w.window.actions().get(w.next).time().isAfter(now)) {
 				last = w.window.actions().get(w.next++);
 			}
-			execute(w.trigger(), last, now);
+			execute(w, last, now);
 		}
+		checkRunningConditions(now);
 		lastTick = clock.instant();
 	}
 
@@ -306,7 +321,7 @@ public final class TriggerScheduler implements AutoCloseable {
 		windows.get(date).add(w);
 		// Catch up only inside a running window; an ended window is not touched again.
 		if (w.running(now)) {
-			execute(trigger, actions.get(w.next - 1), now);
+			execute(w, actions.get(w.next - 1), now);
 		}
 	}
 
@@ -328,7 +343,7 @@ public final class TriggerScheduler implements AutoCloseable {
 					continue;
 				}
 				if (running) {
-					execute(w.trigger(), current.get(), now);
+					execute(w, current.get(), now);
 				}
 				else if (current.get().kind().on()) {
 					set(w.trigger(), false, "end (simulation stopped)", now);
@@ -337,14 +352,92 @@ public final class TriggerScheduler implements AutoCloseable {
 		}
 	}
 
-	private void execute(Trigger trigger, DayPlanner.Action action, Instant now) {
+	private void execute(PlannedWindow w, DayPlanner.Action action, Instant now) {
+		Trigger trigger = w.trigger();
 		String value = action.kind().on() ? trigger.value() : trigger.endValue();
 		String kind = action.kind().name().toLowerCase();
+		if (w.aborted != null) {
+			record(trigger, value, kind, "skipped: " + w.aborted, now);
+			return;
+		}
 		if (!allowed(trigger)) {
 			record(trigger, value, kind, "skipped: simulation not running", now);
 			return;
 		}
+		if (action.kind().on()) {
+			String failed = failedCondition(trigger);
+			if (failed != null) {
+				// Checked before switching on, so the trigger does not start and stop again at once.
+				w.aborted = "condition not met (" + failed + ")";
+				log.info("Trigger '{}' does not switch on: condition not met ({})", trigger.id(), failed);
+				record(trigger, value, kind, "skipped: " + w.aborted, now);
+				return;
+			}
+		}
 		set(trigger, action.kind().on(), kind, now);
+	}
+
+	/**
+	 * Running windows that are switched on end as soon as one of their conditions is no longer
+	 * fulfilled; they stay off for the rest of the window.
+	 */
+	private void checkRunningConditions(Instant now) {
+		for (List<PlannedWindow> list : windows.values()) {
+			for (PlannedWindow w : list) {
+				if (w.trigger().conditions().isEmpty() || w.aborted != null || !w.running(now)
+						|| !allowed(w.trigger())) {
+					continue;
+				}
+				Optional<DayPlanner.Action> current = w.currentAction(now);
+				if (current.isEmpty() || !current.get().kind().on()) {
+					continue;
+				}
+				String failed = failedCondition(w.trigger());
+				if (failed != null) {
+					w.aborted = "condition no longer met (" + failed + ")";
+					log.info("Trigger '{}' ends early: condition no longer met ({})", w.trigger().id(), failed);
+					set(w.trigger(), false, "end (" + w.aborted + ")", now);
+				}
+			}
+		}
+	}
+
+	/**
+	 * The first condition that is known not to be fulfilled, or {@code null}. A value that is not
+	 * known (no value, unreadable, the CCU-Historian not reachable) counts as fulfilled, so that the
+	 * trigger runs as planned.
+	 */
+	private String failedCondition(Trigger trigger) {
+		for (Condition c : trigger.conditions()) {
+			Optional<Boolean> result = evaluate(c);
+			if (result.isPresent() && !result.get()) {
+				return c.toString();
+			}
+		}
+		return null;
+	}
+
+	Optional<Boolean> evaluate(Condition c) {
+		if (c.historian()) {
+			return conditionValues.statistic(c.historianId(), c.statistic(), c.hours()).map(c::test);
+		}
+		String value = registry.get(c.variable()).map(v -> v.value().value()).orElse(null);
+		if (value == null || value.isBlank()) {
+			return Optional.empty();
+		}
+		if (!c.operator().numeric()) {
+			return switch (value) {
+				case "true" -> Optional.of(c.test(true));
+				case "false" -> Optional.of(c.test(false));
+				default -> Optional.empty();
+			};
+		}
+		try {
+			return Optional.of(c.test(new java.math.BigDecimal(value)));
+		}
+		catch (NumberFormatException e) {
+			return Optional.empty();
+		}
 	}
 
 	/**

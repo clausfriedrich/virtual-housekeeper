@@ -88,6 +88,9 @@ final class TriggerStore {
 				p.put("maxPauseMinutes", t.pauses().maxPauseMinutes());
 				m.put("pauses", p);
 			}
+			if (!t.conditions().isEmpty()) {
+				m.put("conditions", t.conditions().stream().map(Condition::toString).toList());
+			}
 			list.add(m);
 		}
 		Map<String, Object> root = new LinkedHashMap<>();
@@ -113,7 +116,18 @@ final class TriggerStore {
 				JsonFiles.bool(t, "active", true, file), JsonFiles.bool(t, "aiMayEdit", false, file),
 				JsonFiles.bool(t, "onlyDuringSimulation", false, file), weekdays, JsonFiles.string(t, "variable", file),
 				JsonFiles.string(t, "value", file), JsonFiles.string(t, "endValue", file),
-				timePoint(JsonFiles.object(t, "start", file)), timePoint(JsonFiles.object(t, "end", file)), pauses);
+				timePoint(JsonFiles.object(t, "start", file)), timePoint(JsonFiles.object(t, "end", file)), pauses,
+				conditions(t.get("conditions")));
+	}
+
+	private static List<Condition> conditions(Object value) {
+		if (value == null) {
+			return List.of();
+		}
+		if (!(value instanceof List<?> list)) {
+			throw new IllegalArgumentException("'conditions' must be a JSON array.");
+		}
+		return list.stream().map(o -> Condition.parse(String.valueOf(o))).toList();
 	}
 
 	private TimePoint timePoint(Map<String, Object> m) {

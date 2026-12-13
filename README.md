@@ -103,6 +103,8 @@ Environment variables only, so that no addresses or keys end up in the repositor
 | `DATA_DIR` | no | Directory for persistent data (configuration, values, TLS certificate, log files in `logs/`), default `data` (image: `/data`) |
 | `CCU_URL` | no | Address of the CCU WebUI, e.g. `https://ccu.example`. Without it the housekeeper does not talk to the CCU |
 | `CCU_USER`, `CCU_PASSWORD` | when the CCU requires authentication | CCU user of the housekeeper; level "user" is enough |
+| `HISTORIAN_MCP_URL` | no | Address of the MCP endpoint of the CCU-Historian, e.g. `https://historian.example/mcp`. Needed for trigger conditions on historian values; without it they count as fulfilled |
+| `HISTORIAN_MCP_TOKEN` | if the CCU-Historian requires it | Bearer token for `HISTORIAN_MCP_URL` |
 | `LOCATION_LATITUDE`, `LOCATION_LONGITUDE` | no | Location in degrees (north and east positive, decimal point) for the own sunrise and sunset calculation, the fallback for the astro data points of the CCU-Historian. Both or neither. Needed for triggers at sunrise or sunset; without it they are reported as "cannot be planned" |
 | `TZ` | no | Time zone of the triggers, the pages and the log files, e.g. `Europe/Berlin`. The setting on the admin page Settings takes precedence; without both, `Europe/Berlin` |
 | `LOG_LEVEL` | no | Level of the operations log: `TRACE`, `DEBUG`, `INFO` (default), `WARN`, `ERROR` or `OFF`. The event log is always written |
@@ -340,6 +342,14 @@ devices.
 - **Only during the presence simulation:** the trigger switches only while `presence.simulation`
   is true. Switching the simulation on (tool, admin or `set_variable`) switches running windows on at
   once; switching it off sets them to their end value at once.
+- **Conditions** (optional, one per line, all must be fulfilled): `rain.enough off` (boolean
+  variable), `temperature.outside < 5` (number variable, `<` or `>`), `historian:32 min 24h < 5`
+  (minimum, maximum or mean of a CCU-Historian data point over the last hours, from its MCP
+  server via `get_statistics`, fetched every 10 minutes). They are checked before every switching
+  on and while the window runs: if one is not fulfilled, the trigger does not switch on, or ends
+  early, and stays off for the rest of that window. A value that is not known (empty, CCU-Historian
+  not configured or not reachable, older than 30 minutes) counts as fulfilled: the trigger then
+  runs as planned.
 - **Shared hold rule:** several triggers and camera assignments may switch the same variable. It
   gets its end value only when none of them holds it any more, e.g. two overlapping windows: the
   light stays on until the later one ends. A manual change (admin, CCU, AI) holds nothing: a trigger

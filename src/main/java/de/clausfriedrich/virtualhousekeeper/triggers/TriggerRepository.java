@@ -88,7 +88,30 @@ public final class TriggerRepository {
 		}
 		return new Trigger(trigger.id(), trigger.name(), trigger.active(), trigger.aiMayEdit(),
 				trigger.onlyDuringSimulation(), trigger.weekdays(), d.key(), value, endValue, trigger.start(),
-				trigger.end(), trigger.pauses());
+				trigger.end(), trigger.pauses(), checkConditions(trigger.conditions()));
+	}
+
+	/**
+	 * Variable conditions need an existing variable of the right type: {@code on}/{@code off} a
+	 * boolean, {@code <}/{@code >} a number. Historian conditions are checked when they are evaluated.
+	 */
+	private List<Condition> checkConditions(List<Condition> conditions) {
+		for (Condition c : conditions) {
+			if (c.historian()) {
+				continue;
+			}
+			VariableDefinition d = registry.get(c.variable())
+				.orElseThrow(() -> new IllegalArgumentException(
+						"Condition '" + c + "': unknown variable '" + c.variable() + "'."))
+				.definition();
+			VariableType needed = c.operator().numeric() ? VariableType.NUMBER : VariableType.BOOLEAN;
+			if (d.type() != needed) {
+				throw new IllegalArgumentException("Condition '" + c + "': '" + c.variable() + "' is of type "
+						+ d.type().name().toLowerCase(java.util.Locale.ROOT) + "; use "
+						+ (needed == VariableType.BOOLEAN ? "on or off" : "< or >") + ".");
+			}
+		}
+		return conditions;
 	}
 
 	/**
