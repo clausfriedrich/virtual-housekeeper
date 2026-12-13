@@ -495,6 +495,18 @@ tunnel:
   run `sudo chown -R 10001 <folder>` once. The server checks this at start and stops with a
   message that says so.
 - `TZ` (default `Europe/Berlin`) and `LOG_LEVEL` can be set in `.env`.
+- **Resource limits** protect the Docker host against overload, e.g. by many MCP requests:
+  - Memory: at most 1 GB (`deploy.resources.limits.memory`). `JAVA_TOOL_OPTIONS:
+    -XX:MaxRAMPercentage=50` gives the Java heap at most half of it (512 MB); the rest is for
+    the JVM itself and the health check, which starts a second short-lived Java in the
+    container. If the limit is reached, the kernel stops the container and
+    `restart: unless-stopped` starts it again.
+  - CPU: `cpu_shares: 512` gives the container half the weight of other containers when the
+    CPU is busy. A hard limit (`cpus`) is not used: many Synology kernels refuse it with
+    "NanoCPUs can not be set, as your kernel does not support CPU CFS scheduler".
+  - Check the limit with `docker stats --no-stream` (column `MEM USAGE / LIMIT`).
+  - A changed limit takes effect only when the container is created anew
+    (`docker compose up -d`), not on a plain restart.
 - The file uses the latest release (`:latest`). To run unreleased changes from `main`, use the
   commented `build:` line instead of `image:`.
 
