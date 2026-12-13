@@ -68,6 +68,8 @@ public final class SystemStatus {
 
 	private final StatusThresholds thresholds;
 
+	private final List<Supplier<Check>> extraChecks = new java.util.concurrent.CopyOnWriteArrayList<>();
+
 	private Instant lastWriteTest;
 
 	private String writeError;
@@ -91,6 +93,12 @@ public final class SystemStatus {
 		this.thresholds = thresholds;
 	}
 
+	/** Adds a check of another part, e.g. the calendar; it is run with every report. */
+	public SystemStatus withCheck(Supplier<Check> check) {
+		extraChecks.add(check);
+		return this;
+	}
+
 	/** Runs all checks. */
 	public Report report() {
 		Instant now = clock.instant();
@@ -99,6 +107,9 @@ public final class SystemStatus {
 		checks.add(ccu(now));
 		checks.add(webhook(now));
 		checks.add(dataDirectory(now));
+		for (Supplier<Check> extra : extraChecks) {
+			checks.add(extra.get());
+		}
 		Level level = checks.stream().map(Check::level).max(Comparator.naturalOrder()).orElse(Level.OK);
 		return new Report(level, version, startedAt, now, List.copyOf(checks));
 	}

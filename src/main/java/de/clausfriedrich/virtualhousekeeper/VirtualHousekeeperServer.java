@@ -25,9 +25,13 @@ import de.clausfriedrich.virtualhousekeeper.events.Event;
 import de.clausfriedrich.virtualhousekeeper.events.EventGroup;
 import de.clausfriedrich.virtualhousekeeper.events.EventLog;
 import de.clausfriedrich.virtualhousekeeper.http.HttpTransportServer;
+import de.clausfriedrich.virtualhousekeeper.calendar.CalendarConfig;
+import de.clausfriedrich.virtualhousekeeper.calendar.CalendarService;
+import de.clausfriedrich.virtualhousekeeper.calendar.HttpCalDavClient;
 import de.clausfriedrich.virtualhousekeeper.historian.HistorianConfig;
 import de.clausfriedrich.virtualhousekeeper.historian.HistorianStatistics;
 import de.clausfriedrich.virtualhousekeeper.historian.McpHistorianClient;
+import de.clausfriedrich.virtualhousekeeper.tools.CalendarTools;
 import de.clausfriedrich.virtualhousekeeper.tools.GetVersionTool;
 import de.clausfriedrich.virtualhousekeeper.tools.LogTools;
 import de.clausfriedrich.virtualhousekeeper.tools.PresenceTools;
@@ -76,6 +80,9 @@ public final class VirtualHousekeeperServer {
 			(only where the admin allowed it). \
 			'start_presence_simulation' and 'stop_presence_simulation' switch the presence simulation, \
 			'get_presence_simulation_status' shows today's planned switching times, 'list_triggers' the triggers. \
+			'list_calendar_entries' shows the calendar that plays the calendar triggers and sets the day status; \
+			'create_calendar_entry', 'update_calendar_entry' and 'delete_calendar_entry' change it \
+			(only where the admin allowed it). \
 			'get_logs' reads the operations log, the event log or the raw camera log (only where the admin allowed it). \
 			These tools work only while the admin has switched on MCP access in the admin interface.""";
 
@@ -90,14 +97,23 @@ public final class VirtualHousekeeperServer {
 	 */
 	public record Housekeeper(VariableRegistry registry, TriggerRepository triggers, TriggerScheduler scheduler,
 			ZoneId zone, CcuStatus ccu, Path logDirectory, CameraRepository cameras, CameraPipeline cameraPipeline,
-			boolean webhookEnabled, WebhookActivity webhookActivity, HistorianStatistics historian) {
+			boolean webhookEnabled, WebhookActivity webhookActivity, HistorianStatistics historian,
+			CalendarService calendar) {
+
+		/** Without the calendar. */
+		public Housekeeper(VariableRegistry registry, TriggerRepository triggers, TriggerScheduler scheduler,
+				ZoneId zone, CcuStatus ccu, Path logDirectory, CameraRepository cameras, CameraPipeline cameraPipeline,
+				boolean webhookEnabled, WebhookActivity webhookActivity, HistorianStatistics historian) {
+			this(registry, triggers, scheduler, zone, ccu, logDirectory, cameras, cameraPipeline, webhookEnabled,
+					webhookActivity, historian, null);
+		}
 
 		/** Without the CCU-Historian. */
 		public Housekeeper(VariableRegistry registry, TriggerRepository triggers, TriggerScheduler scheduler,
 				ZoneId zone, CcuStatus ccu, Path logDirectory, CameraRepository cameras, CameraPipeline cameraPipeline,
 				boolean webhookEnabled, WebhookActivity webhookActivity) {
 			this(registry, triggers, scheduler, zone, ccu, logDirectory, cameras, cameraPipeline, webhookEnabled,
-					webhookActivity, null);
+					webhookActivity, null, null);
 		}
 
 		/** Without activity of the webhook endpoint (shown as not configured on the status page). */
@@ -151,11 +167,13 @@ public final class VirtualHousekeeperServer {
 		Optional<Location> location;
 		WebhookConfig webhookConfig;
 		HistorianConfig historianConfig;
+		CalendarConfig calendarConfig;
 		try {
 			serverConfig = ServerConfig.fromEnvironment(System.getenv());
 			adminConfig = AdminConfig.fromEnvironment(System.getenv());
 			ccuConfig = CcuConfig.fromEnvironment(System.getenv());
 			historianConfig = HistorianConfig.fromEnvironment(System.getenv());
+			calendarConfig = CalendarConfig.fromEnvironment(System.getenv());
 			location = Location.fromEnvironment(System.getenv());
 			webhookConfig = WebhookConfig.fromEnvironment(System.getenv(), adminConfig.dataDir());
 		}
@@ -191,6 +209,12 @@ public final class VirtualHousekeeperServer {
 			TriggerScheduler scheduler = new TriggerScheduler(registry, triggers,
 					SunTimesSource.calculated(location, zone.zone()), Clock.systemUTC(), zone.zone(), new Random(),
 					historian);
+			CalendarService calendar = new CalendarService(
+					calendarConfig.enabled() ? new HttpCalDavClient(calendarConfig, zone.zone()) : null,
+					calendarConfig.name(), adminConfig.dataDir(), triggers, registry,
+					SunTimesSource.calculated(location, zone.zone()), Clock.systemUTC(), zone.zone());
+			scheduler.useCalendar(calendar);
+			shutdown.add("calendar", calendar::close);
 			CameraRepository cameras = CameraRepository.open(adminConfig.dataDir(), registry);
 			CcuStatus ccu = startCcuSync(ccuConfig, registry, shutdown);
 			// After the CCU sync, so that resetting the camera variables reaches the CCU.
@@ -198,7 +222,7 @@ public final class VirtualHousekeeperServer {
 			shutdown.add("camera events", cameraPipeline::close);
 			housekeeper = new Housekeeper(registry, triggers, scheduler, zone.zone(), ccu,
 					adminConfig.dataDir().resolve(LOG_DIRECTORY), cameras, cameraPipeline, webhookConfig.enabled(),
-					webhookConfig.enabled() ? new WebhookActivity() : null, historian);
+					webhookConfig.enabled() ? new WebhookActivity() : null, historian, calendar);
 		}
 		catch (RuntimeException e) {
 			log.error("Cannot load the configuration from {}: {}", adminConfig.dataDir(),
@@ -240,10 +264,11 @@ public final class VirtualHousekeeperServer {
 			log.info("{} is not set: trigger conditions on CCU-Historian values count as fulfilled.",
 					HistorianConfig.ENV_URL);
 		}
+		housekeeper.calendar().start();
 		housekeeper.scheduler().start();
 		shutdown.add("trigger scheduler", housekeeper.scheduler()::close);
-		log.info("{} {} started, {}, {}, {}, {}", SERVER_NAME, version(), serverConfig, adminConfig, ccuConfig,
-				webhookConfig);
+		log.info("{} {} started, {}, {}, {}, {}, {}", SERVER_NAME, version(), serverConfig, adminConfig, ccuConfig,
+				webhookConfig, calendarConfig);
 		events.write(Event.of(EventGroup.ADMIN, "started").withBy("housekeeper")
 			.withNote(SERVER_NAME + " " + version() + ", transport " + serverConfig.transport().name().toLowerCase()
 					+ ", time zone " + zone.zone().getId()));
@@ -322,6 +347,10 @@ public final class VirtualHousekeeperServer {
 				housekeeper.zone(), jsonMapper).specifications());
 		tools.addAll(new LogTools(housekeeper.registry(), housekeeper.logDirectory(), Clock.systemUTC(),
 				housekeeper.zone(), jsonMapper).specifications());
+		if (housekeeper.calendar() != null) {
+			tools.addAll(new CalendarTools(housekeeper.registry(), housekeeper.calendar(), housekeeper.triggers(),
+					Clock.systemUTC(), housekeeper.zone(), jsonMapper).specifications());
+		}
 		spec.tools(tools);
 		return spec;
 	}

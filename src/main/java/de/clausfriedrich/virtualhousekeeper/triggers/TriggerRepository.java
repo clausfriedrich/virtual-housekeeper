@@ -53,6 +53,11 @@ public final class TriggerRepository {
 		listeners.add(listener);
 	}
 
+	/** The trigger with this name, ignoring upper and lower case, as calendar entries name it. */
+	public synchronized Optional<Trigger> byName(String name) {
+		return triggers.stream().filter(t -> t.name().equalsIgnoreCase(name.strip())).findFirst();
+	}
+
 	public synchronized List<Trigger> list() {
 		return List.copyOf(triggers);
 	}
@@ -78,6 +83,12 @@ public final class TriggerRepository {
 		if (blocked != null) {
 			throw new IllegalArgumentException(blocked);
 		}
+		if (trigger.calendar() && trigger.conditions()
+			.stream()
+			.noneMatch(c -> !c.historian() && c.operator() == Condition.Operator.ON)) {
+			throw new IllegalArgumentException("A calendar trigger needs a status variable that must be on, "
+					+ "as a condition like 'presence.simulation on'.");
+		}
 		String value = normalize(d, "value", trigger.value());
 		String endValue;
 		if (trigger.endValue().isBlank() && d.type() == VariableType.BOOLEAN) {
@@ -88,7 +99,7 @@ public final class TriggerRepository {
 		}
 		return new Trigger(trigger.id(), trigger.name(), trigger.active(), trigger.aiMayEdit(),
 				trigger.onlyDuringSimulation(), trigger.weekdays(), d.key(), value, endValue, trigger.start(),
-				trigger.end(), trigger.pauses(), checkConditions(trigger.conditions()));
+				trigger.end(), trigger.pauses(), checkConditions(trigger.conditions()), trigger.calendar());
 	}
 
 	/**
@@ -124,6 +135,14 @@ public final class TriggerRepository {
 	public Trigger save(Trigger trigger) {
 		Trigger checked = check(trigger);
 		synchronized (this) {
+			if (checked.calendar()) {
+				for (Trigger other : triggers) {
+					if (!other.id().equals(checked.id()) && other.name().equalsIgnoreCase(checked.name())) {
+						throw new IllegalArgumentException("Another trigger is called '" + other.name()
+								+ "'; a calendar trigger needs a name of its own, as the calendar entries name it.");
+					}
+				}
+			}
 			List<Trigger> old = new ArrayList<>(triggers);
 			int index = indexOf(checked.id());
 			if (index >= 0) {

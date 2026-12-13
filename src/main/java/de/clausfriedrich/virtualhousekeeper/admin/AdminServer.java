@@ -3,6 +3,8 @@ package de.clausfriedrich.virtualhousekeeper.admin;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.EnumSet;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 import org.eclipse.jetty.ee11.servlet.FilterHolder;
 import org.eclipse.jetty.ee11.servlet.ServletContextHandler;
@@ -25,6 +27,8 @@ import org.slf4j.LoggerFactory;
 import de.clausfriedrich.virtualhousekeeper.VirtualHousekeeperServer.Housekeeper;
 import de.clausfriedrich.virtualhousekeeper.status.StatusServlet;
 import de.clausfriedrich.virtualhousekeeper.status.StatusThresholds;
+import de.clausfriedrich.virtualhousekeeper.calendar.CalendarService;
+import de.clausfriedrich.virtualhousekeeper.historian.HistorianStatistics;
 import de.clausfriedrich.virtualhousekeeper.status.SystemStatus;
 import de.clausfriedrich.virtualhousekeeper.variables.VariableRegistry;
 import jakarta.servlet.DispatcherType;
@@ -122,6 +126,12 @@ public final class AdminServer implements AutoCloseable {
 					.toList(),
 				housekeeper.scheduler()::lastTick, housekeeper.webhookActivity(), config.dataDir(),
 				StatusThresholds.DEFAULT);
+		if (housekeeper.historian() != null) {
+			status.withCheck(() -> historianCheck(housekeeper.historian().status()));
+		}
+		if (housekeeper.calendar() != null) {
+			status.withCheck(() -> calendarCheck(housekeeper.calendar().status()));
+		}
 		Credentials credentials = new Credentials(config.user(), config.password());
 		context.addServlet(new ServletHolder(new LoginServlet(credentials, serverName, LOGIN_FAILURE_DELAY)),
 				AdminFilter.LOGIN_PATH);
@@ -131,10 +141,11 @@ public final class AdminServer implements AutoCloseable {
 		context.addServlet(new ServletHolder(new StartPageServlet(serverName, version, registry, housekeeper.ccu())),
 				StartPageServlet.PATH);
 		context.addServlet(new ServletHolder(new VariablesServlet(serverName, registry, housekeeper.ccu())), VariablesServlet.PATH);
-		context.addServlet(new ServletHolder(new SettingsServlet(serverName, registry, housekeeper.zone())), SettingsServlet.PATH);
+		context.addServlet(new ServletHolder(new SettingsServlet(serverName, registry, housekeeper.zone(), housekeeper.calendar())), SettingsServlet.PATH);
 		context.addServlet(new ServletHolder(new EventLogServlet(serverName, housekeeper.logDirectory(),
 				housekeeper.zone())), EventLogServlet.PATH);
 		context.addServlet(new ServletHolder(new TriggersServlet(serverName, housekeeper)), TriggersServlet.PATH);
+		context.addServlet(new ServletHolder(new CalendarServlet(serverName, housekeeper)), CalendarServlet.PATH);
 		context.addServlet(new ServletHolder(new CamerasServlet(serverName, housekeeper)), CamerasServlet.PATH);
 		context.addServlet(new ServletHolder(new StatusServlet(status, housekeeper.zone())), StatusServlet.PATH);
 
@@ -151,6 +162,36 @@ public final class AdminServer implements AutoCloseable {
 				config.bindAddress(), https.getLocalPort(), config.bindAddress(), http.getLocalPort(),
 				config.publicHttpsPort());
 		return new AdminServer(jetty, http, https);
+	}
+
+	static SystemStatus.Check historianCheck(HistorianStatistics.Status s) {
+		Map<String, Object> details = new LinkedHashMap<>();
+		details.put("enabled", s.enabled());
+		details.put("lastSuccess", s.lastSuccess());
+		if (!s.enabled()) {
+			return new SystemStatus.Check("historian", SystemStatus.Level.OK, "not configured", details);
+		}
+		if (s.error() != null) {
+			return new SystemStatus.Check("historian", SystemStatus.Level.WARN, "not readable: " + s.error(), details);
+		}
+		return new SystemStatus.Check("historian", SystemStatus.Level.OK,
+				s.lastSuccess() == null ? "nothing to read yet" : "readable", details);
+	}
+
+	static SystemStatus.Check calendarCheck(CalendarService.Status s) {
+		Map<String, Object> details = new LinkedHashMap<>();
+		details.put("enabled", s.enabled());
+		details.put("lastSuccess", s.lastSuccess());
+		details.put("warnings", s.warnings());
+		if (!s.enabled()) {
+			return new SystemStatus.Check("calendar", SystemStatus.Level.OK, "not configured", details);
+		}
+		if (!s.warnings().isEmpty()) {
+			return new SystemStatus.Check("calendar", SystemStatus.Level.WARN, String.join(" · ", s.warnings()),
+					details);
+		}
+		return new SystemStatus.Check("calendar", SystemStatus.Level.OK,
+				s.lastSuccess() == null ? "not read yet" : "readable", details);
 	}
 
 	/** The HTTP port actually used (relevant when started with port 0). */

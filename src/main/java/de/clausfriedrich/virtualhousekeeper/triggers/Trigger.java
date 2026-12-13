@@ -26,10 +26,13 @@ import java.util.stream.Collectors;
  * @param pauses               random pauses within the window, {@code null} for none
  * @param conditions           all must be fulfilled for the trigger to switch on; checked at every
  *                             start and while the window runs; empty for none
+ * @param calendar             a calendar trigger: it switches only at the times of its calendar
+ *                             entries {@code TR: <name>}; its own times and weekdays are the
+ *                             standard from which the housekeeper plans the next day at 18:00
  */
 public record Trigger(String id, String name, boolean active, boolean aiMayEdit, boolean onlyDuringSimulation,
 		Set<DayOfWeek> weekdays, String variable, String value, String endValue, TimePoint start, TimePoint end,
-		Pauses pauses, List<Condition> conditions) {
+		Pauses pauses, List<Condition> conditions, boolean calendar) {
 
 	private static final Pattern ID = Pattern.compile("[a-z0-9]+(-[a-z0-9]+)*");
 
@@ -67,7 +70,21 @@ public record Trigger(String id, String name, boolean active, boolean aiMayEdit,
 			Set<DayOfWeek> weekdays, String variable, String value, String endValue, TimePoint start, TimePoint end,
 			Pauses pauses) {
 		this(id, name, active, aiMayEdit, onlyDuringSimulation, weekdays, variable, value, endValue, start, end, pauses,
-				List.of());
+				List.of(), false);
+	}
+
+	/** A trigger that is not a calendar trigger. */
+	public Trigger(String id, String name, boolean active, boolean aiMayEdit, boolean onlyDuringSimulation,
+			Set<DayOfWeek> weekdays, String variable, String value, String endValue, TimePoint start, TimePoint end,
+			Pauses pauses, List<Condition> conditions) {
+		this(id, name, active, aiMayEdit, onlyDuringSimulation, weekdays, variable, value, endValue, start, end, pauses,
+				conditions, false);
+	}
+
+	/** The same trigger with other start and end, e.g. the times of a calendar entry. */
+	public Trigger withTimes(TimePoint newStart, TimePoint newEnd, Set<DayOfWeek> newWeekdays) {
+		return new Trigger(id, name, active, aiMayEdit, onlyDuringSimulation, newWeekdays, variable, value, endValue,
+				newStart, newEnd, pauses, conditions, calendar);
 	}
 
 	/** Whether the window depends on sunrise or sunset. */
