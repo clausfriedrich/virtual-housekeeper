@@ -15,6 +15,7 @@ planned.
 - [Presence simulation](presence-simulation.md): triggers, random times and pauses, holiday
 - [Calendar](calendar.md): day status, trigger entries, planning at 18:00
 - [Conditions and weather](conditions-and-weather.md): conditions, CCU-Historian values, rain logic, irrigation
+- [Trends](trends.md): small charts on the overview
 - [Cameras](cameras.md): variables from camera events
 - [AI and MCP](ai-and-mcp.md): what the AI may do and how to allow it
 - [Overview, status and logs](monitoring.md): what the pages show, warnings, log files
@@ -23,11 +24,12 @@ planned.
 
 | Page | What it is for |
 |---|---|
-| Overview | Presence, simulation, weather, today's plan and warnings; readable without login |
+| Overview | Presence, simulation, weather, trend charts, today's plan and warnings; readable without login |
 | Start | Version, MCP access, CCU connection |
 | Variables | All variables, which the AI may set and which go to the CCU; own variables |
 | Calendar | The calendar entries and what each means; new entries from presets |
 | Weather | Forecast, rain balance, settings of the rain logic |
+| Trends | The trend tiles of the overview: small charts of CCU-Historian values and the rain forecast |
 | Triggers | The triggers, today's switching times, the last actions |
 | Cameras | Cameras, camera types and which variable an event sets |
 | Settings | Switches for the AI, day status names, time zone |

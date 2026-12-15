@@ -25,7 +25,10 @@ class OpenMeteoClientTest {
 			  "precipitation_sum":[1.2,3.4,null],
 			  "temperature_2m_max":[5.1,6.0,4.2],
 			  "temperature_2m_min":[-1.0,0.5,-2.3],
-			  "weather_code":[61,63,3]}}
+			  "weather_code":[61,63,3]},
+			 "utc_offset_seconds":3600,
+			 "hourly":{"time":["2026-12-14T00:00","2026-12-14T01:00","2026-12-14T02:00"],
+			  "precipitation":[0.0,0.4,null]}}
 			""";
 
 	@Test
@@ -42,6 +45,15 @@ class OpenMeteoClientTest {
 	}
 
 	@Test
+	void parsesHourlyPrecipitationByTheStartOfTheHour() {
+		Forecast f = OpenMeteoClient.parse(ANSWER, NOW);
+		// "01:00" local (00:00 UTC) is the sum of 00:00 to 01:00 local, i.e. the hour from 23:00 UTC
+		assertEquals(new BigDecimal("0.4"), f.hourlyRainMm().get(Instant.parse("2026-12-13T23:00:00Z")));
+		assertEquals(new BigDecimal("0.0"), f.hourlyRainMm().get(Instant.parse("2026-12-13T22:00:00Z")));
+		assertEquals(2, f.hourlyRainMm().size(), "null is left out");
+	}
+
+	@Test
 	void errorAnswerThrows() {
 		IllegalStateException e = assertThrows(IllegalStateException.class,
 				() -> OpenMeteoClient.parse("{\"error\":true,\"reason\":\"Latitude must be in range\"}", NOW));
@@ -54,11 +66,12 @@ class OpenMeteoClientTest {
 	}
 
 	@Test
-	void uriAsksForYesterdayTodayAndTomorrow() {
+	void uriAsksForYesterdayTodayAndTheNextTwoDays() {
 		String uri = new OpenMeteoClient(new Location(52.52, 13.405), ZoneId.of("Europe/Berlin"), u -> ANSWER).uri()
 			.toString();
 		assertTrue(uri.startsWith("https://api.open-meteo.com/v1/forecast?latitude=52.5200&longitude=13.4050"), uri);
-		assertTrue(uri.contains("past_days=1&forecast_days=2"), uri);
+		assertTrue(uri.contains("past_days=1&forecast_days=3"), uri);
+		assertTrue(uri.contains("hourly=precipitation"), uri);
 		assertTrue(uri.contains("timezone=Europe%2FBerlin"), uri);
 		assertTrue(uri.contains("precipitation_sum"), uri);
 	}

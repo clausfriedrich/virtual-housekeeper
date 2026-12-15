@@ -356,6 +356,17 @@ class AdminServerTest {
 	}
 
 	@Test
+	void trendsPageNeedsLoginAndIsInTheMenu() throws Exception {
+		HttpClient client = browser();
+		assertEquals(303, get(client, httpsBase + "/trends").statusCode(), "needs a login");
+		login(client, USER, PASSWORD);
+		HttpResponse<String> page = get(client, httpsBase + "/trends");
+		assertEquals(200, page.statusCode());
+		assertTrue(page.body().contains("Not available."), page.body());
+		assertTrue(page.body().contains("href=\"/trends\" aria-current=\"page\">Trends</a>"), page.body());
+	}
+
+	@Test
 	void weatherPageWithoutWeatherSaysNotAvailable() throws Exception {
 		HttpClient client = browser();
 		assertEquals(303, get(client, httpsBase + "/weather").statusCode(), "needs a login");

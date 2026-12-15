@@ -20,7 +20,7 @@ point number with its tool `search_datapoints`.
 ## Weather and rain logic
 
 With `LOCATION_LATITUDE` and `LOCATION_LONGITUDE` set, the housekeeper asks Open-Meteo for the
-forecast once an hour. The **Weather** page shows yesterday, today and tomorrow.
+forecast once an hour. The **Weather** page shows yesterday, today and the next two days.
 
 The rain logic sets one on/off variable of your choice, e.g. `garten.regen_ausreichend`:
 

@@ -2,6 +2,9 @@ package de.clausfriedrich.virtualhousekeeper.historian;
 
 import java.math.BigDecimal;
 import java.time.Duration;
+import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -16,12 +19,14 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Calls the tool {@code get_statistics} of the CCU-Historian's MCP server. The connection is made
+ * Calls the tools {@code get_statistics} and {@code get_counter_delta} of the CCU-Historian's MCP server. The connection is made
  * when first needed and made again after an error.
  */
 public final class McpHistorianClient implements HistorianClient {
 
 	static final String TOOL = "get_statistics";
+
+	static final String COUNTER_TOOL = "get_counter_delta";
 
 	private static final JsonMapper JSON = JsonMapper.builder().build();
 
@@ -35,29 +40,66 @@ public final class McpHistorianClient implements HistorianClient {
 
 	@Override
 	public synchronized Map<Long, Statistics> statistics(List<Long> ids, int hours) {
+		String text = call(TOOL, Map.of("ids", ids, "begin", "-" + hours + "h"));
+		return text == null ? Map.of() : parse(text);
+	}
+
+	@Override
+	public synchronized Map<Long, List<Bucket>> series(List<Long> ids, Instant begin, String interval) {
+		String text = call(TOOL, Map.of("ids", ids, "begin", begin.toString(), "interval", interval));
+		return text == null ? Map.of() : parseSeries(text);
+	}
+
+	@Override
+	public synchronized Map<Long, List<Bucket>> counterDeltas(List<Long> ids, Instant begin, String interval) {
+		String text = call(COUNTER_TOOL, Map.of("ids", ids, "begin", begin.toString(), "interval", interval));
+		return text == null ? Map.of() : parseSeries(text);
+	}
+
+	/** Calls a tool; {@code null} if the data points have no values. */
+	private String call(String tool, Map<String, Object> arguments) {
 		try {
 			if (client == null) {
 				client = connect();
 			}
-			CallToolResult result = client.callTool(CallToolRequest.builder()
-				.name(TOOL)
-				.arguments(Map.of("ids", ids, "begin", "-" + hours + "h"))
-				.build());
+			CallToolResult result = client.callTool(CallToolRequest.builder().name(tool).arguments(arguments).build());
 			String text = result.content().isEmpty() || !(result.content().get(0) instanceof TextContent t) ? ""
 					: t.text();
 			if (Boolean.TRUE.equals(result.isError())) {
 				// "has no values" is an answer, not an error of the connection.
 				if (text.contains("has no values")) {
-					return Map.of();
+					return null;
 				}
 				throw new IllegalStateException("CCU-Historian: " + text);
 			}
-			return parse(text);
+			return text;
 		}
 		catch (RuntimeException e) {
 			close();
 			throw e;
 		}
+	}
+
+	/**
+	 * Reads the intervals of {@code get_statistics} or {@code get_counter_delta}: per data point a list
+	 * of intervals with {@code begin}, {@code end} and either {@code count}, {@code min}, {@code max},
+	 * {@code mean}, {@code last} or {@code values}, {@code delta}.
+	 */
+	static Map<Long, List<Bucket>> parseSeries(String json) {
+		Map<Long, List<Bucket>> result = new LinkedHashMap<>();
+		JsonNode root = JSON.readTree(json);
+		for (JsonNode dp : root.path("dataPoints")) {
+			List<Bucket> buckets = new ArrayList<>();
+			for (JsonNode i : dp.path("intervals")) {
+				long count = i.has("values") ? i.path("values").asLong(0) : i.path("count").asLong(0);
+				buckets.add(new Bucket(OffsetDateTime.parse(i.path("begin").asString()).toInstant(),
+						OffsetDateTime.parse(i.path("end").asString()).toInstant(), count,
+						number(i.get("min")), number(i.get("max")), number(i.get("mean")), number(i.get("last")),
+						number(i.get("delta"))));
+			}
+			result.put(dp.path("id").asLong(), buckets);
+		}
+		return result;
 	}
 
 	/** Reads the answer of {@code get_statistics}: one interval per data point. */
