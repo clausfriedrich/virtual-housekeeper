@@ -29,8 +29,16 @@ day.
 ## Trigger entries
 
 An entry `TR: <trigger name>` with a start and an end plays that trigger at these times, e.g.
-`TR: Living room evening` from 19:00 to 21:00. Upper or lower case does not matter. Offset, random
-scatter, pauses and conditions of the trigger still apply; its weekdays do not.
+`TR: Living room evening` from 19:00 to 21:00. Upper or lower case does not matter. Random
+scatter, pauses and conditions of the trigger still apply; its offset and weekdays do not (the
+offset belongs to the trigger's own times, see the planning at 18:00).
+
+As with every trigger, the housekeeper writes the trigger's value to the CCU at the start, even if the
+variable already has it, and again every 10 minutes, so that a CCU program that switches the
+variable off after a while does not end it early. A change by hand in between is left alone. If the
+times of a running entry are changed, only the planned times are adjusted: the variable is not
+switched off and on again. It is switched off only if the entry now starts later or has already
+ended.
 
 Only triggers with the checkbox **Calendar trigger** can be played this way. Without an entry they rest.
 They need a status variable as condition, e.g. `presence.simulation on`. Entries may overlap.
@@ -41,7 +49,7 @@ overrides a change by hand: when an entry starts or ends, the trigger sets its v
 ## Planning at 18:00
 
 At 18:00 the housekeeper plans the next day: from the own times and weekdays of every calendar
-trigger it creates `TR:` entries and an all-day entry **Geplant**. If the day already has
+trigger it creates `TR:` entries (including the offset, without the random scatter) and an all-day entry **Geplant**. If the day already has
 **Geplant**, e.g. because the AI planned it, the housekeeper leaves it alone. The created entries
 are ordinary calendar entries: move or delete them in the calendar app as you like.
 

@@ -88,6 +88,27 @@ class CcuSyncTest {
 	}
 
 	@Test
+	void writesAnUnchangedValueAgainWhenRefreshedOrResent() {
+		registry.set(LIGHT, "true", ChangeSource.ADMIN);
+		runTasks();
+		registry.refresh(LIGHT);
+		runTasks();
+		registry.setAndResend(LIGHT, "true", ChangeSource.TRIGGER, "Wohnen");
+		runTasks();
+		assertEquals(List.of("EG Wohnen=true", "EG Wohnen=true", "EG Wohnen=true"), ccu.writes);
+		assertEquals(CcuSync.State.SYNCHRONIZED, state(LIGHT));
+		assertTrue(sync.warnings().isEmpty());
+	}
+
+	@Test
+	void doesNotRefreshVariablesNotSentToTheCcu() {
+		registry.updateSettings(Map.of(LIGHT, VariableSettings.DEFAULT));
+		registry.refresh(LIGHT);
+		runTasks();
+		assertTrue(ccu.writes.isEmpty());
+	}
+
+	@Test
 	void writesNumbers() {
 		registry.set(LEVEL, "0.5", ChangeSource.ADMIN);
 		runTasks();

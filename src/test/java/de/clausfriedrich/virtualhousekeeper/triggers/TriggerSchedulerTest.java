@@ -399,4 +399,181 @@ class TriggerSchedulerTest {
 					.map(Condition::toString).toList());
 	}
 
+
+	// --- writing to the CCU at the start and keeping the value alive (issue 27) ----------------
+
+	@Test
+	void theStartIsHandedOnEvenIfTheValueIsAlreadySet() {
+		List<ChangeSource> changes = new java.util.ArrayList<>();
+		registry.addChangeListener((v, source) -> changes.add(source));
+		registry.set("light.living", "true", ChangeSource.ADMIN);
+		changes.clear();
+		triggers.save(window(18, 22, false));
+		at(18, 0);
+		assertEquals(List.of(ChangeSource.TRIGGER), changes, "the CCU sync writes the value again");
+	}
+
+	@Test
+	void aRunningWindowKeepsItsValueAliveEveryTenMinutes() {
+		List<String> refreshed = new java.util.ArrayList<>();
+		registry.addRefreshListener(v -> refreshed.add(v.definition().key() + "=" + v.value().value()));
+		triggers.save(window(18, 22, false));
+		at(18, 0);
+		at(18, 5);
+		assertEquals(List.of(), refreshed);
+		at(18, 10);
+		assertEquals(List.of("light.living=true"), refreshed);
+		at(18, 15);
+		assertEquals(1, refreshed.size());
+		at(18, 20);
+		assertEquals(2, refreshed.size());
+
+		int before = events.size();
+		at(18, 30);
+		assertEquals(before, events.size(), "keeping alive writes nothing to the event log");
+
+		registry.set("light.living", "false", ChangeSource.ADMIN);
+		at(18, 40);
+		assertEquals(3, refreshed.size(), "a manual change is not overwritten");
+		at(22, 0);
+		at(22, 30);
+		assertEquals(3, refreshed.size());
+	}
+
+	@Test
+	void twoWindowsOnTheSameVariableKeepItAliveOnce() {
+		List<String> refreshed = new java.util.ArrayList<>();
+		registry.addRefreshListener(v -> refreshed.add(v.definition().key()));
+		triggers.save(window(18, 22, false));
+		triggers.save(new Trigger("light2", "Light 2", true, false, false, EnumSet.allOf(DayOfWeek.class),
+				"light.living", "true", "false", DayPlannerTest.at(18, 0, 0), DayPlannerTest.at(21, 0, 0), null));
+		at(18, 0);
+		at(18, 10);
+		assertEquals(1, refreshed.size());
+	}
+
+	// --- calendar entries (issues 27 and 28) -------------------------------------------------------
+
+	/** Calendar entries the test changes. */
+	private static final class TestSlots implements CalendarSlots {
+
+		final List<Slot> slots = new java.util.ArrayList<>();
+
+		final List<Runnable> listeners = new java.util.ArrayList<>();
+
+		@Override
+		public List<Slot> slots(LocalDate date) {
+			return slots.stream().filter(s -> LocalDate.ofInstant(s.start(), BERLIN).equals(date)).toList();
+		}
+
+		@Override
+		public void addListener(Runnable listener) {
+			listeners.add(listener);
+		}
+
+		void set(Slot... newSlots) {
+			slots.clear();
+			slots.addAll(List.of(newSlots));
+			listeners.forEach(Runnable::run);
+		}
+
+	}
+
+	private Trigger calendarTrigger(int offsetMinutes) {
+		if (registry.get("away").isEmpty()) {
+			addVariable("away", VariableType.BOOLEAN, "true");
+		}
+		TimePoint start = new TimePoint(TimePoint.Kind.TIME, LocalTime.of(7, 0), offsetMinutes, 0);
+		TimePoint end = new TimePoint(TimePoint.Kind.TIME, LocalTime.of(8, 0), offsetMinutes, 0);
+		return new Trigger("light", "Light living room", true, false, false, EnumSet.allOf(DayOfWeek.class),
+				"light.living", "true", "false", start, end, null, Condition.parseLines("away on"), true);
+	}
+
+	private static CalendarSlots.Slot slot(int fromHour, int fromMinute, int toHour, int toMinute) {
+		Instant start = local(DAY, fromHour, fromMinute);
+		Instant end = local(DAY, toHour, toMinute);
+		return new CalendarSlots.Slot("light", "uid-1", "uid-1@" + start + "-" + end, start, end);
+	}
+
+	private TestSlots useSlots(CalendarSlots.Slot... initial) {
+		if (registry.get("away").isEmpty()) {
+			addVariable("away", VariableType.BOOLEAN, "true");
+		}
+		TestSlots slots = new TestSlots();
+		slots.slots.addAll(List.of(initial));
+		scheduler.useCalendar(slots);
+		return slots;
+	}
+
+	@Test
+	void anEntryIsPlayedAtItsTimesWithoutTheTriggersOffset() {
+		triggers.save(calendarTrigger(90));
+		useSlots(slot(18, 0, 20, 0));
+		scheduler.tick();
+		List<TriggerScheduler.PlannedAction> plan = scheduler.status().plan();
+		assertEquals(List.of(local(DAY, 18, 0), local(DAY, 20, 0)),
+				plan.stream().map(TriggerScheduler.PlannedAction::time).toList());
+	}
+
+	@Test
+	void changingTheEndOfARunningEntryDoesNotSwitchOffAndOn() {
+		triggers.save(calendarTrigger(0));
+		TestSlots slots = useSlots(slot(18, 0, 20, 0));
+		at(18, 0);
+		assertEquals("true", light());
+		List<String> values = new java.util.ArrayList<>();
+		registry.addChangeListener((v, source) -> values.add(v.value().value()));
+
+		clock.now = local(DAY, 19, 0);
+		slots.set(slot(18, 0, 21, 0));
+		assertEquals(List.of(), values, "no switching when only the end changes");
+		at(20, 30);
+		assertEquals("true", light());
+		at(21, 0);
+		assertEquals("false", light());
+
+		List<String> refreshed = new java.util.ArrayList<>();
+		registry.addRefreshListener(v -> refreshed.add(v.definition().key()));
+		at(21, 30);
+		assertEquals(List.of(), refreshed);
+	}
+
+	@Test
+	void anEntryThatNowEndsEarlierEndsAtItsNewEnd() {
+		triggers.save(calendarTrigger(0));
+		TestSlots slots = useSlots(slot(18, 0, 22, 0));
+		at(18, 0);
+		clock.now = local(DAY, 19, 0);
+		slots.set(slot(18, 0, 19, 30));
+		assertEquals("true", light());
+		at(19, 30);
+		assertEquals("false", light());
+	}
+
+	@Test
+	void anEntryThatNowEndedOrStartsLaterSwitchesOff() {
+		triggers.save(calendarTrigger(0));
+		TestSlots slots = useSlots(slot(18, 0, 22, 0));
+		at(18, 0);
+		clock.now = local(DAY, 19, 0);
+		slots.set(slot(18, 0, 18, 30));
+		assertEquals("false", light(), "the entry has already ended");
+
+		slots.set(slot(18, 0, 22, 0));
+		assertEquals("true", light(), "a running entry is switched on again");
+		slots.set(slot(20, 0, 22, 0));
+		assertEquals("false", light(), "the entry now starts later");
+		at(20, 0);
+		assertEquals("true", light());
+	}
+
+	@Test
+	void aRemovedEntryStillSwitchesOff() {
+		triggers.save(calendarTrigger(0));
+		TestSlots slots = useSlots(slot(18, 0, 22, 0));
+		at(18, 0);
+		clock.now = local(DAY, 19, 0);
+		slots.set();
+		assertEquals("false", light());
+	}
 }
