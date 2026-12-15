@@ -286,7 +286,7 @@ public final class CalendarService implements CalendarSlots, AutoCloseable {
 			}
 			Classified c = classify(e);
 			if (c.kind() == Kind.TRIGGER) {
-				result.add(new Slot(c.target(), e.uid() + "@" + e.start() + "-" + e.end(), e.start(), e.end()));
+				result.add(new Slot(c.target(), e.uid(), e.uid() + "@" + e.start() + "-" + e.end(), e.start(), e.end()));
 			}
 		}
 		return result;
@@ -362,8 +362,8 @@ public final class CalendarService implements CalendarSlots, AutoCloseable {
 	/**
 	 * From 18:00 on, plans the next day once: unless it has a planned marker, creates a trigger entry
 	 * for every active calendar trigger whose weekdays include that day, at its own times (sunrise
-	 * and sunset of that day, without offset and random scatter, which apply when the entry is
-	 * played), then the marker.
+	 * and sunset of that day, with the offset; the random scatter applies when the entry is played),
+	 * then the marker.
 	 */
 	void planNextDay() {
 		Instant now = clock.instant();
@@ -425,7 +425,10 @@ public final class CalendarService implements CalendarSlots, AutoCloseable {
 		}
 	}
 
-	/** Start and end of a trigger on a day by its own times, without offset and random scatter. */
+	/**
+	 * Start and end of a trigger on a day by its own times, with the offset and without random
+	 * scatter. An entry is played at its times plus scatter only, so the offset goes into the entry.
+	 */
 	Optional<Instant[]> standardTimes(Trigger t, LocalDate date) {
 		Optional<ZonedDateTime> start = base(t.start(), date);
 		if (start.isEmpty()) {
@@ -443,11 +446,12 @@ public final class CalendarService implements CalendarSlots, AutoCloseable {
 	}
 
 	private Optional<ZonedDateTime> base(TimePoint p, LocalDate date) {
-		return switch (p.kind()) {
+		Optional<ZonedDateTime> base = switch (p.kind()) {
 			case TIME -> Optional.of(LocalDateTime.of(date, p.time()).atZone(zone));
 			case SUNRISE -> sun.sunTimes(date).flatMap(SunTimes::sunrise);
 			case SUNSET -> sun.sunTimes(date).flatMap(SunTimes::sunset);
 		};
+		return base.map(t -> t.plusMinutes(p.offsetMinutes()));
 	}
 
 	private static String newUid() {

@@ -74,7 +74,8 @@ public final class CcuSync implements CcuStatus, AutoCloseable {
 
 	}
 
-	private record Pending(String value, Instant since, boolean failedOnce) {
+	/** @param quiet a keep-alive write of an unchanged value: logged only at DEBUG */
+	private record Pending(String value, Instant since, boolean failedOnce, boolean quiet) {
 
 	}
 
@@ -107,6 +108,7 @@ public final class CcuSync implements CcuStatus, AutoCloseable {
 		this.clock = clock;
 		this.executor = executor;
 		registry.addChangeListener(this::onChange);
+		registry.addRefreshListener(this::onRefresh);
 	}
 
 	/** Connects the registry with the CCU and starts reading it every {@link #POLL_INTERVAL}. */
@@ -175,11 +177,27 @@ public final class CcuSync implements CcuStatus, AutoCloseable {
 		executor.execute(() -> onLocalChange(key, value, now));
 	}
 
+	/** A trigger keeps its value alive: write it again, quietly. */
+	private void onRefresh(Variable variable) {
+		if (!variable.settings().sendToCcu()) {
+			return;
+		}
+		String key = variable.definition().key();
+		String value = variable.value().value();
+		Instant now = clock.instant();
+		executor.execute(() -> onLocalChange(key, value, now, true));
+	}
+
 	// --- executor thread -------------------------------------------------------------------------
 
 	void onLocalChange(String key, String value, Instant since) {
+		onLocalChange(key, value, since, false);
+	}
+
+	void onLocalChange(String key, String value, Instant since, boolean quiet) {
 		Pending previous = pending.get(key);
-		pending.put(key, new Pending(value, since, previous != null && previous.failedOnce()));
+		pending.put(key, new Pending(value, since, previous != null && previous.failedOnce(),
+				quiet && (previous == null || previous.quiet())));
 		Variable variable = registry.get(key).orElse(null);
 		if (variable == null || !variable.settings().sendToCcu()) {
 			pending.remove(key);
@@ -315,7 +333,12 @@ public final class CcuSync implements CcuStatus, AutoCloseable {
 			warn(key, "Written late: " + p.value() + " (changed at " + p.since() + ").");
 		}
 		setStatus(key, State.SYNCHRONIZED, null);
-		log.info("Wrote '{}' = {} to the CCU", name, p.value());
+		if (p.quiet()) {
+			log.debug("Wrote '{}' = {} to the CCU again (keep-alive)", name, p.value());
+		}
+		else {
+			log.info("Wrote '{}' = {} to the CCU", name, p.value());
+		}
 	}
 
 	private void lostConnection(CcuException e) {
@@ -334,7 +357,7 @@ public final class CcuSync implements CcuStatus, AutoCloseable {
 	}
 
 	private void markFailed(String key) {
-		pending.computeIfPresent(key, (k, p) -> new Pending(p.value(), p.since(), true));
+		pending.computeIfPresent(key, (k, p) -> new Pending(p.value(), p.since(), true, p.quiet()));
 	}
 
 	private boolean expired(Variable variable, Pending p) {

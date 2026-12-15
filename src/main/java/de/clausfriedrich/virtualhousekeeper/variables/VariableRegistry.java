@@ -12,6 +12,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -56,6 +57,8 @@ public final class VariableRegistry {
 	private GlobalSettings global;
 
 	private final List<BiConsumer<Variable, ChangeSource>> changeListeners = new CopyOnWriteArrayList<>();
+
+	private final List<Consumer<Variable>> refreshListeners = new CopyOnWriteArrayList<>();
 
 	private final VariableHolds holds = new VariableHolds();
 
@@ -328,7 +331,16 @@ public final class VariableRegistry {
 	 * are told anyway (nothing is saved or logged). The CCU sync then writes the value again. Used at
 	 * the start to bring back values that may hang in the CCU, e.g. after a crash.
 	 */
-	public synchronized Variable setAndResend(String key, String rawValue, ChangeSource source) {
+	public Variable setAndResend(String key, String rawValue, ChangeSource source) {
+		return setAndResend(key, rawValue, source, null);
+	}
+
+	/**
+	 * Like {@link #setAndResend(String, String, ChangeSource)}, with the name of the trigger that
+	 * caused the change (for {@link ChangeSource#TRIGGER}), written to the event log. A trigger uses it
+	 * at its start, so that the CCU gets the value even if it is already set here.
+	 */
+	public synchronized Variable setAndResend(String key, String rawValue, ChangeSource source, String triggerName) {
 		VariableDefinition definition = definitions.get(key);
 		if (definition != null && definition.writable()) {
 			String newValue = definition.type().normalize(rawValue);
@@ -338,7 +350,39 @@ public final class VariableRegistry {
 				return result;
 			}
 		}
-		return set(key, rawValue, source);
+		return set(key, rawValue, source, triggerName);
+	}
+
+	/**
+	 * Hands the current value of the variable to the refresh listeners again, without changing,
+	 * saving or logging anything. The CCU sync then writes it again quietly (keeping a value alive in
+	 * the CCU while a trigger runs).
+	 *
+	 * @return whether the variable exists
+	 */
+	public synchronized boolean refresh(String key) {
+		VariableDefinition definition = definitions.get(key);
+		if (definition == null) {
+			return false;
+		}
+		Variable variable = snapshot(definition);
+		for (Consumer<Variable> listener : refreshListeners) {
+			try {
+				listener.accept(variable);
+			}
+			catch (RuntimeException e) {
+				log.warn("Refresh listener failed for '{}': {}", key, e.toString());
+			}
+		}
+		return true;
+	}
+
+	/**
+	 * Registers a listener for {@link #refresh(String)}. Like a change listener it runs while the
+	 * registry is locked and must be quick.
+	 */
+	public void addRefreshListener(Consumer<Variable> listener) {
+		refreshListeners.add(Objects.requireNonNull(listener, "listener"));
 	}
 
 	private void notifyListeners(Variable variable, ChangeSource source) {

@@ -36,6 +36,14 @@ the last of them ends: two overlapping windows keep the light on until the later
 A change by hand (CCU, admin, AI) holds nothing: a trigger that starts or ends afterwards still
 sets its value.
 
+## Writing to the CCU
+
+At its start a trigger writes its value to the CCU even if the variable already has it. While it is
+switched on, it writes the value again every 10 minutes, so that a CCU program that switches the
+variable off after a while does not end it early. This keep-alive appears only at DEBUG in the
+operations log, not in the event log. If the variable was changed by hand in between, the
+keep-alive leaves it alone.
+
 ## Example: evenings in the living room
 
 | Field | Value |

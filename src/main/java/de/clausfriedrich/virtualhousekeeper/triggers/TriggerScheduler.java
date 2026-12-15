@@ -1,6 +1,7 @@
 package de.clausfriedrich.virtualhousekeeper.triggers;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
@@ -52,6 +53,12 @@ public final class TriggerScheduler implements AutoCloseable {
 
 	static final int TICK_SECONDS = 10;
 
+	/**
+	 * How often a window that is switched on writes its value to the CCU again, so that a CCU
+	 * program that switches the variable off after a while does not end it early.
+	 */
+	static final Duration KEEP_ALIVE = Duration.ofMinutes(10);
+
 	/** How many executed actions the status keeps. */
 	static final int HISTORY_SIZE = 50;
 
@@ -84,17 +91,24 @@ public final class TriggerScheduler implements AutoCloseable {
 		/** Why the window switches nothing any more (a condition failed), {@code null} while it may. */
 		String aborted;
 
-		/** The calendar entry of a calendar trigger's window, {@code null} for a normal window. */
+		/** The calendar entry (with its times) of a calendar trigger's window, {@code null} for a normal window. */
 		final String slotKey;
 
-		PlannedWindow(DayPlanner.Window window, String slotKey) {
+		/** The UID of the calendar entry, {@code null} for a normal window; stays when the entry's times change. */
+		final String slotUid;
+
+		/** When the value was last written (switched on or kept alive), {@code null} if not yet. */
+		Instant lastWrite;
+
+		PlannedWindow(DayPlanner.Window window, CalendarSlots.Slot slot) {
 			this.window = window;
-			this.slotKey = slotKey;
+			this.slotKey = slot == null ? null : slot.key();
+			this.slotUid = slot == null ? null : slot.uid();
 		}
 
-		/** How the window appears in the hold rule. */
+		/** How the window appears in the hold rule; the same after a change of the entry's times. */
 		String holder() {
-			return "trigger " + trigger().id() + (slotKey == null ? "" : " (" + slotKey + ")");
+			return "trigger " + trigger().id() + (slotUid == null ? "" : " (" + slotUid + ")");
 		}
 
 		Trigger trigger() {
@@ -247,6 +261,7 @@ public final class TriggerScheduler implements AutoCloseable {
 			execute(w, last, now);
 		}
 		checkRunningConditions(now);
+		keepAlive(now);
 		lastTick = clock.instant();
 	}
 
@@ -335,48 +350,67 @@ public final class TriggerScheduler implements AutoCloseable {
 		}
 	}
 
-	/**
-	 * The entry's times replace start and end of the trigger; its offset, random scatter, pauses
-	 * and conditions stay. The weekdays do not count for an entry.
-	 */
 	private void planSlot(Trigger trigger, CalendarSlots.Slot slot, LocalDate date, Instant now) {
-		TimePoint start = new TimePoint(TimePoint.Kind.TIME, slot.start().atZone(zone).toLocalTime(),
-				trigger.start().offsetMinutes(), trigger.start().randomMinutes());
-		TimePoint end = new TimePoint(TimePoint.Kind.TIME, slot.end().atZone(zone).toLocalTime(),
-				trigger.end().offsetMinutes(), trigger.end().randomMinutes());
-		planWindow(trigger.withTimes(start, end, EnumSet.allOf(DayOfWeek.class)), date, slot.key(), now);
+		planWindow(slotTrigger(trigger, slot), date, slot, now);
 	}
 
-	/** After the calendar entries changed: windows of removed entries end, new entries are planned. */
+	/**
+	 * The entry's times replace start and end of the trigger; its random scatter, pauses and
+	 * conditions stay. The trigger's offset does not count for an entry (it belongs to the trigger's
+	 * own times), nor do its weekdays.
+	 */
+	private Trigger slotTrigger(Trigger trigger, CalendarSlots.Slot slot) {
+		TimePoint start = new TimePoint(TimePoint.Kind.TIME, slot.start().atZone(zone).toLocalTime(), 0,
+				trigger.start().randomMinutes());
+		TimePoint end = new TimePoint(TimePoint.Kind.TIME, slot.end().atZone(zone).toLocalTime(), 0,
+				trigger.end().randomMinutes());
+		return trigger.withTimes(start, end, EnumSet.allOf(DayOfWeek.class));
+	}
+
+	/**
+	 * After the calendar entries changed: windows of removed entries end, new entries are planned.
+	 * An entry whose times changed (same UID) keeps its window where it can, so that a running
+	 * window is not switched off and on again.
+	 */
 	private synchronized void calendarChanged() {
 		Instant now = clock.instant();
 		for (Map.Entry<LocalDate, List<PlannedWindow>> entry : windows.entrySet()) {
 			LocalDate date = entry.getKey();
-			List<CalendarSlots.Slot> slots = calendar.slots(date);
-			Set<String> keys = new HashSet<>();
-			slots.forEach(slot -> keys.add(slot.triggerId() + "|" + slot.key()));
+			List<CalendarSlots.Slot> slots = new ArrayList<>(calendar.slots(date));
 			List<PlannedWindow> list = entry.getValue();
-			Set<String> existing = new HashSet<>();
+			List<PlannedWindow> gone = new ArrayList<>();
 			for (PlannedWindow w : List.copyOf(list)) {
 				if (w.slotKey == null) {
 					continue;
 				}
-				String key = w.trigger().id() + "|" + w.slotKey;
-				if (keys.contains(key)) {
-					existing.add(key);
-					continue;
+				Optional<CalendarSlots.Slot> same = slots.stream()
+					.filter(slot -> slot.triggerId().equals(w.trigger().id()) && slot.key().equals(w.slotKey))
+					.findFirst();
+				if (same.isPresent()) {
+					slots.remove(same.get());
 				}
+				else {
+					gone.add(w);
+				}
+			}
+			for (PlannedWindow w : gone) {
 				list.remove(w);
-				Optional<DayPlanner.Action> current = w.currentAction(now);
-				if (w.running(now) && current.isPresent() && current.get().kind().on() && w.aborted == null
-						&& allowed(w.trigger())) {
-					set(w, false, "end (calendar entry removed)", now);
+				List<CalendarSlots.Slot> moved = slots.stream()
+					.filter(slot -> slot.triggerId().equals(w.trigger().id()) && slot.uid().equals(w.slotUid))
+					.toList();
+				long oldWithUid = gone.stream()
+					.filter(o -> o.trigger().id().equals(w.trigger().id()) && w.slotUid.equals(o.slotUid))
+					.count();
+				Optional<Trigger> trigger = triggers.get(w.trigger().id()).filter(Trigger::calendar);
+				if (moved.size() == 1 && oldWithUid == 1 && trigger.isPresent()) {
+					slots.remove(moved.getFirst());
+					entryChanged(w, trigger.get(), moved.getFirst(), date, now);
+				}
+				else {
+					switchOff(w, "end (calendar entry removed)", now);
 				}
 			}
 			for (CalendarSlots.Slot slot : slots) {
-				if (existing.contains(slot.triggerId() + "|" + slot.key())) {
-					continue;
-				}
 				triggers.get(slot.triggerId())
 					.filter(Trigger::calendar)
 					.ifPresent(t -> planSlot(t, slot, date, now));
@@ -384,25 +418,79 @@ public final class TriggerScheduler implements AutoCloseable {
 		}
 	}
 
+	/**
+	 * The times of the entry of a window changed. A running window only gets its new end; it is
+	 * switched off only if the entry now starts later or has already ended.
+	 */
+	private void entryChanged(PlannedWindow old, Trigger trigger, CalendarSlots.Slot slot, LocalDate date,
+			Instant now) {
+		Trigger changed = slotTrigger(trigger, slot);
+		if (!old.running(now)) {
+			planWindow(changed, date, slot, now);
+			return;
+		}
+		Optional<DayPlanner.Window> fresh = draw(changed, date);
+		if (fresh.isEmpty() || fresh.get().start().isAfter(now) || !fresh.get().end().isAfter(now)) {
+			switchOff(old, "end (calendar entry changed)", now);
+			fresh.ifPresent(window -> add(window, slot, now));
+			return;
+		}
+		Instant end = fresh.get().end();
+		List<DayPlanner.Action> actions = new ArrayList<>();
+		for (DayPlanner.Action action : old.window.actions()) {
+			if (action.kind() != DayPlanner.Kind.END && action.time().isBefore(end)) {
+				actions.add(action);
+			}
+		}
+		actions.add(new DayPlanner.Action(end, DayPlanner.Kind.END));
+		PlannedWindow w = new PlannedWindow(
+				new DayPlanner.Window(changed, date, old.window.start(), end, List.copyOf(actions)), slot);
+		w.next = Math.min(old.next, actions.size() - 1);
+		w.aborted = old.aborted;
+		w.lastWrite = old.lastWrite;
+		windows.get(date).add(w);
+		log.info("Calendar entry of trigger '{}' changed: the running window now ends at {}", trigger.id(), end);
+	}
+
+	/** Sets the end value if the window is running and switched on right now. */
+	private void switchOff(PlannedWindow w, String kind, Instant now) {
+		Optional<DayPlanner.Action> current = w.currentAction(now);
+		if (w.running(now) && current.isPresent() && current.get().kind().on() && w.aborted == null
+				&& allowed(w.trigger())) {
+			set(w, false, kind, now);
+		}
+	}
+
 	/** Plans the window of a trigger on a day and brings it to its current state. */
-	private void planWindow(Trigger trigger, LocalDate date, String slotKey, Instant now) {
+	private void planWindow(Trigger trigger, LocalDate date, CalendarSlots.Slot slot, Instant now) {
+		draw(trigger, date).ifPresent(window -> add(window, slot, now));
+	}
+
+	/** The window of a trigger on a day; a reason why there is none is noted as a problem. */
+	private Optional<DayPlanner.Window> draw(Trigger trigger, LocalDate date) {
 		String blocked = Variables.blockedTarget(trigger.variable());
 		if (blocked != null && trigger.active()) {
 			problems.get(date).add(new Problem(trigger.id(), trigger.name(), date, blocked));
 			log.warn("Trigger '{}' is not carried out: {}", trigger.id(), blocked);
-			return;
+			return Optional.empty();
 		}
 		Optional<DayPlanner.Result> result = planner.plan(trigger, date, random);
 		if (result.isEmpty()) {
-			return;
+			return Optional.empty();
 		}
 		if (result.get().window().isEmpty()) {
 			String message = result.get().problem();
 			problems.get(date).add(new Problem(trigger.id(), trigger.name(), date, message));
 			log.warn("Trigger '{}' cannot be planned for {}: {}", trigger.id(), date, message);
-			return;
+			return Optional.empty();
 		}
-		PlannedWindow w = new PlannedWindow(result.get().window().get(), slotKey);
+		return result.get().window();
+	}
+
+	/** Adds a planned window and brings it to its current state. */
+	private void add(DayPlanner.Window window, CalendarSlots.Slot slot, Instant now) {
+		LocalDate date = window.date();
+		PlannedWindow w = new PlannedWindow(window, slot);
 		List<DayPlanner.Action> actions = w.window.actions();
 		while (w.next < actions.size() && !actions.get(w.next).time().isAfter(now)) {
 			w.next++;
@@ -492,6 +580,52 @@ public final class TriggerScheduler implements AutoCloseable {
 	}
 
 	/**
+	 * Windows that are switched on write their value to the CCU again every {@link #KEEP_ALIVE}
+	 * (once per variable), as long as the variable still has the trigger's value. Nothing is saved
+	 * or written to the event log.
+	 */
+	private void keepAlive(Instant now) {
+		Set<String> refreshed = new HashSet<>();
+		for (List<PlannedWindow> list : windows.values()) {
+			for (PlannedWindow w : list) {
+				if (w.lastWrite == null || w.aborted != null || !w.running(now) || !allowed(w.trigger())
+						|| Duration.between(w.lastWrite, now).compareTo(KEEP_ALIVE) < 0) {
+					continue;
+				}
+				Optional<DayPlanner.Action> current = w.currentAction(now);
+				if (current.isEmpty() || !current.get().kind().on()) {
+					continue;
+				}
+				String variable = w.trigger().variable();
+				if (refreshed.contains(variable)) {
+					w.lastWrite = now;
+					continue;
+				}
+				if (!hasValue(variable, w.trigger().value())) {
+					continue;
+				}
+				registry.refresh(variable);
+				refreshed.add(variable);
+				w.lastWrite = now;
+				log.debug("Trigger '{}' writes '{}' = {} again (keep-alive)", w.trigger().id(), variable,
+						w.trigger().value());
+			}
+		}
+	}
+
+	/** Whether the variable has the value right now (a manual change in between is respected). */
+	private boolean hasValue(String key, String value) {
+		return registry.get(key).map(v -> {
+			try {
+				return v.definition().type().normalize(value).equals(v.value().value());
+			}
+			catch (IllegalArgumentException e) {
+				return false;
+			}
+		}).orElse(false);
+	}
+
+	/**
 	 * The first condition that is known not to be fulfilled, or {@code null}. A value that is not
 	 * known (no value, unreadable, the CCU-Historian not reachable) counts as fulfilled, so that the
 	 * trigger runs as planned.
@@ -549,7 +683,14 @@ public final class TriggerScheduler implements AutoCloseable {
 			return;
 		}
 		try {
-			registry.set(trigger.variable(), value, ChangeSource.TRIGGER, trigger.name());
+			if (on) {
+				// Written to the CCU even if the variable already has the value
+				registry.setAndResend(trigger.variable(), value, ChangeSource.TRIGGER, trigger.name());
+				w.lastWrite = now;
+			}
+			else {
+				registry.set(trigger.variable(), value, ChangeSource.TRIGGER, trigger.name());
+			}
 			log.info("Trigger '{}' ({}) set '{}' to {}", trigger.id(), kind, trigger.variable(), value);
 			record(trigger, value, kind, "ok", now);
 		}

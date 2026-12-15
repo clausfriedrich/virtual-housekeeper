@@ -224,6 +224,17 @@ class CalendarServiceTest {
 	}
 
 	@Test
+	void standardTimesIncludeTheOffsetButNoScatter() {
+		Trigger t = new Trigger("wohnen", "Erdgeschoss Wohnen", true, false, false, EnumSet.allOf(DayOfWeek.class),
+				"eg.wohnen", "true", "", new TimePoint(TimePoint.Kind.TIME, LocalTime.of(19, 0), 15, 20),
+				new TimePoint(TimePoint.Kind.TIME, LocalTime.of(21, 0), -30, 30), null,
+				Condition.parseLines("presence.simulation on"), true);
+		Instant[] times = service.standardTimes(t, DAY).orElseThrow();
+		assertEquals(at(DAY, 19, 15), times[0]);
+		assertEquals(at(DAY, 20, 30), times[1]);
+	}
+
+	@Test
 	void createWritesTheTitle() {
 		service.create("erdgeschoss wohnen", LocalDateTime.of(DAY, LocalTime.of(19, 0)),
 				LocalDateTime.of(DAY, LocalTime.of(20, 0)), null, null, "x");

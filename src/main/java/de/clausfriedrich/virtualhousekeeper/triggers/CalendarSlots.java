@@ -10,8 +10,13 @@ import java.util.List;
  */
 public interface CalendarSlots {
 
-	/** An entry for a calendar trigger. */
-	record Slot(String triggerId, String key, Instant start, Instant end) {
+	/**
+	 * An entry for a calendar trigger.
+	 *
+	 * @param uid the entry's UID; stays the same when the entry's times change
+	 * @param key the entry with its times; changes when the times change
+	 */
+	record Slot(String triggerId, String uid, String key, Instant start, Instant end) {
 	}
 
 	CalendarSlots NONE = new CalendarSlots() {
