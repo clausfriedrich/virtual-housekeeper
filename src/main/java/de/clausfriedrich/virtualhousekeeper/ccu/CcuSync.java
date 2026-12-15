@@ -37,6 +37,8 @@ import de.clausfriedrich.virtualhousekeeper.variables.VariableType;
  * <li>If the CCU cannot be reached, changes stay allowed. Only the last value per variable is
  * kept and written once the CCU is back, even if the CCU value changed meanwhile ("written
  * late"). Changes older than the expiry time are dropped instead.</li>
+ * <li>A local change that is not yet written is never overwritten by a CCU value read before it
+ * was written; the change is written first.</li>
  * </ul>
  * Only variables of type {@link VariableType#BOOLEAN} (CCU type logic) and
  * {@link VariableType#NUMBER} (CCU type number) are supported; the JSON-RPC interface has no
@@ -93,6 +95,13 @@ public final class CcuSync implements CcuStatus, AutoCloseable {
 
 	/** Changes not yet confirmed by the CCU; only touched on the executor thread. */
 	private final Map<String, Pending> pending = new HashMap<>();
+
+	/**
+	 * Number of local changes per variable handed to the executor but not yet taken into
+	 * {@link #pending}. Counted up in the registry's lock, so that a poll that read the CCU before
+	 * the change does not overwrite it with the old CCU value.
+	 */
+	private final Map<String, Integer> queued = new ConcurrentHashMap<>();
 
 	private final Map<String, Status> status = new ConcurrentHashMap<>();
 
@@ -174,7 +183,11 @@ public final class CcuSync implements CcuStatus, AutoCloseable {
 		String key = variable.definition().key();
 		String value = variable.value().value();
 		Instant now = clock.instant();
-		executor.execute(() -> onLocalChange(key, value, now));
+		queued.merge(key, 1, Integer::sum);
+		executor.execute(() -> {
+			queued.computeIfPresent(key, (k, n) -> n > 1 ? n - 1 : null);
+			onLocalChange(key, value, now);
+		});
 	}
 
 	/** A trigger keeps its value alive: write it again, quietly. */
@@ -291,8 +304,18 @@ public final class CcuSync implements CcuStatus, AutoCloseable {
 			setStatus(key, State.ERROR, "The CCU reports an unexpected value: " + sv.value());
 			return;
 		}
-		if (!ccuValue.equals(variable.value().value())) {
-			registry.set(key, ccuValue, ChangeSource.CCU);
+		// In the registry's lock: a local change made after the CCU was read is queued and wins.
+		synchronized (registry) {
+			if (queued.containsKey(key)) {
+				return;
+			}
+			Variable current = registry.get(key).orElse(null);
+			if (current == null) {
+				return;
+			}
+			if (!ccuValue.equals(current.value().value())) {
+				registry.set(key, ccuValue, ChangeSource.CCU);
+			}
 		}
 		setStatus(key, State.SYNCHRONIZED, null);
 	}
