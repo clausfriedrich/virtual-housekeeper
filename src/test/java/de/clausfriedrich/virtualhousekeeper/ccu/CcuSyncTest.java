@@ -109,6 +109,51 @@ class CcuSyncTest {
 	}
 
 	@Test
+	void aPollBeforeAQueuedLocalChangeDoesNotOverwriteIt() {
+		// 13.12.: the camera switched the light off while a poll still saw "on" in the CCU.
+		ccu.values.put("EG Wohnen", "true");
+		sync.poll();
+		assertEquals("true", value(LIGHT));
+
+		registry.set(LIGHT, "false", ChangeSource.HOUSEKEEPER); // queued, not yet written
+		sync.poll();
+		assertEquals("false", value(LIGHT), "the queued local change is kept");
+		assertEquals(ChangeSource.HOUSEKEEPER, registry.get(LIGHT).orElseThrow().value().source());
+
+		runTasks();
+		assertEquals("false", ccu.values.get("EG Wohnen"));
+		assertEquals(List.of("EG Wohnen=false"), ccu.writes);
+		sync.poll();
+		assertEquals("false", value(LIGHT));
+		assertEquals(CcuSync.State.SYNCHRONIZED, state(LIGHT));
+	}
+
+	@Test
+	void aLocalChangeWhileReadingTheCcuIsNotOverwritten() {
+		ccu.values.put("EG Wohnen", "true");
+		sync.poll();
+		ccu.afterReadAll = () -> registry.set(LIGHT, "false", ChangeSource.HOUSEKEEPER);
+		sync.poll();
+		assertEquals("false", value(LIGHT));
+		ccu.afterReadAll = null;
+
+		runTasks();
+		assertEquals("false", ccu.values.get("EG Wohnen"));
+		sync.poll();
+		assertEquals("false", value(LIGHT));
+	}
+
+	@Test
+	void ccuChangesAreTakenOverAgainOnceTheQueueIsEmpty() {
+		registry.set(LIGHT, "true", ChangeSource.ADMIN);
+		registry.set(LIGHT, "false", ChangeSource.ADMIN);
+		runTasks();
+		ccu.values.put("EG Wohnen", "true");
+		sync.poll();
+		assertEquals("true", value(LIGHT), "nothing queued any more: the CCU leads");
+	}
+
+	@Test
 	void ignoresVariablesNotSentToTheCcu() {
 		registry.updateSettings(Map.of(LIGHT, VariableSettings.DEFAULT));
 		ccu.values.put("EG Wohnen", "true");
@@ -209,6 +254,7 @@ class CcuSyncTest {
 		final List<String> writes = new ArrayList<>();
 		boolean down;
 		boolean ignoreWrites;
+		Runnable afterReadAll;
 
 		void put(String name, String type, String value) {
 			types.put(name, type);
@@ -226,6 +272,9 @@ class CcuSyncTest {
 			check();
 			Map<String, CcuSystemVariable> all = new LinkedHashMap<>();
 			values.forEach((name, value) -> all.put(name, new CcuSystemVariable(name, types.get(name), value)));
+			if (afterReadAll != null) {
+				afterReadAll.run();
+			}
 			return all;
 		}
 

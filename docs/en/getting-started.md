@@ -41,7 +41,7 @@ To let the CCU switch devices with a variable:
    same for false.
 
 The CCU leads: a value changed in the CCU is taken over within 10 seconds. A change in the
-housekeeper is written to the CCU at once.
+housekeeper is written to the CCU at once. Until it is written, the CCU does not overwrite it.
 
 ## 4. Next steps
 
