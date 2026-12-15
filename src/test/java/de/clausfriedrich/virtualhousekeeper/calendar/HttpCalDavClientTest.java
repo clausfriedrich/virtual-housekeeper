@@ -66,6 +66,7 @@ class HttpCalDavClientTest {
 		}
 		if (method.equals("PUT")) {
 			assertEquals("*", headers.get("If-None-Match"));
+			assertTrue(body.contains("DTSTART;TZID=Europe/Berlin:20261214T190000"), body);
 			return new HttpCalDavClient.Http.Response(201, Map.of("ETag", "\"e2\""), "");
 		}
 		if (method.equals("DELETE")) {

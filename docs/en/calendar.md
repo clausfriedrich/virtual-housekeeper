@@ -49,6 +49,12 @@ are ordinary calendar entries: move or delete them in the calendar app as you li
 
 Anything else is information only and switches nothing.
 
+## Time zone of written entries
+
+Entries the housekeeper writes, at 18:00 or through the AI, carry the time zone from
+**Settings**, e.g. `Europe/Berlin`, so the calendar app shows them in that zone. All-day entries
+have no time zone.
+
 ## When the calendar cannot be read
 
 The entries read last stay in use, and a warning appears on the overview.

@@ -8,6 +8,8 @@ import java.time.Period;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
+import java.time.zone.ZoneOffsetTransition;
+import java.time.zone.ZoneRules;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -208,16 +210,28 @@ final class ICal {
 			.replace("\n", "\\n");
 	}
 
-	/** A calendar object with one event. Timed entries are written in UTC. */
-	static String write(CalendarEntry e, Instant now) {
+	/**
+	 * A calendar object with one event. Timed entries are written in {@code zone} with a TZID and a
+	 * VTIMEZONE that covers the event, so calendar apps show that zone; a zone that is only an offset
+	 * (such as {@code +01:00}) has no name for a TZID, so those entries are written in UTC.
+	 */
+	static String write(CalendarEntry e, Instant now, ZoneId zone) {
+		boolean named = !e.allDay() && !(zone instanceof ZoneOffset);
 		StringBuilder sb = new StringBuilder();
 		sb.append("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//virtual-housekeeper//calendar//EN\r\n");
+		if (named) {
+			timeZone(sb, zone, e.start(), e.end());
+		}
 		sb.append("BEGIN:VEVENT\r\n");
 		line(sb, "UID:" + e.uid());
 		line(sb, "DTSTAMP:" + utc(now));
 		if (e.allDay()) {
 			line(sb, "DTSTART;VALUE=DATE:" + DATE.format(e.firstDay()));
 			line(sb, "DTEND;VALUE=DATE:" + DATE.format(e.endDay()));
+		}
+		else if (named) {
+			line(sb, "DTSTART;TZID=" + zone.getId() + ":" + local(e.start(), zone));
+			line(sb, "DTEND;TZID=" + zone.getId() + ":" + local(e.end(), zone));
 		}
 		else {
 			line(sb, "DTSTART:" + utc(e.start()));
@@ -229,6 +243,49 @@ final class ICal {
 		}
 		sb.append("END:VEVENT\r\nEND:VCALENDAR\r\n");
 		return sb.toString();
+	}
+
+	/**
+	 * A VTIMEZONE with one observance per offset change from the last change before {@code start}
+	 * up to {@code end}, each without a repeat rule; a zone without changes gets one observance.
+	 */
+	private static void timeZone(StringBuilder sb, ZoneId zone, Instant start, Instant end) {
+		ZoneRules rules = zone.getRules();
+		sb.append("BEGIN:VTIMEZONE\r\n");
+		line(sb, "TZID:" + zone.getId());
+		ZoneOffsetTransition t = rules.previousTransition(start.plusNanos(1));
+		if (t == null) {
+			ZoneOffset offset = rules.getOffset(start);
+			observance(sb, rules.isDaylightSavings(start), "19700101T000000", offset, offset);
+		}
+		while (t != null && !t.getInstant().isAfter(end)) {
+			observance(sb, rules.isDaylightSavings(t.getInstant()), DATE_TIME.format(t.getDateTimeBefore()),
+					t.getOffsetBefore(), t.getOffsetAfter());
+			t = rules.nextTransition(t.getInstant());
+		}
+		sb.append("END:VTIMEZONE\r\n");
+	}
+
+	private static void observance(StringBuilder sb, boolean daylight, String start, ZoneOffset from,
+			ZoneOffset to) {
+		String kind = daylight ? "DAYLIGHT" : "STANDARD";
+		sb.append("BEGIN:").append(kind).append("\r\n");
+		line(sb, "DTSTART:" + start);
+		line(sb, "TZOFFSETFROM:" + offset(from));
+		line(sb, "TZOFFSETTO:" + offset(to));
+		sb.append("END:").append(kind).append("\r\n");
+	}
+
+	/** An offset as iCalendar writes it: {@code +0100}, with seconds only if it has some. */
+	static String offset(ZoneOffset o) {
+		int total = o.getTotalSeconds();
+		int abs = Math.abs(total);
+		String s = String.format(Locale.ROOT, "%s%02d%02d", total < 0 ? "-" : "+", abs / 3600, abs / 60 % 60);
+		return abs % 60 == 0 ? s : s + String.format(Locale.ROOT, "%02d", abs % 60);
+	}
+
+	private static String local(Instant i, ZoneId zone) {
+		return DATE_TIME.format(LocalDateTime.ofInstant(i, zone));
 	}
 
 	private static String utc(Instant i) {
