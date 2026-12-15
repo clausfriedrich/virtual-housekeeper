@@ -9,10 +9,13 @@ import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.TreeMap;
 import java.util.function.Function;
 
 import de.clausfriedrich.virtualhousekeeper.astro.Location;
@@ -20,9 +23,10 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Daily weather of the location from Open-Meteo ({@code api.open-meteo.com}, free, no key):
- * precipitation sum, highest and lowest temperature and weather code of yesterday, today and
- * tomorrow, in the housekeeper's time zone.
+ * Weather of the location from Open-Meteo ({@code api.open-meteo.com}, free, no key): per day the
+ * precipitation sum, highest and lowest temperature and weather code of yesterday, today and the
+ * next two days, in the housekeeper's time zone; per hour the precipitation (Open-Meteo gives it as
+ * sum of the preceding hour, stored here by the start of that hour).
  */
 public final class OpenMeteoClient {
 
@@ -49,7 +53,7 @@ public final class OpenMeteoClient {
 	URI uri() {
 		return URI.create(URL + String.format(Locale.ROOT,
 				"?latitude=%.4f&longitude=%.4f&daily=precipitation_sum,temperature_2m_max,temperature_2m_min,"
-						+ "weather_code&past_days=1&forecast_days=2&timezone=%s",
+						+ "weather_code&hourly=precipitation&past_days=1&forecast_days=3&timezone=%s",
 				location.latitude(), location.longitude(), zone.getId().replace("/", "%2F")));
 	}
 
@@ -77,7 +81,23 @@ public final class OpenMeteoClient {
 							number(daily.path("temperature_2m_min").path(i)),
 							code.isNumber() ? code.asInt() : null));
 		}
-		return new Forecast(now, days);
+		return new Forecast(now, days, hourly(root));
+	}
+
+	/** Hourly precipitation; times are local without offset, {@code utc_offset_seconds} gives it. */
+	private static Map<Instant, BigDecimal> hourly(JsonNode root) {
+		Map<Instant, BigDecimal> rain = new TreeMap<>();
+		JsonNode time = root.path("hourly").path("time");
+		JsonNode values = root.path("hourly").path("precipitation");
+		ZoneOffset offset = ZoneOffset.ofTotalSeconds(root.path("utc_offset_seconds").asInt(0));
+		for (int i = 0; i < time.size(); i++) {
+			BigDecimal mm = number(values.path(i));
+			if (mm != null) {
+				// The value at T is the sum of the hour before T.
+				rain.put(LocalDateTime.parse(time.get(i).asString()).toInstant(offset).minusSeconds(3600), mm);
+			}
+		}
+		return rain;
 	}
 
 	private static BigDecimal number(JsonNode n) {

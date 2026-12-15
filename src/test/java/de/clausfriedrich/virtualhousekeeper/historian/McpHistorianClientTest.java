@@ -2,10 +2,13 @@ package de.clausfriedrich.virtualhousekeeper.historian;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.math.BigDecimal;
+import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 
 import org.junit.jupiter.api.Test;
@@ -21,6 +24,28 @@ class McpHistorianClientTest {
 		assertEquals(1, result.size());
 		assertEquals(new BigDecimal("15.2"), result.get(32L).min());
 		assertEquals(new BigDecimal("16.9779"), result.get(32L).mean());
+	}
+
+	@Test
+	void readsIntervalsOfStatisticsAndCounterDeltas() {
+		Map<Long, List<HistorianClient.Bucket>> stats = McpHistorianClient.parseSeries("""
+				{"dataPoints":[{"id":277,"intervals":[
+				{"begin":"2026-12-15T03:00:00+01:00","end":"2026-12-15T04:00:00+01:00","count":23,"min":21.7,
+				 "max":21.8,"mean":21.7251,"first":21.8,"last":21.7},
+				{"begin":"2026-12-15T04:00:00+01:00","end":"2026-12-15T05:00:00+01:00","count":0}]}]}""");
+		List<HistorianClient.Bucket> b = stats.get(277L);
+		assertEquals(2, b.size());
+		assertEquals(Instant.parse("2026-12-15T02:00:00Z"), b.get(0).begin());
+		assertEquals(new BigDecimal("21.7251"), b.get(0).mean());
+		assertEquals(new BigDecimal("21.7"), b.get(0).last());
+		assertEquals(0, b.get(1).count());
+		assertNull(b.get(1).mean());
+
+		Map<Long, List<HistorianClient.Bucket>> deltas = McpHistorianClient.parseSeries("""
+				{"dataPoints":[{"id":332,"intervals":[
+				{"begin":"2026-12-15T03:00:00+01:00","end":"2026-12-15T04:00:00+01:00","delta":467.4,"values":9}]}]}""");
+		assertEquals(new BigDecimal("467.4"), deltas.get(332L).get(0).delta());
+		assertEquals(9, deltas.get(332L).get(0).count());
 	}
 
 	@Test

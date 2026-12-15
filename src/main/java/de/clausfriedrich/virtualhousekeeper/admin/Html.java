@@ -59,13 +59,19 @@ final class Html {
 			.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(13rem,1fr));gap:1rem;margin-bottom:1rem}
 			.tiles>article{margin:0;padding:1rem}
 			.tiles h3{font-size:1rem;margin-bottom:.4rem}
-			.tiles .big{font-size:1.5rem;font-weight:bold;display:block}""";
+			.tiles .big{font-size:1.5rem;font-weight:bold;display:block}
+			.tiles svg.chart{display:block;width:100%;height:4.5rem;margin-top:.5rem;overflow:visible}
+			svg.chart .line{fill:none;stroke:var(--pico-primary);stroke-width:2;vector-effect:non-scaling-stroke;stroke-linejoin:round}
+			svg.chart .band{fill:var(--pico-primary);opacity:.18}
+			svg.chart .bar{fill:var(--pico-primary)}
+			svg.chart .base{stroke:var(--pico-muted-border-color);stroke-width:1;vector-effect:non-scaling-stroke}
+			svg.chart .day{stroke:var(--pico-muted-border-color);stroke-width:1;stroke-dasharray:2 3;vector-effect:non-scaling-stroke}""";
 
 	/** The pages of the admin menu, in this order. */
 	private static final List<String[]> MENU = List.of(new String[] { "/", "Overview" },
 			new String[] { "/admin", "Start" }, new String[] { "/variables", "Variables" },
 			new String[] { "/calendar", "Calendar" }, new String[] { "/weather", "Weather" },
-			new String[] { "/triggers", "Triggers" }, new String[] { "/cameras", "Cameras" },
+			new String[] { "/trends", "Trends" }, new String[] { "/triggers", "Triggers" }, new String[] { "/cameras", "Cameras" },
 			new String[] { "/settings", "Settings" }, new String[] { "/changes", "Event log" },
 			new String[] { "/help", "Help" });
 

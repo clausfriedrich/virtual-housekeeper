@@ -6,12 +6,20 @@ import java.time.LocalDate;
 import java.util.Map;
 
 /**
- * Daily values from Open-Meteo: yesterday, today and tomorrow.
+ * Values from Open-Meteo: per day yesterday, today and the next two days, and the precipitation per
+ * hour.
  *
- * @param fetchedAt when they were fetched
- * @param days      per day; a value may be {@code null} if Open-Meteo has none
+ * @param fetchedAt    when they were fetched
+ * @param days         per day; a value may be {@code null} if Open-Meteo has none
+ * @param hourlyRainMm precipitation in mm per hour, by the start of the hour, sorted; hours without
+ *                     a value are missing
  */
-public record Forecast(Instant fetchedAt, Map<LocalDate, Day> days) {
+public record Forecast(Instant fetchedAt, Map<LocalDate, Day> days, Map<Instant, BigDecimal> hourlyRainMm) {
+
+	/** Without hourly values. */
+	public Forecast(Instant fetchedAt, Map<LocalDate, Day> days) {
+		this(fetchedAt, days, Map.of());
+	}
 
 	/**
 	 * @param rainMm      precipitation sum in mm

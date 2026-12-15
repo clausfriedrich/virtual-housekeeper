@@ -32,6 +32,7 @@ import de.clausfriedrich.virtualhousekeeper.historian.HistorianConfig;
 import de.clausfriedrich.virtualhousekeeper.historian.HistorianStatistics;
 import de.clausfriedrich.virtualhousekeeper.historian.McpHistorianClient;
 import de.clausfriedrich.virtualhousekeeper.tools.CalendarTools;
+import de.clausfriedrich.virtualhousekeeper.trends.TrendService;
 import de.clausfriedrich.virtualhousekeeper.weather.OpenMeteoClient;
 import de.clausfriedrich.virtualhousekeeper.weather.WeatherService;
 import de.clausfriedrich.virtualhousekeeper.tools.GetVersionTool;
@@ -100,7 +101,16 @@ public final class VirtualHousekeeperServer {
 	public record Housekeeper(VariableRegistry registry, TriggerRepository triggers, TriggerScheduler scheduler,
 			ZoneId zone, CcuStatus ccu, Path logDirectory, CameraRepository cameras, CameraPipeline cameraPipeline,
 			boolean webhookEnabled, WebhookActivity webhookActivity, HistorianStatistics historian,
-			CalendarService calendar, WeatherService weather) {
+			CalendarService calendar, WeatherService weather, TrendService trends) {
+
+		/** Without the trend tiles. */
+		public Housekeeper(VariableRegistry registry, TriggerRepository triggers, TriggerScheduler scheduler,
+				ZoneId zone, CcuStatus ccu, Path logDirectory, CameraRepository cameras, CameraPipeline cameraPipeline,
+				boolean webhookEnabled, WebhookActivity webhookActivity, HistorianStatistics historian,
+				CalendarService calendar, WeatherService weather) {
+			this(registry, triggers, scheduler, zone, ccu, logDirectory, cameras, cameraPipeline, webhookEnabled,
+					webhookActivity, historian, calendar, weather, null);
+		}
 
 		/** Without the weather. */
 		public Housekeeper(VariableRegistry registry, TriggerRepository triggers, TriggerScheduler scheduler,
@@ -213,9 +223,9 @@ public final class VirtualHousekeeperServer {
 				log.warn("{} and {} are not set: triggers at sunrise or sunset cannot be planned.",
 						Location.ENV_LATITUDE, Location.ENV_LONGITUDE);
 			}
-			HistorianStatistics historian = new HistorianStatistics(
-					historianConfig.enabled() ? new McpHistorianClient(historianConfig) : null, triggers,
-					Clock.systemUTC());
+			McpHistorianClient historianClient = historianConfig.enabled() ? new McpHistorianClient(historianConfig)
+					: null;
+			HistorianStatistics historian = new HistorianStatistics(historianClient, triggers, Clock.systemUTC());
 			shutdown.add("CCU-Historian", historian::close);
 			TriggerScheduler scheduler = new TriggerScheduler(registry, triggers,
 					SunTimesSource.calculated(location, zone.zone()), Clock.systemUTC(), zone.zone(), new Random(),
@@ -230,6 +240,10 @@ public final class VirtualHousekeeperServer {
 					location.map(l -> new OpenMeteoClient(l, zone.zone())).orElse(null), registry, adminConfig.dataDir(),
 					Clock.systemUTC(), zone.zone());
 			shutdown.add("weather", weather::close);
+			// Shares the connection to the CCU-Historian; closing the statistics closes it.
+			TrendService trends = new TrendService(historianClient,
+					() -> weather.status().forecast(), adminConfig.dataDir(), Clock.systemUTC(), zone.zone());
+			shutdown.add("trends", trends::close);
 			CameraRepository cameras = CameraRepository.open(adminConfig.dataDir(), registry);
 			CcuStatus ccu = startCcuSync(ccuConfig, registry, shutdown);
 			// After the CCU sync, so that resetting the camera variables reaches the CCU.
@@ -237,7 +251,7 @@ public final class VirtualHousekeeperServer {
 			shutdown.add("camera events", cameraPipeline::close);
 			housekeeper = new Housekeeper(registry, triggers, scheduler, zone.zone(), ccu,
 					adminConfig.dataDir().resolve(LOG_DIRECTORY), cameras, cameraPipeline, webhookConfig.enabled(),
-					webhookConfig.enabled() ? new WebhookActivity() : null, historian, calendar, weather);
+					webhookConfig.enabled() ? new WebhookActivity() : null, historian, calendar, weather, trends);
 		}
 		catch (RuntimeException e) {
 			log.error("Cannot load the configuration from {}: {}", adminConfig.dataDir(),
@@ -280,6 +294,7 @@ public final class VirtualHousekeeperServer {
 					HistorianConfig.ENV_URL);
 		}
 		housekeeper.weather().start();
+		housekeeper.trends().start();
 		housekeeper.calendar().start();
 		housekeeper.scheduler().start();
 		shutdown.add("trigger scheduler", housekeeper.scheduler()::close);
