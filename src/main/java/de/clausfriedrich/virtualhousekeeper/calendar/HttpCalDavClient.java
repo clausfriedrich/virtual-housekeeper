@@ -125,7 +125,7 @@ public final class HttpCalDavClient implements CalDavClient {
 		URI target = calendar().resolve(entry.uid() + ".ics");
 		Http.Response r = request("PUT", target,
 				Map.of("Content-Type", "text/calendar; charset=utf-8", "If-None-Match", "*"),
-				ICal.write(entry, clock.instant()), 201, 204);
+				ICal.write(entry, clock.instant(), zone), 201, 204);
 		return entry.withLocation(target.toString(), r.header("ETag").orElse(null));
 	}
 
@@ -139,7 +139,7 @@ public final class HttpCalDavClient implements CalDavClient {
 		if (entry.etag() != null) {
 			headers.put("If-Match", entry.etag());
 		}
-		Http.Response r = request("PUT", URI.create(entry.href()), headers, ICal.write(entry, clock.instant()), 201,
+		Http.Response r = request("PUT", URI.create(entry.href()), headers, ICal.write(entry, clock.instant(), zone), 201,
 				204);
 		return entry.withLocation(entry.href(), r.header("ETag").orElse(null));
 	}
