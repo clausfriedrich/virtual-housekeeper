@@ -17,6 +17,7 @@ planned.
 - [Conditions and weather](conditions-and-weather.md): conditions, CCU-Historian values, rain logic, irrigation
 - [Trends](trends.md): small charts on the overview
 - [Cameras](cameras.md): variables from camera events
+- [Mail](mail.md): reading the inbox for the AI
 - [AI and MCP](ai-and-mcp.md): what the AI may do and how to allow it
 - [Overview, status and logs](monitoring.md): what the pages show, warnings, log files
 

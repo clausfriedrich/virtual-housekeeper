@@ -18,5 +18,7 @@ the simulation needs it on `presence.simulation`. Secret variables can never be 
 - Plan a day in the calendar: it writes `TR:` entries and the marker **Geplant**, so that the
   housekeeper does not plan that day itself. Entries written by the AI are marked as such.
 - Read the logs to find the cause of an error together with you.
+- If configured: read further calendars and write in them where allowed
+  ([Calendar](calendar.md)), and read the inbox without changing it ([Mail](mail.md)).
 
 The AI cannot change the switches in Settings and cannot edit triggers.

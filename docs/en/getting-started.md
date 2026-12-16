@@ -14,7 +14,9 @@ important ones:
 | `TZ` | Time zone, e.g. `Europe/Berlin` |
 
 Optional: `HISTORIAN_MCP_URL` (values from the CCU-Historian), `CALENDAR_USER`,
-`CALENDAR_PASSWORD`, `CALENDAR_NAME` (iCloud calendar), `REOLINK_WEBHOOK_PORT` (cameras).
+`CALENDAR_PASSWORD`, `CALENDAR_NAME` (iCloud calendar), `CALENDAR_EXTRA_READ`,
+`CALENDAR_EXTRA_WRITE`, `CALENDAR_EXTRA_DELETE` (further calendars for the AI), `MAIL_IMAP_HOST`,
+`MAIL_USER`, `MAIL_PASSWORD` (inbox for the AI), `REOLINK_WEBHOOK_PORT` (cameras).
 
 The admin pages run on HTTPS port 8443 and are meant for the home network only. The overview has
 no login: never route this port to the internet.

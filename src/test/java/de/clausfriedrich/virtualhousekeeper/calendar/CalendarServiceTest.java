@@ -71,11 +71,17 @@ class CalendarServiceTest {
 
 		boolean down;
 
+		Instant lastFrom;
+
+		Instant lastTo;
+
 		@Override
 		public List<CalendarEntry> entries(Instant from, Instant to) {
 			if (down) {
 				throw new CalendarException("not reachable");
 			}
+			lastFrom = from;
+			lastTo = to;
 			return List.copyOf(entries);
 		}
 
@@ -160,6 +166,13 @@ class CalendarServiceTest {
 		List<String> warnings = service.status().warnings();
 		assertTrue(warnings.stream().anyMatch(w -> w.contains("names no trigger")), warnings.toString());
 		assertTrue(warnings.stream().anyMatch(w -> w.contains("all-day")), warnings.toString());
+	}
+
+	@Test
+	void readsFromAWeekAgoToFourWeeksAhead() {
+		service.refresh();
+		assertEquals(DAY.minusDays(7).atStartOfDay(BERLIN).toInstant(), fake.lastFrom);
+		assertEquals(DAY.plusDays(29).atStartOfDay(BERLIN).toInstant(), fake.lastTo);
 	}
 
 	@Test

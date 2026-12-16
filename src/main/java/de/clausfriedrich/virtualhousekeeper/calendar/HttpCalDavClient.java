@@ -41,7 +41,7 @@ import org.xml.sax.SAXException;
  * calendar-query REPORT and writes them with PUT and DELETE. The address of the calendar is found
  * once and found again after an error.
  */
-public final class HttpCalDavClient implements CalDavClient {
+public final class HttpCalDavClient implements ExtraCalendarClient {
 
 	private static final Logger log = LoggerFactory.getLogger(HttpCalDavClient.class);
 
@@ -151,6 +151,22 @@ public final class HttpCalDavClient implements CalDavClient {
 		}
 		Map<String, String> headers = entry.etag() == null ? Map.of() : Map.of("If-Match", entry.etag());
 		request("DELETE", URI.create(entry.href()), headers, null, 200, 204, 404);
+	}
+
+	@Override
+	public synchronized Raw get(String href) {
+		Http.Response r = request("GET", URI.create(href), Map.of(), null, 200);
+		return new Raw(r.body(), r.header("ETag").orElse(null));
+	}
+
+	@Override
+	public synchronized String replace(String href, String text, String etag) {
+		Map<String, String> headers = new LinkedHashMap<>();
+		headers.put("Content-Type", "text/calendar; charset=utf-8");
+		if (etag != null) {
+			headers.put("If-Match", etag);
+		}
+		return request("PUT", URI.create(href), headers, text, 200, 201, 204).header("ETag").orElse(null);
 	}
 
 	/** The address of the configured calendar, found by its display name. */

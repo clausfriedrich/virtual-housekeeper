@@ -10,7 +10,7 @@ things; the **Calendar** page shows the entries with their meaning.
 3. Set `CALENDAR_USER` (Apple ID), `CALENDAR_PASSWORD` (the app-specific password) and
    `CALENDAR_NAME` (the name of the calendar) and restart.
 
-The calendar is read every 15 minutes.
+The calendar is read every 15 minutes, from a week ago to four weeks ahead.
 
 ## Day status
 
@@ -66,3 +66,29 @@ have no time zone.
 ## When the calendar cannot be read
 
 The entries read last stay in use, and a warning appears on the overview.
+
+## Further calendars
+
+Other calendars of the same account (e.g. a shared family calendar or a work calendar) can be
+given to the AI, for example so that it sums up the appointments in a daily briefing. They switch
+nothing in the housekeeper and are kept apart from the calendar above: the AI reaches them with
+tools of their own, and they do not appear on the **Calendar** page.
+
+Name them in the Compose file, each group a list separated by commas:
+
+| Variable | The AI may |
+|---|---|
+| `CALENDAR_EXTRA_READ` | read only |
+| `CALENDAR_EXTRA_WRITE` | read, create and change entries, not delete |
+| `CALENDAR_EXTRA_DELETE` | read, create, change and delete entries |
+
+They use the login of `CALENDAR_USER` and `CALENDAR_PASSWORD`. A calendar may be named only once,
+and not the calendar that controls the housekeeper. The AI reads the days it asks for, from four
+weeks ago to four weeks ahead.
+
+When the AI changes an entry, only its title, description or times are replaced; place, alarms,
+attendees and everything else stay as they were. Entries the AI creates say so in their
+description. Repeating events can be read, but not changed or deleted by the AI.
+
+If a further calendar cannot be read (e.g. the login is refused), the answer names it as not
+readable, so that a briefing does not report it as free.
