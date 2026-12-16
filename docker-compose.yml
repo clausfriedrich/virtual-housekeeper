@@ -38,6 +38,23 @@ services:
       # Location for sunrise and sunset (optional, from .env)
       LOCATION_LATITUDE: ${LOCATION_LATITUDE:-}
       LOCATION_LONGITUDE: ${LOCATION_LONGITUDE:-}
+      # Calendar that controls the housekeeper (iCloud, optional; login from .env)
+      CALENDAR_USER: ${CALENDAR_USER:-}
+      CALENDAR_PASSWORD: ${CALENDAR_PASSWORD:-}
+      CALENDAR_NAME: ${CALENDAR_NAME:-}
+      # Further calendars of the same account for the AI, names separated by commas (optional).
+      # They switch nothing. READ: read only; WRITE: also create and change; DELETE: also delete.
+      CALENDAR_EXTRA_READ: ""
+      CALENDAR_EXTRA_WRITE: ""
+      CALENDAR_EXTRA_DELETE: ""
+      # Inbox over IMAP with TLS for the AI, read only (optional; login from .env)
+      MAIL_IMAP_HOST: ${MAIL_IMAP_HOST:-}
+      MAIL_IMAP_PORT: ${MAIL_IMAP_PORT:-993}
+      MAIL_USER: ${MAIL_USER:-}
+      MAIL_PASSWORD: ${MAIL_PASSWORD:-}
+      MAIL_MAX_MESSAGES: 100            # most mails per request
+      MAIL_MAX_ATTACHMENTS: 5           # most attachments of a mail handed out at once
+      MAIL_MAX_ATTACHMENT_MB: 5         # largest attachment handed out, in MB
       REOLINK_WEBHOOK_PORT: 8768        # webhook of the Reolink cameras, plain HTTP
       # Java heap at most half of the memory limit below (the JVM default is a quarter). The rest
       # is for the JVM itself and the health check, which starts a second short-lived Java.

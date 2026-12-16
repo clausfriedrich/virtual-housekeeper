@@ -246,6 +246,142 @@ final class ICal {
 	}
 
 	/**
+	 * Changes an event that someone else may have written and keeps everything else of it (place,
+	 * alarms, attendees, other properties): only the lines that change are replaced, plus DTSTAMP,
+	 * LAST-MODIFIED and SEQUENCE. {@code null} keeps a value. New times are written like
+	 * {@link #write}; a VTIMEZONE for {@code zone} is added if the object has none.
+	 *
+	 * @param times the entry with the new times (all-day or timed), {@code null} to keep them
+	 * @throws CalendarException if the object is not exactly one event that does not repeat
+	 */
+	static String patch(String text, String title, String description, CalendarEntry times, Instant now,
+			ZoneId zone) {
+		List<String> lines = unfold(text);
+		boolean named = times != null && !times.allDay() && !(zone instanceof ZoneOffset);
+		int events = 0;
+		boolean hasZone = false;
+		boolean inZone = false;
+		for (String l : lines) {
+			Property p = property(l);
+			if (p == null) {
+				continue;
+			}
+			if (p.name().equals("BEGIN") && p.value().strip().equalsIgnoreCase("VEVENT")) {
+				events++;
+			}
+			else if (p.name().equals("BEGIN") && p.value().strip().equalsIgnoreCase("VTIMEZONE")) {
+				inZone = true;
+			}
+			else if (p.name().equals("END") && p.value().strip().equalsIgnoreCase("VTIMEZONE")) {
+				inZone = false;
+			}
+			else if (inZone && p.name().equals("TZID") && p.value().strip().replace("\"", "").equals(zone.getId())) {
+				hasZone = true;
+			}
+		}
+		if (events != 1) {
+			throw new CalendarException("The entry is part of a repeating event; it cannot be changed.");
+		}
+		StringBuilder sb = new StringBuilder();
+		boolean inEvent = false;
+		int nested = 0;
+		int sequence = 0;
+		for (String l : lines) {
+			Property p = property(l);
+			if (p == null) {
+				line(sb, l);
+				continue;
+			}
+			String value = p.value().strip();
+			if (p.name().equals("BEGIN")) {
+				if (!inEvent && value.equalsIgnoreCase("VEVENT")) {
+					if (named && !hasZone) {
+						timeZone(sb, zone, times.start(), times.end());
+					}
+					inEvent = true;
+				}
+				else if (inEvent) {
+					nested++;
+				}
+				line(sb, l);
+				continue;
+			}
+			if (p.name().equals("END")) {
+				if (inEvent && nested > 0) {
+					nested--;
+				}
+				else if (inEvent && value.equalsIgnoreCase("VEVENT")) {
+					changedLines(sb, title, description, times, now, zone, named, sequence + 1);
+					inEvent = false;
+				}
+				line(sb, l);
+				continue;
+			}
+			if (!inEvent || nested > 0) {
+				line(sb, l);
+				continue;
+			}
+			switch (p.name()) {
+				case "RRULE", "RDATE", "RECURRENCE-ID" ->
+					throw new CalendarException("The entry is part of a repeating event; it cannot be changed.");
+				case "DTSTAMP", "LAST-MODIFIED" -> {
+					// written anew
+				}
+				case "SEQUENCE" -> {
+					try {
+						sequence = Integer.parseInt(value);
+					}
+					catch (NumberFormatException e) {
+						sequence = 0;
+					}
+				}
+				case "DTSTART", "DTEND", "DURATION" -> {
+					if (times == null) {
+						line(sb, l);
+					}
+				}
+				case "SUMMARY" -> {
+					if (title == null) {
+						line(sb, l);
+					}
+				}
+				case "DESCRIPTION" -> {
+					if (description == null) {
+						line(sb, l);
+					}
+				}
+				default -> line(sb, l);
+			}
+		}
+		return sb.toString();
+	}
+
+	private static void changedLines(StringBuilder sb, String title, String description, CalendarEntry times,
+			Instant now, ZoneId zone, boolean named, int sequence) {
+		line(sb, "DTSTAMP:" + utc(now));
+		line(sb, "LAST-MODIFIED:" + utc(now));
+		line(sb, "SEQUENCE:" + sequence);
+		if (times != null && times.allDay()) {
+			line(sb, "DTSTART;VALUE=DATE:" + DATE.format(times.firstDay()));
+			line(sb, "DTEND;VALUE=DATE:" + DATE.format(times.endDay()));
+		}
+		else if (times != null && named) {
+			line(sb, "DTSTART;TZID=" + zone.getId() + ":" + local(times.start(), zone));
+			line(sb, "DTEND;TZID=" + zone.getId() + ":" + local(times.end(), zone));
+		}
+		else if (times != null) {
+			line(sb, "DTSTART:" + utc(times.start()));
+			line(sb, "DTEND:" + utc(times.end()));
+		}
+		if (title != null) {
+			line(sb, "SUMMARY:" + escape(title));
+		}
+		if (description != null && !description.isEmpty()) {
+			line(sb, "DESCRIPTION:" + escape(description));
+		}
+	}
+
+	/**
 	 * A VTIMEZONE with one observance per offset change from the last change before {@code start}
 	 * up to {@code end}, each without a repeat rule; a zone without changes gets one observance.
 	 */

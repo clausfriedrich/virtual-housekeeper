@@ -21,7 +21,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 
 /**
- * {@code /calendar}: the entries of the calendar from yesterday to the day after tomorrow with what
+ * {@code /calendar}: the entries of the calendar from a week ago to four weeks ahead with what
  * each means, the warnings, and a form to create entries from the presets (calendar triggers, day
  * status names, the planned marker). Entries that do not repeat can be deleted.
  */
@@ -159,7 +159,7 @@ class CalendarServlet extends HttpServlet {
 				.append("</td><td>").append(Html.escape(meaning)).append("</td><td>")
 				.append(Html.escape(e.description())).append("</td><td>").append(delete).append("</td></tr>\n");
 		}
-		return "<h2>Entries from yesterday to the day after tomorrow</h2>\n" + (rows.isEmpty()
+		return "<h2>Entries from a week ago to four weeks ahead</h2>\n" + (rows.isEmpty()
 				? "<p class=\"muted\">No entries.</p>"
 				: """
 						<table>

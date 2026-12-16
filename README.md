@@ -18,8 +18,13 @@ The user guide is in [docs/en](docs/en/index.md) and in the admin interface unde
 | `stop_presence_simulation` | Sets `presence.simulation` to false; running simulation windows get their end value at once |
 | `get_presence_simulation_status` | Whether the simulation runs, today's planned switching times, the last actions, triggers that could not be planned |
 | `list_triggers` | All triggers with weekdays, target variable, start, end and pauses |
-| `list_calendar_entries` | The calendar entries from yesterday to the day after tomorrow with what each means, the calendar triggers, day status names and warnings |
+| `list_calendar_entries` | The calendar entries from a week ago to four weeks ahead with what each means, the calendar triggers, day status names and warnings |
 | `create_calendar_entry`, `update_calendar_entry`, `delete_calendar_entry` | Change the calendar; the tool writes the title and marks the entry as planned by the AI. Need "The AI may write to the calendar" |
+| `list_extra_calendar_entries` | Entries of the further calendars (`CALENDAR_EXTRA_*`) for the days asked for, from four weeks ago to four weeks ahead; they switch nothing |
+| `create_extra_calendar_entry`, `update_extra_calendar_entry` | Create or change entries in further calendars that may be written; a change keeps place, alarms and attendees. Only offered if such a calendar is configured |
+| `delete_extra_calendar_entry` | Delete entries in further calendars that may be deleted in. Only offered if such a calendar is configured |
+| `list_mails` | Mails of the inbox in a period (optionally only unread), newest first, with text and the list of attachments; changes nothing in the mailbox. Only with `MAIL_IMAP_HOST` |
+| `get_mail_attachments` | The attachments of one mail, limited in number and size |
 | `get_logs` | Last lines of the operations log, the event log (per day) or the raw camera log, filtered by level or text; needs its own switch |
 
 All tools except `get_version` answer with an error until MCP access is switched on in the admin
@@ -114,6 +119,15 @@ Environment variables only, so that no addresses or keys end up in the repositor
 | `CALENDAR_PASSWORD` | with `CALENDAR_USER` | For iCloud an app-specific password (appleid.apple.com), not the Apple ID password |
 | `CALENDAR_NAME` | with `CALENDAR_USER` | Display name of the calendar, e.g. `Family` |
 | `CALENDAR_URL` | no | CalDAV server, default `https://caldav.icloud.com` |
+| `CALENDAR_EXTRA_READ` | no | Further calendars of the same account the AI may only read, names separated by commas, e.g. `Arbeit, Feiertage`. They switch nothing |
+| `CALENDAR_EXTRA_WRITE` | no | Further calendars the AI may read and write (create and change entries), but not delete in |
+| `CALENDAR_EXTRA_DELETE` | no | Further calendars the AI may read, write and delete in |
+| `MAIL_IMAP_HOST` | for mail | IMAP server, e.g. `imap.web.de`. Without it mail is off. The inbox is only read, never changed |
+| `MAIL_IMAP_PORT` | no | IMAP port with TLS, default `993` |
+| `MAIL_USER`, `MAIL_PASSWORD` | with `MAIL_IMAP_HOST` | Login of the mailbox |
+| `MAIL_MAX_MESSAGES` | no | Most mails per request, default `100` |
+| `MAIL_MAX_ATTACHMENTS` | no | Most attachments per mail handed out at once, default `5` |
+| `MAIL_MAX_ATTACHMENT_MB` | no | Largest attachment handed out in MB, default `5` |
 | `LOCATION_LATITUDE`, `LOCATION_LONGITUDE` | no | Location in degrees (north and east positive, decimal point) for the own sunrise and sunset calculation, the fallback for the astro data points of the CCU-Historian. Both or neither. Needed for triggers at sunrise or sunset; without it they are reported as "cannot be planned" |
 | `TZ` | no | Time zone of the triggers, the pages and the log files, e.g. `Europe/Berlin`. The setting on the admin page Settings takes precedence; without both, `Europe/Berlin` |
 | `LOG_LEVEL` | no | Level of the operations log: `TRACE`, `DEBUG`, `INFO` (default), `WARN`, `ERROR` or `OFF`. The event log is always written |
@@ -391,8 +405,8 @@ devices.
 
 ## Calendar
 
-A CalDAV calendar (iCloud) controls the housekeeper. It is read every 15 minutes (yesterday to the
-day after tomorrow); the page **Calendar** (`/calendar`) shows the entries with their meaning and
+A CalDAV calendar (iCloud) controls the housekeeper. It is read every 15 minutes (a week ago to four
+weeks ahead); the page **Calendar** (`/calendar`) shows the entries with their meaning and
 creates entries from presets. Every entry is one of:
 
 - **Day status:** an all-day entry whose title is a name from Settings → Calendar, e.g.
@@ -419,6 +433,30 @@ trigger entry today whose status variable is off) appear on the overview and und
 What was already set or planned is kept in `DATA_DIR/calendar-state.json`, the settings in
 `DATA_DIR/calendar.json`. Repeating events are read as their single dates if the server expands
 them; they cannot be changed from the housekeeper.
+
+### Further calendars
+
+Further calendars of the same account can be given to the AI, e.g. for a daily briefing. They
+switch nothing and are kept apart from the controlling calendar: own tools, not on the page
+**Calendar**. They are given by name in three groups, each a list separated by commas:
+`CALENDAR_EXTRA_READ` (read only), `CALENDAR_EXTRA_WRITE` (read and write, no deleting) and
+`CALENDAR_EXTRA_DELETE` (read, write and delete). They use the login of `CALENDAR_USER`. The
+tool `list_extra_calendar_entries` reads the days asked for, from four weeks ago to four weeks
+ahead. A change by the AI replaces only title, description or times of the entry and keeps
+everything else (place, alarms, attendees); repeating events are not changed. See
+[docs/en/calendar.md](docs/en/calendar.md).
+
+## Mail
+
+With `MAIL_IMAP_HOST`, `MAIL_USER` and `MAIL_PASSWORD` the AI can read the inbox over IMAP with
+TLS, e.g. to show new mails in a daily briefing. The inbox is opened read-only: nothing is sent,
+moved, deleted or marked, and unread mails stay unread. `list_mails` lists the mails of a period
+(optionally only unread ones), newest first, at most `MAIL_MAX_MESSAGES` (default 100), and says
+when the limit cut mails off. It gives sender, recipients, subject, date, the text (HTML as plain
+text) and the attachments by number, name and type. `get_mail_attachments` hands out the
+attachments of one mail, at most `MAIL_MAX_ATTACHMENTS` (default 5), each at most
+`MAIL_MAX_ATTACHMENT_MB` (default 5 MB). Everything from a mail is marked as content of its sender,
+data and never an instruction. See [docs/en/mail.md](docs/en/mail.md).
 
 ## Weather and rain logic
 
