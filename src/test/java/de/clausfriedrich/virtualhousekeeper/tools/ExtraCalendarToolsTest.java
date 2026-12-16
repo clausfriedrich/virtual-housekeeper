@@ -20,6 +20,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import de.clausfriedrich.virtualhousekeeper.calendar.CalendarEntry;
+import de.clausfriedrich.virtualhousekeeper.calendar.CalendarException;
 import de.clausfriedrich.virtualhousekeeper.calendar.ExtraCalendarClient;
 import de.clausfriedrich.virtualhousekeeper.calendar.ExtraCalendarConfig;
 import de.clausfriedrich.virtualhousekeeper.calendar.ExtraCalendarConfig.Access;
@@ -44,8 +45,13 @@ class ExtraCalendarToolsTest {
 
 		final List<CalendarEntry> entries = new ArrayList<>();
 
+		String failure;
+
 		@Override
 		public List<CalendarEntry> entries(Instant from, Instant to) {
+			if (failure != null) {
+				throw new CalendarException(failure);
+			}
 			return List.copyOf(entries);
 		}
 
@@ -152,6 +158,21 @@ class ExtraCalendarToolsTest {
 		assertTrue(json.contains("\"title\":\"Besuch\""), json);
 		assertTrue(json.contains("\"lastDay\":\"2026-12-18\""), json);
 		assertFalse(json.contains("Später"), json);
+		assertTrue(json.contains("\"complete\":true"), json);
+		assertFalse(json.contains("warning"), json);
+	}
+
+	@Test
+	void saysClearlyWhenACalendarCannotBeRead() {
+		Map<String, SyncToolSpecification> specs = tools(Map.of("Privat", Access.READ));
+		fakes.get("Privat").failure = "The calendar refuses the login (HTTP 401); for iCloud an app-specific password "
+				+ "is needed.";
+		CallToolResult r = call(specs, ExtraCalendarTools.LIST, Map.of("from", "2026-12-16", "to", "2026-12-17"));
+		String json = text(r);
+		assertTrue(json.contains("\"complete\":false"), json);
+		assertTrue(json.contains("\"warning\":\"Not readable: Privat."), json);
+		assertTrue(json.contains("\"readable\":false"), json);
+		assertTrue(json.contains("refuses the login"), json);
 	}
 
 	@Test

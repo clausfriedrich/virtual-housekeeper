@@ -89,3 +89,6 @@ weeks ago to four weeks ahead.
 When the AI changes an entry, only its title, description or times are replaced; place, alarms,
 attendees and everything else stay as they were. Entries the AI creates say so in their
 description. Repeating events can be read, but not changed or deleted by the AI.
+
+If a further calendar cannot be read (e.g. the login is refused), the answer names it as not
+readable, so that a briefing does not report it as free.

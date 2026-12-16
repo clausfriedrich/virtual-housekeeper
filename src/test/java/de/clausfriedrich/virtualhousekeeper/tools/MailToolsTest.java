@@ -147,6 +147,7 @@ class MailToolsTest {
 		CallToolResult r = tools.list(Map.of("from", "2026-12-15"));
 		assertTrue(r.isError());
 		assertTrue(text(r, 0).contains("timeout"), text(r, 0));
+		assertTrue(text(r, 0).contains("says nothing about whether there are new mails"), text(r, 0));
 	}
 
 	@Test

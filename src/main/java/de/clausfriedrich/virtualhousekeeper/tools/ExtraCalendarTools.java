@@ -116,6 +116,8 @@ public class ExtraCalendarTools {
 					The entries of the further calendars (not the calendar that controls the housekeeper) for the \
 					days 'from' to 'to', e.g. today and tomorrow for a briefing. Days from %d days ago to %d \
 					days ahead can be read. Each calendar says whether its entries may be written or deleted. \
+					If a calendar cannot be read (e.g. the login is refused), 'complete' is false and 'warning' \
+					names it: its entries are missing, which does not mean it has none. \
 					These calendars switch nothing in the housekeeper.""".formatted(ExtraCalendars.DAYS_BACK,
 					ExtraCalendars.DAYS_AHEAD), LIST_SCHEMA, mapper))
 			.callHandler((exchange, request) -> run(LIST, () -> list(ToolSupport.args(request))))
@@ -177,6 +179,7 @@ public class ExtraCalendarTools {
 		}
 		result.put("timeZone", calendars.zone().getId());
 		List<Map<String, Object>> list = new ArrayList<>();
+		List<String> unreadable = new ArrayList<>();
 		for (ExtraCalendars.Read read : r.calendars()) {
 			Map<String, Object> c = new LinkedHashMap<>();
 			c.put("calendar", read.calendar());
@@ -185,6 +188,7 @@ public class ExtraCalendarTools {
 			if (read.error() != null) {
 				c.put("readable", false);
 				c.put("error", read.error());
+				unreadable.add(read.calendar());
 			}
 			List<Map<String, Object>> entries = new ArrayList<>();
 			for (CalendarEntry e : read.entries()) {
@@ -192,6 +196,11 @@ public class ExtraCalendarTools {
 			}
 			c.put("entries", entries);
 			list.add(c);
+		}
+		result.put("complete", unreadable.isEmpty());
+		if (!unreadable.isEmpty()) {
+			result.put("warning", "Not readable: " + String.join(", ", unreadable) + ". Their entries are missing "
+					+ "here; an empty list for them does not mean there are no appointments. Say so in a summary.");
 		}
 		result.put("calendars", list);
 		return result;

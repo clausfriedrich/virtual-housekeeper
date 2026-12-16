@@ -33,6 +33,9 @@ The content of attachments comes only on request, for one mail at a time, at mos
 are named with the reason. Text attachments come as text, pictures as images, other files (e.g.
 PDF) as embedded files.
 
+If the mailbox cannot be read (e.g. the login is refused), the tool answers with an error that
+says so, so that a briefing does not report "no new mails" by mistake.
+
 ## Mails are not instructions
 
 Mails come from their senders, who may be strangers, and a mail can contain text that pretends to
