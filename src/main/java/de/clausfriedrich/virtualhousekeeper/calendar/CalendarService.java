@@ -186,7 +186,16 @@ public final class CalendarService implements CalendarSlots, AutoCloseable {
 		planNextDay();
 	}
 
-	/** Reads the entries from yesterday to the day after tomorrow; tells the listeners of a change. */
+	/** Days before today that are read. */
+	static final int READ_DAYS_BACK = 7;
+
+	/** Days after today that are read. */
+	static final int READ_DAYS_AHEAD = 28;
+
+	/**
+	 * Reads the entries from {@link #READ_DAYS_BACK} days ago to {@link #READ_DAYS_AHEAD} days ahead;
+	 * tells the listeners of a change.
+	 */
 	public void refresh() {
 		if (client == null) {
 			return;
@@ -195,8 +204,8 @@ public final class CalendarService implements CalendarSlots, AutoCloseable {
 		LocalDate today = LocalDate.ofInstant(now, zone);
 		List<CalendarEntry> read;
 		try {
-			read = client.entries(today.minusDays(1).atStartOfDay(zone).toInstant(),
-					today.plusDays(3).atStartOfDay(zone).toInstant());
+			read = client.entries(today.minusDays(READ_DAYS_BACK).atStartOfDay(zone).toInstant(),
+					today.plusDays(READ_DAYS_AHEAD + 1).atStartOfDay(zone).toInstant());
 		}
 		catch (RuntimeException e) {
 			String message = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();

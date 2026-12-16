@@ -111,7 +111,7 @@ public class CalendarTools {
 		return List.of(
 				SyncToolSpecification.builder()
 					.tool(ToolSupport.readOnlyTool(LIST, "List calendar entries", """
-							The entries of the housekeeper's calendar from yesterday to the day after tomorrow, each \
+							The entries of the housekeeper's calendar from a week ago to four weeks ahead, each \
 							with what it means: DAY_STATUS (all-day, sets a variable for its days), TRIGGER ('TR: \
 							<name>', plays a calendar trigger at its times), PLANNED (all-day marker: the day is \
 							planned, the housekeeper does not plan it at 18:00), INFO or IGNORED (with the problem). \
