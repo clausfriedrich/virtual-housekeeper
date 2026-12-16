@@ -19,6 +19,11 @@ services:
     restart: unless-stopped
     environment:
       MCP_AUTH_TOKEN: ${MCP_AUTH_TOKEN:?set MCP_AUTH_TOKEN in .env}
+      # After this many wrong tokens within the window, the address (CF-Connecting-IP behind the
+      # tunnel) is locked out of the MCP endpoint. Kept in memory: a restart lifts all locks.
+      MCP_LOCKOUT_FAILURES: 10
+      MCP_LOCKOUT_WINDOW_MINUTES: 10
+      MCP_LOCKOUT_MINUTES: 30
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:?set ADMIN_PASSWORD in .env}
       ADMIN_USER: ${ADMIN_USER:-admin}
       # CCU access; leave CCU_URL empty to run without the CCU.
