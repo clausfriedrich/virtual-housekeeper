@@ -101,6 +101,9 @@ Environment variables only, so that no addresses or keys end up in the repositor
 | `MCP_PORT` | no | HTTP port, default `8766` |
 | `MCP_BIND_ADDRESS` | no | Address the HTTP server listens on, default `0.0.0.0` (all interfaces) |
 | `MCP_AUTH_TOKEN` | for `http` | Bearer token clients must send; at least 32 characters |
+| `MCP_LOCKOUT_FAILURES` | no | Wrong tokens after which an address is locked out of the MCP endpoint, default `10` |
+| `MCP_LOCKOUT_WINDOW_MINUTES` | no | Within this many minutes, default `10` |
+| `MCP_LOCKOUT_MINUTES` | no | How long the address stays locked, default `30` |
 | `ADMIN_PASSWORD` | for the admin interface | Login password; at least 12 characters. Without it the admin interface does not start |
 | `ADMIN_USER` | no | Login user name, default `admin` |
 | `ADMIN_HTTP_PORT` | no | HTTP port of the admin interface (redirects only), default `8080` |
@@ -540,6 +543,14 @@ With `MCP_TRANSPORT=http` the server listens on `http://<host>:<MCP_PORT>`:
 | `/health` | no | Returns `ok` while the server runs; for health checks, reveals no data |
 
 - Clients must send `Authorization: Bearer <MCP_AUTH_TOKEN>`; otherwise the server answers 401.
+- After `MCP_LOCKOUT_FAILURES` wrong tokens (default 10) within `MCP_LOCKOUT_WINDOW_MINUTES`
+  (default 10), the address is locked for `MCP_LOCKOUT_MINUTES` (default 30): every request from it
+  gets 429 with `Retry-After`, even with the right token. Only that address is locked. Behind the
+  Cloudflare Tunnel the address comes from the header `CF-Connecting-IP`, else it is the address of
+  the connection. Trust that header only while the MCP port is reachable through the tunnel alone.
+  The locks are kept in memory: restarting the container lifts them. Each wrong token
+  (`mcp_token_rejected`) and each lock (`mcp_locked`) appears in the event log (group admin) with
+  the address.
 - Requests carrying an `Origin` header are rejected with 403. MCP clients do not send one,
   browsers do, so web pages in the network cannot talk to the server.
 - The token is never written to the log.

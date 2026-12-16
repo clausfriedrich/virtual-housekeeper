@@ -60,6 +60,17 @@ public final class HttpTransportServer implements AutoCloseable {
 	 */
 	public static HttpTransportServer start(String bindAddress, int port, String token, McpJsonMapper jsonMapper,
 			Function<McpServer.StreamableSyncSpecification, McpSyncServer> mcpBuilder) throws Exception {
+		return start(bindAddress, port, token, null, jsonMapper, mcpBuilder);
+	}
+
+	/**
+	 * As above, with a lockout of addresses after wrong tokens.
+	 *
+	 * @param lockout locks addresses after wrong tokens, {@code null} for none
+	 */
+	public static HttpTransportServer start(String bindAddress, int port, String token, TokenLockout lockout,
+			McpJsonMapper jsonMapper, Function<McpServer.StreamableSyncSpecification, McpSyncServer> mcpBuilder)
+			throws Exception {
 		HttpServletStreamableServerTransportProvider transport = HttpServletStreamableServerTransportProvider
 			.builder()
 			.jsonMapper(jsonMapper)
@@ -82,7 +93,7 @@ public final class HttpTransportServer implements AutoCloseable {
 		mcpHolder.setAsyncSupported(true); // the SDK answers asynchronously (server-sent events)
 		context.addServlet(mcpHolder, MCP_ENDPOINT);
 
-		FilterHolder tokenFilter = new FilterHolder(new BearerTokenFilter(token));
+		FilterHolder tokenFilter = new FilterHolder(new BearerTokenFilter(token, lockout));
 		tokenFilter.setAsyncSupported(true);
 		context.addFilter(tokenFilter, MCP_ENDPOINT, EnumSet.of(DispatcherType.REQUEST));
 

@@ -25,6 +25,8 @@ import de.clausfriedrich.virtualhousekeeper.events.Event;
 import de.clausfriedrich.virtualhousekeeper.events.EventGroup;
 import de.clausfriedrich.virtualhousekeeper.events.EventLog;
 import de.clausfriedrich.virtualhousekeeper.http.HttpTransportServer;
+import de.clausfriedrich.virtualhousekeeper.http.LockoutConfig;
+import de.clausfriedrich.virtualhousekeeper.http.TokenLockout;
 import de.clausfriedrich.virtualhousekeeper.calendar.CalendarConfig;
 import de.clausfriedrich.virtualhousekeeper.calendar.CalendarService;
 import de.clausfriedrich.virtualhousekeeper.calendar.ExtraCalendarConfig;
@@ -215,6 +217,7 @@ public final class VirtualHousekeeperServer {
 		CalendarConfig calendarConfig;
 		ExtraCalendarConfig extraCalendarConfig;
 		MailConfig mailConfig;
+		LockoutConfig lockoutConfig;
 		try {
 			serverConfig = ServerConfig.fromEnvironment(System.getenv());
 			adminConfig = AdminConfig.fromEnvironment(System.getenv());
@@ -223,6 +226,7 @@ public final class VirtualHousekeeperServer {
 			calendarConfig = CalendarConfig.fromEnvironment(System.getenv());
 			extraCalendarConfig = ExtraCalendarConfig.fromEnvironment(System.getenv(), calendarConfig);
 			mailConfig = MailConfig.fromEnvironment(System.getenv());
+			lockoutConfig = LockoutConfig.fromEnvironment(System.getenv());
 			location = Location.fromEnvironment(System.getenv());
 			webhookConfig = WebhookConfig.fromEnvironment(System.getenv(), adminConfig.dataDir());
 		}
@@ -307,7 +311,8 @@ public final class VirtualHousekeeperServer {
 				HttpTransportServer server;
 				try {
 					server = HttpTransportServer.start(serverConfig.bindAddress(), serverConfig.port(),
-							serverConfig.authToken(), jsonMapper, spec -> configure(spec, jsonMapper, housekeeper).build());
+							serverConfig.authToken(), new TokenLockout(lockoutConfig, Clock.systemUTC(), events), jsonMapper,
+							spec -> configure(spec, jsonMapper, housekeeper).build());
 				}
 				catch (Exception e) {
 					log.error("Could not start the HTTP server: {}", DataDirectory.describe(e));
@@ -315,6 +320,7 @@ public final class VirtualHousekeeperServer {
 					return;
 				}
 				shutdown.add("HTTP server", server::close);
+				log.info("MCP endpoint: {}.", lockoutConfig);
 				// Jetty's threads keep the process alive until it is stopped.
 			}
 		}
