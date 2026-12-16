@@ -11,9 +11,13 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 
 import org.junit.jupiter.api.Test;
+
+import de.clausfriedrich.virtualhousekeeper.events.EventLog;
 
 class TokenLockoutTest {
 
@@ -59,6 +63,23 @@ class TokenLockoutTest {
 		clock.now = clock.now.plus(Duration.ofMinutes(1));
 		assertNull(lockout.lockedFor("203.0.113.7"), "unlocked after 30 minutes");
 		assertFalse(lockout.failure("203.0.113.7"), "counting starts again");
+	}
+
+	@Test
+	void writesWrongTokensAndTheLockToTheEventLog() {
+		List<String> lines = new ArrayList<>();
+		TokenLockout logged = new TokenLockout(new LockoutConfig(2, Duration.ofMinutes(10), Duration.ofMinutes(30)),
+				clock, new EventLog(clock, ZoneOffset.UTC, lines::add));
+		logged.failure("203.0.113.7");
+		logged.failure("203.0.113.7");
+		assertEquals(3, lines.size(), lines.toString());
+		assertTrue(lines.get(0).contains("\"type\":\"mcp_token_rejected\""), lines.get(0));
+		assertTrue(lines.get(0).contains("\"group\":\"admin\""), lines.get(0));
+		assertTrue(lines.get(0).contains("203.0.113.7, wrong or missing token 1 of 2 in 10 min"), lines.get(0));
+		assertTrue(lines.get(2).contains("\"type\":\"mcp_locked\""), lines.get(2));
+		assertTrue(lines.get(2).contains("203.0.113.7 locked for 30 min after 2 wrong tokens"), lines.get(2));
+		logged.failure("203.0.113.7");
+		assertEquals(3, lines.size(), "nothing more while locked");
 	}
 
 	@Test

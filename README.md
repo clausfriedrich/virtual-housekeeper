@@ -510,7 +510,9 @@ With `MCP_TRANSPORT=http` the server listens on `http://<host>:<MCP_PORT>`:
   gets 429 with `Retry-After`, even with the right token. Only that address is locked. Behind the
   Cloudflare Tunnel the address comes from the header `CF-Connecting-IP`, else it is the address of
   the connection. Trust that header only while the MCP port is reachable through the tunnel alone.
-  The locks are kept in memory: restarting the container lifts them.
+  The locks are kept in memory: restarting the container lifts them. Each wrong token
+  (`mcp_token_rejected`) and each lock (`mcp_locked`) appears in the event log (group admin) with
+  the address.
 - Requests carrying an `Origin` header are rejected with 403. MCP clients do not send one,
   browsers do, so web pages in the network cannot talk to the server.
 - The token is never written to the log.

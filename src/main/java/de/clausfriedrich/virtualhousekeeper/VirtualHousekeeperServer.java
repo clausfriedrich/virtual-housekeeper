@@ -279,7 +279,7 @@ public final class VirtualHousekeeperServer {
 				HttpTransportServer server;
 				try {
 					server = HttpTransportServer.start(serverConfig.bindAddress(), serverConfig.port(),
-							serverConfig.authToken(), new TokenLockout(lockoutConfig, Clock.systemUTC()), jsonMapper,
+							serverConfig.authToken(), new TokenLockout(lockoutConfig, Clock.systemUTC(), events), jsonMapper,
 							spec -> configure(spec, jsonMapper, housekeeper).build());
 				}
 				catch (Exception e) {
