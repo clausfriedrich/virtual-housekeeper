@@ -34,6 +34,16 @@ LABEL org.opencontainers.image.title="virtual-housekeeper" \
       org.opencontainers.image.source="https://github.com/clausfriedrich/virtual-housekeeper" \
       org.opencontainers.image.licenses="MIT"
 
+# Security updates of the Ubuntu packages published since the base image was built: the base
+# image is rebuilt only now and then, so each image of ours gets them here. The package lists
+# are removed again and do not stay in the image. The CI passes a new value of PACKAGE_UPGRADE
+# for every run, so that a cached layer of an earlier build does not hide newer updates.
+ARG PACKAGE_UPGRADE=local
+RUN echo "Package upgrade ${PACKAGE_UPGRADE}" \
+ && apt-get update \
+ && DEBIAN_FRONTEND=noninteractive apt-get upgrade --yes --no-install-recommends \
+ && rm -rf /var/lib/apt/lists/*
+
 # Unprivileged system user without a login shell. It writes only to /data (configuration, TLS
 # certificate, log files in /data/logs); everything else is read-only for it.
 RUN useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin mcp \
