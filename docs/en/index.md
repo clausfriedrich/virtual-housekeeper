@@ -26,7 +26,7 @@ planned.
 
 | Page | What it is for |
 |---|---|
-| Overview | Presence, simulation, weather, trend charts, today's plan and warnings; readable without login |
+| Overview | Presence, simulation, weather, trend charts, calendar of three days, today's plan and warnings; readable without login |
 | Start | Version, MCP access, CCU connection |
 | Variables | All variables, which the AI may set and which go to the CCU; own variables |
 | Calendar | The calendar entries and what each means; new entries from presets |

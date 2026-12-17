@@ -2,6 +2,7 @@ package de.clausfriedrich.virtualhousekeeper.admin;
 
 import java.io.IOException;
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
@@ -33,7 +34,8 @@ import jakarta.servlet.http.HttpServletResponse;
 /**
  * {@code GET /}: overview readable without login, meant for the home network only (never route
  * this port through the Cloudflare Tunnel). On top tiles for presence, simulation, weather
- * forecast and weather station, below them the trend tiles (configured on {@code /trends}), then today's plan (public variables only), the warnings, the
+ * forecast and weather station, below them the trend tiles (configured on {@code /trends}), the
+ * calendar of yesterday, today and tomorrow (controlling calendar only), then today's plan (public variables only), the warnings, the
  * public variables grouped with their state towards the CCU, at the bottom the state of the parts
  * (as {@code /status}). Reloads itself every {@value #REFRESH_SECONDS} seconds. Links to the admin login.
  */
@@ -92,9 +94,10 @@ class OverviewServlet extends HttpServlet {
 				%s
 				%s%s
 				%s
+				%s
 				%s%s
 				%s""".formatted(Html.escape(serverName), account, tiles(), TrendTiles.section(housekeeper.trends(), zone),
-				dayPlan(), warnings(visible),
+				CalendarDays.section(housekeeper.calendar(), Instant.now(), zone), dayPlan(), warnings(visible),
 				variables(visible), system()), true, REFRESH_SECONDS);
 	}
 

@@ -10,8 +10,16 @@ The overview (`/`) is readable without login, in the home network only. On top i
 - **Weather forecast:** rain, temperatures and weather of today from Open-Meteo.
 - **Weather station:** today's measured rain, if a station variable is set.
 
-Below: today's plan with the upcoming switching times, the warnings and the public variables. The
-page reloads every 10 seconds.
+Below: the trend tiles, the calendar of yesterday, today and tomorrow, today's plan with the
+upcoming switching times, the warnings and the public variables. The page reloads every 10 seconds.
+
+The **calendar** shows the controlling calendar only (not the further calendars), one column per
+day: all-day entries on top, below them a time grid with the timed entries as blocks and a red
+line at the current time. The colours say what an entry is: trigger entry (blue), day status
+(green), the *planned* marker (purple), other entries (grey) and trigger entries that are ignored,
+e.g. because they name no calendar trigger (orange). The grid shows 06:00 to 23:00 and widens for
+earlier or later entries. Without a configured calendar the section is missing. Anyone in the home
+network sees the titles of these entries.
 
 ## Warnings
 
