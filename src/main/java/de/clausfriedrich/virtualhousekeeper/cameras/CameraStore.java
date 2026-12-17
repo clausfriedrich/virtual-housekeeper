@@ -57,7 +57,9 @@ final class CameraStore {
 						hold == null ? CameraSettings.DEFAULT_HOLD_SECONDS : hold,
 						JsonFiles.string(a, "counterVariable", file)));
 			}
-			return new CameraSettings(cameras, types, assignments, JsonFiles.bool(root, "rawLog", true, file))
+			Map<String, String> keys = new LinkedHashMap<>();
+			JsonFiles.object(root, "keys", file).forEach((camera, key) -> keys.put(camera, String.valueOf(key)));
+			return new CameraSettings(cameras, types, assignments, JsonFiles.bool(root, "rawLog", true, file), keys)
 				.validate();
 		}
 		catch (IllegalArgumentException e) {
@@ -88,6 +90,7 @@ final class CameraStore {
 		root.put("types", types);
 		root.put("assignments", assignments);
 		root.put("rawLog", settings.rawLog());
+		root.put("keys", new LinkedHashMap<>(settings.keys()));
 		JsonFiles.write(file, root);
 	}
 

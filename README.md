@@ -270,11 +270,19 @@ Not yet: fallback time and keep-alive, and device values pushed by the CCU over 
 
 ## Camera webhook
 
-The Reolink cameras report detections with an HTTP POST to `POST /hooks/reolink/<camera>` on
-`REOLINK_WEBHOOK_PORT`. The camera is identified by the path, not by the body. Camera names consist
-of `a-z`, `0-9` and `-`; other paths are answered with 404.
+The Reolink cameras report detections with an HTTP POST to `POST /hooks/reolink/<camera>?key=<key>`
+on `REOLINK_WEBHOOK_PORT`. The camera is identified by the path, not by the body. Camera names
+consist of `a-z`, `0-9` and `-`; other paths are answered with 404.
 
-Every request is answered with 200 at once, also when the body is not valid JSON. The body is read
+Every camera has its own key, which it must send as query parameter `key` (the cameras cannot send
+a header of their own). The housekeeper creates a random key of 16 characters (`A-Z`, `a-z`, `0-9`)
+for every camera on the Cameras page; there it can be shown, replaced by a new one ("New key") or
+set by hand (12 to 64 of these characters). A change takes effect at once: the old key is rejected
+from then on. A request of an unknown camera or with a missing or wrong key gets 403, is logged as a
+warning (without the key) and neither written to the raw log nor handed on. Cameras from an older
+`cameras.json` get a key at the first start.
+
+Every accepted request is answered with 200 at once, also when the body is not valid JSON. The body is read
 as JSON whatever the `Content-Type` (the cameras send JSON with `application/x-www-form-urlencoded`).
 
 ### Variables from camera events
@@ -311,7 +319,8 @@ start.
 
 ### Raw log
 
-Switch on the Cameras page, on by default. Every request is written unchanged to its own log file:
+Switch on the Cameras page, on by default. Every accepted request is written unchanged to its own
+log file, except the key, which the query shows as `key=***`:
 
 - File: `DATA_DIR/logs/reolink-raw.0.log` (image: `/data/logs/`). At 10 MB a new file starts; the
   older ones move to `.1.log` ... `.4.log`, five files in all. After a restart the log is continued.
@@ -319,7 +328,7 @@ Switch on the Cameras page, on by default. Every request is written unchanged to
   `camera`, `remoteAddress`, `method`, `path`, `query` (if present), `headers` (list of
   `[name, value]`), `bodyBytes`, `truncated`, `bodyIsJson` and `body` as text (or `bodyBase64` if the
   body is not UTF-8). Bodies over 1 MB are cut off.
-- **Home network only.** The endpoint has no login and uses plain HTTP. It runs on its own port so
+- **Home network only.** The endpoint has no login apart from the key and uses plain HTTP. It runs on its own port so
   that the Cloudflare Tunnel, which forwards only the MCP port, never serves it. Do not
   add port 8768 to the tunnel or to a reverse proxy.
 
@@ -327,7 +336,7 @@ Test from another computer in the home network (replace `fca032` with the host n
 Docker host):
 
 ```bash
-curl -i -X POST "http://fca032:8768/hooks/reolink/einfahrt" \
+curl -i -X POST "http://fca032:8768/hooks/reolink/einfahrt?key=<key from the Cameras page>" \
   -H "Content-Type: application/json" \
   -d '{"alarm":{"alarmTime":"2026-12-12 06:30:00","channel":0,"channelName":"Einfahrt","device":"Reolink","deviceModel":"RLC-810A","message":"","name":"Einfahrt","time":"2026-12-12 06:30:00","type":"PEOPLE"},"secret":"","type":"alarm"}'
 ```
@@ -779,7 +788,8 @@ de.clausfriedrich.virtualhousekeeper
     ├── WebhookConfig          REOLINK_WEBHOOK_PORT, REOLINK_WEBHOOK_BIND_ADDRESS
     ├── WebhookServer          Jetty setup, /hooks/reolink/*
     ├── WebhookActivity        running and last request, for /status
-    ├── ReolinkWebhookServlet  answers 200 at once, hands the request to the raw log and the pipeline
+    ├── ReolinkWebhookServlet  checks the key, answers 200 at once, hands the request to the raw log and the pipeline
+    ├── WebhookKeys            checks the key of a camera
     ├── ReolinkWebhookSource   the webhook as CameraEventSource
     ├── ReolinkPayload         alarm.type and alarm.alarmTime from the body
     ├── RawWebhookRequest      one request as received

@@ -4,6 +4,8 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.time.Clock;
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -31,6 +33,12 @@ import jakarta.servlet.http.HttpServletResponse;
  * Camera names consist of {@code a-z}, {@code 0-9} and {@code -} (at most
  * {@value #MAX_CAMERA_NAME_LENGTH} characters); other paths get 404, so that no arbitrary characters
  * end up in the log. Bodies are kept up to {@value #MAX_BODY_BYTES} bytes, the rest is read and dropped.
+ * <p>
+ * Every request must carry the camera's key as query parameter {@value #KEY_PARAMETER}
+ * ({@code /hooks/reolink/keller?key=...}); the cameras cannot send a header of their own. A request
+ * of an unknown camera or with a missing or wrong key gets {@value #REJECTED_STATUS}, is not logged in
+ * the raw log and not handed on. The key never appears in a log: in the raw log the query shows
+ * {@value #MASK} instead.
  */
 public class ReolinkWebhookServlet extends HttpServlet {
 
@@ -39,6 +47,12 @@ public class ReolinkWebhookServlet extends HttpServlet {
 	public static final int MAX_BODY_BYTES = 1024 * 1024;
 
 	public static final int MAX_CAMERA_NAME_LENGTH = 64;
+
+	public static final String KEY_PARAMETER = "key";
+
+	public static final int REJECTED_STATUS = HttpServletResponse.SC_FORBIDDEN;
+
+	static final String MASK = "***";
 
 	private static final Pattern CAMERA_NAME = Pattern.compile("[a-z0-9-]{1," + MAX_CAMERA_NAME_LENGTH + "}");
 
@@ -54,24 +68,22 @@ public class ReolinkWebhookServlet extends HttpServlet {
 
 	private final transient WebhookActivity activity;
 
+	private final transient WebhookKeys keys;
+
 	/**
 	 * @param sink          receives the detections; must not block
 	 * @param rawLogEnabled whether a request goes to the raw log
-	 * @param activity      notes the time of each request with a valid camera path
+	 * @param activity      notes the time of each accepted request
+	 * @param keys          checks the key of each request
 	 */
 	public ReolinkWebhookServlet(RawWebhookLog rawLog, Clock clock, Consumer<CameraDetection> sink,
-			BooleanSupplier rawLogEnabled, WebhookActivity activity) {
+			BooleanSupplier rawLogEnabled, WebhookActivity activity, WebhookKeys keys) {
 		this.rawLog = rawLog;
 		this.clock = clock;
 		this.sink = sink;
 		this.rawLogEnabled = rawLogEnabled;
 		this.activity = activity;
-	}
-
-	/** Without activity tracking, for tests. */
-	public ReolinkWebhookServlet(RawWebhookLog rawLog, Clock clock, Consumer<CameraDetection> sink,
-			BooleanSupplier rawLogEnabled) {
-		this(rawLog, clock, sink, rawLogEnabled, new WebhookActivity());
+		this.keys = keys;
 	}
 
 	@Override
@@ -80,6 +92,15 @@ public class ReolinkWebhookServlet extends HttpServlet {
 		String camera = cameraName(request.getPathInfo());
 		if (camera == null) {
 			response.sendError(HttpServletResponse.SC_NOT_FOUND);
+			return;
+		}
+		// From the query string only: getParameter would read a form body, and the cameras declare
+		// their JSON body as form data.
+		String key = queryParameter(request.getQueryString(), KEY_PARAMETER);
+		if (!keys.matches(camera, key)) {
+			log.warn("Webhook of camera '{}' rejected: {} key (from {}).", camera, key == null ? "missing" : "wrong",
+					request.getRemoteAddr());
+			response.sendError(REJECTED_STATUS);
 			return;
 		}
 		activity.requestReceived(receivedAt);
@@ -95,7 +116,7 @@ public class ReolinkWebhookServlet extends HttpServlet {
 		byte[] bytes = body.toByteArray();
 		if (rawLogEnabled.getAsBoolean()) {
 			rawLog.submit(new RawWebhookRequest(receivedAt, camera, request.getRemoteAddr(), request.getMethod(),
-					request.getRequestURI(), request.getQueryString(), List.copyOf(headers), bytes, total));
+					request.getRequestURI(), maskKey(request.getQueryString()), List.copyOf(headers), bytes, total));
 		}
 		if (total > bytes.length) {
 			log.warn("Webhook of camera '{}' ignored: body larger than {} bytes.", camera, MAX_BODY_BYTES);
@@ -117,6 +138,49 @@ public class ReolinkWebhookServlet extends HttpServlet {
 		response.setContentType("text/plain");
 		response.setCharacterEncoding("UTF-8");
 		response.getWriter().write("ok");
+	}
+
+	/** First value of a parameter in a query string, decoded; {@code null} if missing or not decodable. */
+	static String queryParameter(String query, String name) {
+		if (query == null || query.isEmpty()) {
+			return null;
+		}
+		for (String part : query.split("&")) {
+			int eq = part.indexOf('=');
+			try {
+				if (URLDecoder.decode(eq < 0 ? part : part.substring(0, eq), StandardCharsets.UTF_8).equals(name)) {
+					return eq < 0 ? "" : URLDecoder.decode(part.substring(eq + 1), StandardCharsets.UTF_8);
+				}
+			}
+			catch (IllegalArgumentException e) {
+				return null;
+			}
+		}
+		return null;
+	}
+
+	/** The query with the value of every {@value #KEY_PARAMETER} parameter replaced by {@value #MASK}. */
+	static String maskKey(String query) {
+		if (query == null || query.isEmpty()) {
+			return query;
+		}
+		StringBuilder sb = new StringBuilder();
+		for (String part : query.split("&", -1)) {
+			if (!sb.isEmpty()) {
+				sb.append('&');
+			}
+			int eq = part.indexOf('=');
+			String name = eq < 0 ? part : part.substring(0, eq);
+			boolean isKey;
+			try {
+				isKey = URLDecoder.decode(name, StandardCharsets.UTF_8).equals(KEY_PARAMETER);
+			}
+			catch (IllegalArgumentException e) {
+				isKey = false;
+			}
+			sb.append(isKey ? name + "=" + MASK : part);
+		}
+		return sb.toString();
 	}
 
 	/** Camera from the path info {@code /<camera>}, or {@code null} if it is missing or not allowed. */

@@ -38,6 +38,8 @@ class CamerasServlet extends HttpServlet {
 
 	static final String PATH = "/cameras";
 
+	private static final String WEBHOOK_PATH = "/hooks/reolink/";
+
 	private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("EEE HH:mm:ss", Locale.ENGLISH);
 
 	private final String serverName;
@@ -85,6 +87,7 @@ class CamerasServlet extends HttpServlet {
 		Map<String, CameraCategory> types = new LinkedHashMap<>(s.types());
 		List<CameraSettings.Assignment> assignments = new ArrayList<>(s.assignments());
 		boolean rawLog = s.rawLog();
+		Map<String, String> keys = new LinkedHashMap<>(s.keys());
 		switch (action) {
 			case "addCamera" -> {
 				String name = p(r, "camera").strip();
@@ -97,7 +100,10 @@ class CamerasServlet extends HttpServlet {
 				String name = p(r, "camera");
 				cameras.remove(name);
 				assignments.removeIf(a -> a.camera().equals(name));
+				keys.remove(name);
 			}
+			case "newKey" -> keys.put(knownCamera(cameras, p(r, "camera")), CameraSettings.newKey());
+			case "setKey" -> keys.put(knownCamera(cameras, p(r, "camera")), p(r, "key").strip());
 			case "saveType" -> {
 				// An empty type is the catch-all row for every type not listed.
 				types.put(CameraSettings.normalizeType(p(r, "type")), category(p(r, "category")));
@@ -132,7 +138,14 @@ class CamerasServlet extends HttpServlet {
 			case "rawLog" -> rawLog = r.getParameter("rawLog") != null;
 			default -> throw new IllegalArgumentException("Unknown action '" + action + "'.");
 		}
-		return new CameraSettings(cameras, types, assignments, rawLog);
+		return new CameraSettings(cameras, types, assignments, rawLog, keys);
+	}
+
+	private static String knownCamera(List<String> cameras, String name) {
+		if (!cameras.contains(name)) {
+			throw new IllegalArgumentException("Unknown camera '" + name + "'.");
+		}
+		return name;
 	}
 
 	private static int indexOf(List<CameraSettings.Assignment> list, String camera, CameraCategory category) {
@@ -196,8 +209,9 @@ class CamerasServlet extends HttpServlet {
 			return Html.message("warning",
 					"The webhook endpoint is off: set REOLINK_WEBHOOK_PORT (Compose: 8768) to receive camera events.");
 		}
-		return "<p class=\"muted\">Cameras send to http://&lt;host&gt;:&lt;port&gt;/hooks/reolink/&lt;camera&gt; "
-				+ "(home network only). Only PERSON, FAHRZEUG and TIER set variables.</p>\n";
+		return "<p class=\"muted\">Cameras send to http://&lt;host&gt;:&lt;port&gt;/hooks/reolink/&lt;camera&gt;"
+				+ "?key=&lt;key&gt; (home network only); requests without the right key are rejected. "
+				+ "Only PERSON, FAHRZEUG and TIER set variables.</p>\n";
 	}
 
 	private String activeTable() {
@@ -244,14 +258,31 @@ class CamerasServlet extends HttpServlet {
 	private String camerasSection(CameraSettings s) {
 		StringBuilder rows = new StringBuilder();
 		for (String camera : s.cameras()) {
-			rows.append("<tr><td>").append(Html.escape(camera)).append("</td><td>").append(hidden("deleteCamera",
-					"<input type=\"hidden\" name=\"camera\" value=\"" + Html.escape(camera) + "\">",
-					"Delete (and its assignments)")).append("</td></tr>\n");
+			String name = Html.escape(camera);
+			String cameraField = "<input type=\"hidden\" name=\"camera\" value=\"" + name + "\">";
+			String key = s.key(camera) == null ? "" : s.key(camera);
+			rows.append("<tr><td>").append(name).append("</td><td><details><summary>Show</summary>")
+				.append("<label>Webhook path<input readonly value=\"").append(WEBHOOK_PATH).append(name)
+				.append("?key=").append(Html.escape(key)).append("\"></label>")
+				.append("<form method=\"post\" action=\"").append(PATH)
+				.append("\"><input type=\"hidden\" name=\"action\" value=\"setKey\">").append(cameraField)
+				.append("<div class=\"row\"><label>Key<input name=\"key\" value=\"").append(Html.escape(key))
+				.append("\" required pattern=\"[A-Za-z0-9]{").append(CameraSettings.MIN_KEY_LENGTH).append(',')
+				.append(CameraSettings.MAX_KEY_LENGTH).append("}\"></label></div>")
+				.append("<button type=\"submit\">Save key</button></form>")
+				.append(hidden("newKey", cameraField, "New key"))
+				.append("</details></td><td>")
+				.append(hidden("deleteCamera", cameraField, "Delete (and its assignments)")).append("</td></tr>\n");
 		}
 		String table = rows.isEmpty() ? "<p class=\"muted\">No cameras yet.</p>" : """
 				<table>
-				<tr><th>Name (last part of the webhook path)</th><th></th></tr>
-				%s</table>""".formatted(rows);
+				<tr><th>Name (last part of the webhook path)</th><th>Key</th><th></th></tr>
+				%s</table>
+				<p class="muted">Enter http://&lt;host&gt;:&lt;port&gt; followed by the webhook path as the camera's \
+				webhook URL. A new camera gets a random key of %d characters. "New key" and "Save key" take effect at \
+				once: the old key is rejected from then on, so enter the new one in the camera. Own keys: %d to %d \
+				characters from A-Z, a-z and 0-9.</p>""".formatted(rows, CameraSettings.KEY_LENGTH,
+				CameraSettings.MIN_KEY_LENGTH, CameraSettings.MAX_KEY_LENGTH);
 		return table + """
 				<form method="post" action="%s"><input type="hidden" name="action" value="addCamera">
 				<div class="row"><label>New camera<input name="camera" placeholder="keller" required \
