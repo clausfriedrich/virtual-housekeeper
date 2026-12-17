@@ -38,11 +38,15 @@ LABEL org.opencontainers.image.title="virtual-housekeeper" \
 # image is rebuilt only now and then, so each image of ours gets them here. The package lists
 # are removed again and do not stay in the image. The CI passes a new value of PACKAGE_UPGRADE
 # for every run, so that a cached layer of an earlier build does not hide newer updates.
+# /usr/bin/pebble (Canonical's service manager, a Go program of the Ubuntu base) is not used here,
+# neither by our command nor by the base image's entrypoint; removed so that it brings no
+# vulnerabilities of its own (Trivy reported HIGH ones in its Go standard library).
 ARG PACKAGE_UPGRADE=local
 RUN echo "Package upgrade ${PACKAGE_UPGRADE}" \
  && apt-get update \
  && DEBIAN_FRONTEND=noninteractive apt-get upgrade --yes --no-install-recommends \
- && rm -rf /var/lib/apt/lists/*
+ && rm -rf /var/lib/apt/lists/* \
+ && rm -f /usr/bin/pebble
 
 # Unprivileged system user without a login shell. It writes only to /data (configuration, TLS
 # certificate, log files in /data/logs); everything else is read-only for it.

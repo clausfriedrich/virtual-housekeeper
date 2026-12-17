@@ -187,8 +187,11 @@ Cloudflare Tunnel or any other way to the internet (see
 - **Help** (`/help`, no login, last menu entry): the user guide from `docs/en/` (Markdown,
   shipped in the JAR). A German version can later go to `docs/de/`.
 - **Login:** user name and password from `ADMIN_USER`/`ADMIN_PASSWORD`, independent of the MCP
-  token. A failed attempt is answered after one second. Sessions end after 30 minutes without
-  activity or on logout.
+  token. A failed attempt is answered after one second. After 10 failed logins within 10 minutes
+  the address is locked for 30 minutes: the login page answers 429 and checks no password, even
+  the right one. The locks are kept in memory (a restart lifts them). Each failed login
+  (`admin_login_failed`) and each lock (`admin_login_locked`) appears in the event log (group
+  admin) with the address. Sessions end after 30 minutes without activity or on logout.
 - **Session cookie:** `HttpOnly`, `Secure` and `SameSite=Strict`, so other web pages cannot send
   forms with it. The pages contain no scripts and may not be shown in frames.
 - **Certificate:** an own certificate in `<DATA_DIR>/tls/cert.pem` (certificate chain, PEM) and
