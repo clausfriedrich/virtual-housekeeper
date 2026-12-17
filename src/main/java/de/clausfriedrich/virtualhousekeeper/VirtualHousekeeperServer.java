@@ -388,7 +388,8 @@ public final class VirtualHousekeeperServer {
 			return;
 		}
 		ReolinkWebhookSource webhook = new ReolinkWebhookSource(webhookConfig, Clock.systemUTC(), zone.zone(),
-				() -> housekeeper.cameras().settings().rawLog(), housekeeper.webhookActivity());
+				() -> housekeeper.cameras().settings().rawLog(), housekeeper.webhookActivity(),
+				(camera, key) -> housekeeper.cameras().settings().keyMatches(camera, key));
 		try {
 			webhook.start(housekeeper.cameraPipeline());
 		}

@@ -1,5 +1,8 @@
 package de.clausfriedrich.virtualhousekeeper.cameras;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.SecureRandom;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -16,9 +19,10 @@ import java.util.regex.Pattern;
  *                    listed are {@link CameraCategory#SONSTIGES}
  * @param assignments which variable a camera and category set, and for how long
  * @param rawLog      whether every webhook request is also written to the raw log
+ * @param keys        camera name to the key the camera must send as {@code ?key=} in the webhook URL
  */
 public record CameraSettings(List<String> cameras, Map<String, CameraCategory> types, List<Assignment> assignments,
-		boolean rawLog) {
+		boolean rawLog, Map<String, String> keys) {
 
 	/** Shortest and default hold time. The default is twice the CCU-Historian's default cycle of 30 s. */
 	public static final int MIN_HOLD_SECONDS = 1;
@@ -29,6 +33,21 @@ public record CameraSettings(List<String> cameras, Map<String, CameraCategory> t
 
 	/** Key of the catch-all row in {@link #types()}. */
 	public static final String ANY_OTHER_TYPE = "";
+
+	/** Length of a generated key: 16 of 62 characters, about 95 bits. */
+	public static final int KEY_LENGTH = 16;
+
+	/** Shortest key the admin may enter. */
+	public static final int MIN_KEY_LENGTH = 12;
+
+	public static final int MAX_KEY_LENGTH = 64;
+
+	private static final String KEY_CHARACTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+
+	/** Only characters that need no encoding in a URL. */
+	public static final Pattern KEY = Pattern.compile("[A-Za-z0-9]{" + MIN_KEY_LENGTH + "," + MAX_KEY_LENGTH + "}");
+
+	private static final SecureRandom RANDOM = new SecureRandom();
 
 	/** Same rule as the webhook path. */
 	public static final Pattern CAMERA_NAME = Pattern.compile("[a-z0-9-]{1,64}");
@@ -60,6 +79,13 @@ public record CameraSettings(List<String> cameras, Map<String, CameraCategory> t
 		cameras = List.copyOf(cameras);
 		types = Map.copyOf(new LinkedHashMap<>(types));
 		assignments = List.copyOf(assignments);
+		keys = keys == null ? Map.of() : Map.copyOf(keys);
+	}
+
+	/** Without keys; {@link #withMissingKeys()} adds them. */
+	public CameraSettings(List<String> cameras, Map<String, CameraCategory> types, List<Assignment> assignments,
+			boolean rawLog) {
+		this(cameras, types, assignments, rawLog, Map.of());
 	}
 
 	/**
@@ -73,6 +99,42 @@ public record CameraSettings(List<String> cameras, Map<String, CameraCategory> t
 		types.put("MD", CameraCategory.SONSTIGES);
 		types.put("TEST", CameraCategory.SONSTIGES);
 		return new CameraSettings(List.of(), types, List.of(), true);
+	}
+
+	/** A new random key of {@value #KEY_LENGTH} characters from A-Z, a-z and 0-9. */
+	public static String newKey() {
+		StringBuilder sb = new StringBuilder(KEY_LENGTH);
+		for (int i = 0; i < KEY_LENGTH; i++) {
+			sb.append(KEY_CHARACTERS.charAt(RANDOM.nextInt(KEY_CHARACTERS.length())));
+		}
+		return sb.toString();
+	}
+
+	/** These settings with a new key for every camera that has none, and without keys of removed cameras. */
+	public CameraSettings withMissingKeys() {
+		Map<String, String> k = new LinkedHashMap<>();
+		for (String camera : cameras) {
+			String key = keys.get(camera);
+			k.put(camera, key == null ? newKey() : key);
+		}
+		return k.equals(keys) ? this : new CameraSettings(cameras, types, assignments, rawLog, k);
+	}
+
+	/** The key of a camera, or {@code null} if the camera is unknown. */
+	public String key(String camera) {
+		return keys.get(camera);
+	}
+
+	/**
+	 * Whether {@code key} is the key of the camera. Compares in constant time; an unknown camera or a
+	 * missing key never matches.
+	 */
+	public boolean keyMatches(String camera, String key) {
+		String expected = camera == null ? null : keys.get(camera);
+		if (expected == null || key == null) {
+			return false;
+		}
+		return MessageDigest.isEqual(expected.getBytes(StandardCharsets.UTF_8), key.getBytes(StandardCharsets.UTF_8));
 	}
 
 	/**
@@ -146,11 +208,20 @@ public record CameraSettings(List<String> cameras, Map<String, CameraCategory> t
 						+ MAX_HOLD_SECONDS + " seconds.");
 			}
 		}
+		for (Map.Entry<String, String> e : keys.entrySet()) {
+			if (!cameras.contains(e.getKey())) {
+				throw new IllegalArgumentException("Key for unknown camera '" + e.getKey() + "'.");
+			}
+			if (e.getValue() == null || !KEY.matcher(e.getValue()).matches()) {
+				throw new IllegalArgumentException("The key of camera '" + e.getKey() + "' must have "
+						+ MIN_KEY_LENGTH + " to " + MAX_KEY_LENGTH + " characters from A-Z, a-z and 0-9.");
+			}
+		}
 		long distinct = assignments.stream().map(a -> a.camera() + "/" + a.category()).distinct().count();
 		if (distinct != assignments.size()) {
 			throw new IllegalArgumentException("A camera and category can only be assigned once.");
 		}
-		return new CameraSettings(cameras, cleanTypes, assignments, rawLog);
+		return new CameraSettings(cameras, cleanTypes, assignments, rawLog, keys);
 	}
 
 }

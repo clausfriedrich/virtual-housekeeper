@@ -68,7 +68,7 @@ services:
       # It must be writable for user ID 10001 (sudo chown -R 10001 <folder>):
       # - /path/on/host/data:/data
     ports:
-      # Camera webhook, reachable from the home network on this host. Plain HTTP without login:
+      # Camera webhook, reachable from the home network on this host. Plain HTTP, only a key per camera:
       # never publish it through the tunnel or a reverse proxy.
       - "8768:8768"
     # For direct access from the home network (the web interface is not in the tunnel).

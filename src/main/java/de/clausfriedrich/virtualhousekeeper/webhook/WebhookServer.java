@@ -19,8 +19,9 @@ import de.clausfriedrich.virtualhousekeeper.cameras.CameraDetection;
  * <ul>
  * <li>{@code POST /hooks/reolink/<camera>}: see {@link ReolinkWebhookServlet}</li>
  * </ul>
- * No authentication yet: the endpoint is for the home network only and must not be published
- * through the Cloudflare Tunnel or a reverse proxy.
+ * Every request must carry the camera's key in the URL (see {@link ReolinkWebhookServlet}). The
+ * endpoint is plain HTTP for the home network only and must not be published through the Cloudflare
+ * Tunnel or a reverse proxy.
  */
 public final class WebhookServer implements AutoCloseable {
 
@@ -47,10 +48,11 @@ public final class WebhookServer implements AutoCloseable {
 	 * Opens the raw log and starts Jetty.
 	 *
 	 * @param activity notes whether the server runs and when the last request arrived
+	 * @param keys     checks the key of each request
 	 * @throws Exception if the log cannot be opened or Jetty cannot start, e.g. because the port is in use
 	 */
 	public static WebhookServer start(WebhookConfig config, Clock clock, ZoneId zone, Consumer<CameraDetection> sink,
-			BooleanSupplier rawLogEnabled, WebhookActivity activity) throws Exception {
+			BooleanSupplier rawLogEnabled, WebhookActivity activity, WebhookKeys keys) throws Exception {
 		RawWebhookLog rawLog = new RawWebhookLog(config.logFile(), RawWebhookLog.DEFAULT_LIMIT_BYTES,
 				RawWebhookLog.DEFAULT_FILE_COUNT, zone);
 
@@ -62,7 +64,7 @@ public final class WebhookServer implements AutoCloseable {
 
 		ServletContextHandler context = new ServletContextHandler();
 		context.setContextPath("/");
-		context.addServlet(new ServletHolder(new ReolinkWebhookServlet(rawLog, clock, sink, rawLogEnabled, activity)), REOLINK_PATH + "/*");
+		context.addServlet(new ServletHolder(new ReolinkWebhookServlet(rawLog, clock, sink, rawLogEnabled, activity, keys)), REOLINK_PATH + "/*");
 		jetty.setHandler(context);
 		try {
 			jetty.start();
@@ -73,7 +75,7 @@ public final class WebhookServer implements AutoCloseable {
 			throw e;
 		}
 		activity.running(true);
-		log.info("Webhook endpoint listening on http://{}:{}{}/<camera>, raw log {}", config.bindAddress(),
+		log.info("Webhook endpoint listening on http://{}:{}{}/<camera>?key=<key>, raw log {}", config.bindAddress(),
 				connector.getLocalPort(), REOLINK_PATH, config.logFile());
 		return new WebhookServer(jetty, connector, rawLog, activity);
 	}

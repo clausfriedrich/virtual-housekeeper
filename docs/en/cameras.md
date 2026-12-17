@@ -5,7 +5,12 @@ event sets a variable, e.g. *person at the driveway*.
 
 Set it up on **Cameras**:
 
-- **Cameras:** the names used in the webhook address, e.g. `einfahrt`.
+- **Cameras:** the names used in the webhook address, e.g. `einfahrt`. Every camera gets its own
+  key. Under **Show** you find the webhook path with the key, e.g.
+  `/hooks/reolink/einfahrt?key=Ab3dE5gH7jK9mN1p`. Enter `http://<host>:8768` followed by this path as
+  the webhook URL in the camera. **New key** replaces the key at once; the camera then has to get the
+  new address, otherwise its events are rejected. You can also type a key of your own (12 to 64
+  letters and digits).
 - **Camera types:** which event type counts as PERSON, FAHRZEUG (vehicle), TIER (animal) or
   SONSTIGES (other). An empty type catches all types not listed.
 - **Assignments:** a camera and a category set an on/off variable for a hold time (default 60 s).
