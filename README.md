@@ -25,6 +25,7 @@ The user guide is in [docs/en](docs/en/index.md) and in the admin interface unde
 | `delete_extra_calendar_entry` | Delete entries in further calendars that may be deleted in. Only offered if such a calendar is configured |
 | `list_mails` | Mails of the inbox in a period (optionally only unread), newest first, with text and the list of attachments; changes nothing in the mailbox. Only with `MAIL_IMAP_HOST` |
 | `get_mail_attachments` | The attachments of one mail, limited in number and size |
+| `list_birthdays_and_anniversaries` | Birthdays and anniversaries of the contacts for a period of up to 12 months: name, day, label, and year and age if known; nothing else of the contacts. Only with `CONTACTS_DATES=true` |
 | `get_logs` | Last lines of the operations log, the event log (per day) or the raw camera log, filtered by level or text; needs its own switch |
 
 All tools except `get_version` answer with an error until MCP access is switched on in the admin
@@ -122,6 +123,8 @@ Environment variables only, so that no addresses or keys end up in the repositor
 | `CALENDAR_EXTRA_READ` | no | Further calendars of the same account the AI may only read, names separated by commas, e.g. `Arbeit, Feiertage`. They switch nothing |
 | `CALENDAR_EXTRA_WRITE` | no | Further calendars the AI may read and write (create and change entries), but not delete in |
 | `CALENDAR_EXTRA_DELETE` | no | Further calendars the AI may read, write and delete in |
+| `CONTACTS_DATES` | no | `true` lets the AI read birthdays and anniversaries of the contacts (CardDAV, login of `CALENDAR_USER`). Off by default |
+| `CONTACTS_URL` | no | CardDAV server, default `https://contacts.icloud.com` |
 | `MAIL_IMAP_HOST` | for mail | IMAP server, e.g. `imap.web.de`. Without it mail is off. The inbox is only read, never changed |
 | `MAIL_IMAP_PORT` | no | IMAP port with TLS, default `993` |
 | `MAIL_USER`, `MAIL_PASSWORD` | with `MAIL_IMAP_HOST` | Login of the mailbox |
@@ -446,6 +449,17 @@ ahead. A change by the AI replaces only title, description or times of the entry
 everything else (place, alarms, attendees); repeating events are not changed. See
 [docs/en/calendar.md](docs/en/calendar.md).
 
+### Birthdays and anniversaries
+
+With `CONTACTS_DATES=true` the AI can read the birthdays and anniversaries of the contacts over
+CardDAV (default `https://contacts.icloud.com`, other servers with `CONTACTS_URL`), with the login
+of `CALENDAR_USER`, from all address books, read only. `list_birthdays_and_anniversaries` gives for
+a period of up to 12 months the name, the day, for anniversaries the label (`X-ABDATE` with
+`X-ABLabel`, e.g. `Anniversary`) and, if the year is known, the year and the age or the years
+since. Apple's placeholder year 1604 means the year is not known: then there is no age. 29 February
+falls on 28 February in years without it. Addresses, phone numbers, mail addresses and notes are
+never handed out. See [docs/en/contacts.md](docs/en/contacts.md).
+
 ## Mail
 
 With `MAIL_IMAP_HOST`, `MAIL_USER` and `MAIL_PASSWORD` the AI can read the inbox over IMAP with
@@ -754,7 +768,13 @@ de.clausfriedrich.virtualhousekeeper
 │   ├── GetVersionTool         get_version
 │   ├── VariableTools          list_variables, get_variable, set_variable
 │   ├── PresenceTools          start/stop_presence_simulation, get_presence_simulation_status, list_triggers
-│   └── LogTools               get_logs
+│   ├── LogTools               get_logs
+│   └── ContactDateTools       list_birthdays_and_anniversaries
+├── contacts                   birthdays and anniversaries from the contacts (CardDAV, read only)
+│   ├── ContactsConfig         CONTACTS_DATES, CONTACTS_URL, login of the calendar
+│   ├── HttpCardDavClient      finds all address books, reads the vCards
+│   ├── VCardDates             takes only name and dates out of a vCard
+│   └── ContactDates           the dates of a period, age and years
 └── webhook                    camera webhooks (own embedded Jetty, plain HTTP, home network only)
     ├── WebhookConfig          REOLINK_WEBHOOK_PORT, REOLINK_WEBHOOK_BIND_ADDRESS
     ├── WebhookServer          Jetty setup, /hooks/reolink/*

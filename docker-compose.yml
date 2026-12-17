@@ -47,6 +47,9 @@ services:
       CALENDAR_EXTRA_READ: ""
       CALENDAR_EXTRA_WRITE: ""
       CALENDAR_EXTRA_DELETE: ""
+      # Birthdays and anniversaries of the contacts for the AI (CardDAV, read only, login of the
+      # calendar; only names and dates are handed out). true switches it on.
+      CONTACTS_DATES: "false"
       # Inbox over IMAP with TLS for the AI, read only (optional; login from .env)
       MAIL_IMAP_HOST: ${MAIL_IMAP_HOST:-}
       MAIL_IMAP_PORT: ${MAIL_IMAP_PORT:-993}
