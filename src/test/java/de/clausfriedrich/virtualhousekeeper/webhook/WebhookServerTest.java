@@ -52,12 +52,20 @@ class WebhookServerTest {
 
 	private final WebhookActivity activity = new WebhookActivity();
 
+	private static final String KEY = "TestKey123456789";
+
 	private WebhookServer start() throws Exception {
 		WebhookConfig config = new WebhookConfig(true, "127.0.0.1", 0, dataDir.resolve("logs/reolink-raw.log"));
-		return WebhookServer.start(config, CLOCK, ZoneId.of("Europe/Berlin"), detections::add, () -> rawLog, activity);
+		return WebhookServer.start(config, CLOCK, ZoneId.of("Europe/Berlin"), detections::add, () -> rawLog, activity,
+				(camera, key) -> KEY.equals(key));
 	}
 
+	/** With the right key. */
 	private HttpResponse<String> post(WebhookServer server, String path, byte[] body) throws Exception {
+		return postRaw(server, path + (path.contains("?") ? "&" : "?") + "key=" + KEY, body);
+	}
+
+	private HttpResponse<String> postRaw(WebhookServer server, String path, byte[] body) throws Exception {
 		HttpRequest request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + server.port() + path))
 			.header("Content-Type", "application/json")
 			.header("X-Test", "one")
@@ -91,7 +99,7 @@ class WebhookServerTest {
 		assertEquals("127.0.0.1", line.get("remoteAddress").asString());
 		assertEquals("POST", line.get("method").asString());
 		assertEquals("/hooks/reolink/einfahrt", line.get("path").asString());
-		assertEquals("x=1", line.get("query").asString());
+		assertEquals("x=1&key=***", line.get("query").asString());
 		assertEquals(SAMPLE, line.get("body").asString());
 		assertTrue(line.get("bodyIsJson").asBoolean());
 		assertFalse(line.get("truncated").asBoolean());
@@ -209,7 +217,7 @@ class WebhookServerTest {
 	void detectionIsHandedOnWhateverTheContentType() throws Exception {
 		try (WebhookServer server = start()) {
 			HttpRequest request = HttpRequest
-				.newBuilder(URI.create("http://127.0.0.1:" + server.port() + "/hooks/reolink/keller"))
+				.newBuilder(URI.create("http://127.0.0.1:" + server.port() + "/hooks/reolink/keller?key=" + KEY))
 				.header("Content-Type", "application/x-www-form-urlencoded")
 				.POST(HttpRequest.BodyPublishers.ofString(TRACKMIX))
 				.build();
@@ -240,6 +248,42 @@ class WebhookServerTest {
 		Path current = dataDir.resolve("logs/reolink-raw.0.log");
 		assertTrue(!Files.exists(current) || Files.readAllLines(current).isEmpty());
 		assertEquals(1, detections.size());
+	}
+
+	@Test
+	void missingOrWrongKeyIsRejectedAndNotLogged() throws Exception {
+		try (WebhookServer server = start()) {
+			byte[] body = TRACKMIX.getBytes(StandardCharsets.UTF_8);
+			assertEquals(403, postRaw(server, "/hooks/reolink/keller", body).statusCode());
+			assertEquals(403, postRaw(server, "/hooks/reolink/keller?key=falsch", body).statusCode());
+			assertEquals(403, postRaw(server, "/hooks/reolink/keller?key=", body).statusCode());
+			assertEquals(403, postRaw(server, "/hooks/reolink/keller?KEY=" + KEY, body).statusCode());
+			assertNull(activity.lastRequest());
+			assertEquals(200, post(server, "/hooks/reolink/keller", body).statusCode());
+		}
+		assertEquals(1, detections.size());
+		assertEquals(1, logLines().size());
+		assertEquals("key=***", logLines().get(0).get("query").asString());
+	}
+
+	@Test
+	void keyFromQueryEvenWithFormContentType() throws Exception {
+		try (WebhookServer server = start()) {
+			HttpRequest request = HttpRequest
+				.newBuilder(URI.create("http://127.0.0.1:" + server.port() + "/hooks/reolink/keller"))
+				.header("Content-Type", "application/x-www-form-urlencoded")
+				.POST(HttpRequest.BodyPublishers.ofString("key=" + KEY))
+				.build();
+			assertEquals(403, http.send(request, HttpResponse.BodyHandlers.ofString()).statusCode());
+		}
+	}
+
+	@Test
+	void maskKeyReplacesOnlyTheKey() {
+		assertEquals("a=1&key=***&b=2", ReolinkWebhookServlet.maskKey("a=1&key=geheim&b=2"));
+		assertEquals("key=***", ReolinkWebhookServlet.maskKey("key"));
+		assertEquals("keys=1", ReolinkWebhookServlet.maskKey("keys=1"));
+		assertNull(ReolinkWebhookServlet.maskKey(null));
 	}
 
 	@Test

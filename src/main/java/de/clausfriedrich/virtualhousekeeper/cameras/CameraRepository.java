@@ -36,7 +36,13 @@ public final class CameraRepository {
 	private CameraRepository(CameraStore store, VariableRegistry registry) {
 		this.store = store;
 		this.registry = registry;
-		this.settings = store.load();
+		CameraSettings loaded = store.load();
+		CameraSettings withKeys = loaded.withMissingKeys();
+		if (withKeys != loaded) {
+			store.save(withKeys);
+			log.info("Webhook keys created for cameras without one; enter them in the cameras (see /cameras).");
+		}
+		this.settings = withKeys;
 	}
 
 	/**
@@ -63,7 +69,7 @@ public final class CameraRepository {
 	 * @throws IllegalArgumentException with a message for the admin if something does not fit
 	 */
 	public CameraSettings save(CameraSettings newSettings) {
-		CameraSettings checked = newSettings.validate();
+		CameraSettings checked = newSettings.withMissingKeys().validate();
 		for (CameraSettings.Assignment a : checked.assignments()) {
 			String blocked = Variables.blockedTarget(a.variable());
 			if (blocked != null) {

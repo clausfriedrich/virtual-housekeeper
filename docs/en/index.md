@@ -18,6 +18,7 @@ planned.
 - [Trends](trends.md): small charts on the overview
 - [Cameras](cameras.md): variables from camera events
 - [Mail](mail.md): reading the inbox for the AI
+- [Birthdays and anniversaries](contacts.md): dates from the contacts for the AI
 - [AI and MCP](ai-and-mcp.md): what the AI may do and how to allow it
 - [Overview, status and logs](monitoring.md): what the pages show, warnings, log files
 

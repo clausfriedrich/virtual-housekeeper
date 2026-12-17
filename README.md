@@ -25,6 +25,7 @@ The user guide is in [docs/en](docs/en/index.md) and in the admin interface unde
 | `delete_extra_calendar_entry` | Delete entries in further calendars that may be deleted in. Only offered if such a calendar is configured |
 | `list_mails` | Mails of the inbox in a period (optionally only unread), newest first, with text and the list of attachments; changes nothing in the mailbox. Only with `MAIL_IMAP_HOST` |
 | `get_mail_attachments` | The attachments of one mail, limited in number and size |
+| `list_birthdays_and_anniversaries` | Birthdays and anniversaries of the contacts for a period of up to 12 months: name, day, label, and year and age if known; nothing else of the contacts. Only with `CONTACTS_DATES=true` |
 | `get_logs` | Last lines of the operations log, the event log (per day) or the raw camera log, filtered by level or text; needs its own switch |
 
 All tools except `get_version` answer with an error until MCP access is switched on in the admin
@@ -122,6 +123,8 @@ Environment variables only, so that no addresses or keys end up in the repositor
 | `CALENDAR_EXTRA_READ` | no | Further calendars of the same account the AI may only read, names separated by commas, e.g. `Arbeit, Feiertage`. They switch nothing |
 | `CALENDAR_EXTRA_WRITE` | no | Further calendars the AI may read and write (create and change entries), but not delete in |
 | `CALENDAR_EXTRA_DELETE` | no | Further calendars the AI may read, write and delete in |
+| `CONTACTS_DATES` | no | `true` lets the AI read birthdays and anniversaries of the contacts (CardDAV, login of `CALENDAR_USER`). Off by default |
+| `CONTACTS_URL` | no | CardDAV server, default `https://contacts.icloud.com` |
 | `MAIL_IMAP_HOST` | for mail | IMAP server, e.g. `imap.web.de`. Without it mail is off. The inbox is only read, never changed |
 | `MAIL_IMAP_PORT` | no | IMAP port with TLS, default `993` |
 | `MAIL_USER`, `MAIL_PASSWORD` | with `MAIL_IMAP_HOST` | Login of the mailbox |
@@ -267,11 +270,19 @@ Not yet: fallback time and keep-alive, and device values pushed by the CCU over 
 
 ## Camera webhook
 
-The Reolink cameras report detections with an HTTP POST to `POST /hooks/reolink/<camera>` on
-`REOLINK_WEBHOOK_PORT`. The camera is identified by the path, not by the body. Camera names consist
-of `a-z`, `0-9` and `-`; other paths are answered with 404.
+The Reolink cameras report detections with an HTTP POST to `POST /hooks/reolink/<camera>?key=<key>`
+on `REOLINK_WEBHOOK_PORT`. The camera is identified by the path, not by the body. Camera names
+consist of `a-z`, `0-9` and `-`; other paths are answered with 404.
 
-Every request is answered with 200 at once, also when the body is not valid JSON. The body is read
+Every camera has its own key, which it must send as query parameter `key` (the cameras cannot send
+a header of their own). The housekeeper creates a random key of 16 characters (`A-Z`, `a-z`, `0-9`)
+for every camera on the Cameras page; there it can be shown, replaced by a new one ("New key") or
+set by hand (12 to 64 of these characters). A change takes effect at once: the old key is rejected
+from then on. A request of an unknown camera or with a missing or wrong key gets 403, is logged as a
+warning (without the key) and neither written to the raw log nor handed on. Cameras from an older
+`cameras.json` get a key at the first start.
+
+Every accepted request is answered with 200 at once, also when the body is not valid JSON. The body is read
 as JSON whatever the `Content-Type` (the cameras send JSON with `application/x-www-form-urlencoded`).
 
 ### Variables from camera events
@@ -308,7 +319,8 @@ start.
 
 ### Raw log
 
-Switch on the Cameras page, on by default. Every request is written unchanged to its own log file:
+Switch on the Cameras page, on by default. Every accepted request is written unchanged to its own
+log file, except the key, which the query shows as `key=***`:
 
 - File: `DATA_DIR/logs/reolink-raw.0.log` (image: `/data/logs/`). At 10 MB a new file starts; the
   older ones move to `.1.log` ... `.4.log`, five files in all. After a restart the log is continued.
@@ -316,7 +328,7 @@ Switch on the Cameras page, on by default. Every request is written unchanged to
   `camera`, `remoteAddress`, `method`, `path`, `query` (if present), `headers` (list of
   `[name, value]`), `bodyBytes`, `truncated`, `bodyIsJson` and `body` as text (or `bodyBase64` if the
   body is not UTF-8). Bodies over 1 MB are cut off.
-- **Home network only.** The endpoint has no login and uses plain HTTP. It runs on its own port so
+- **Home network only.** The endpoint has no login apart from the key and uses plain HTTP. It runs on its own port so
   that the Cloudflare Tunnel, which forwards only the MCP port, never serves it. Do not
   add port 8768 to the tunnel or to a reverse proxy.
 
@@ -324,7 +336,7 @@ Test from another computer in the home network (replace `fca032` with the host n
 Docker host):
 
 ```bash
-curl -i -X POST "http://fca032:8768/hooks/reolink/einfahrt" \
+curl -i -X POST "http://fca032:8768/hooks/reolink/einfahrt?key=<key from the Cameras page>" \
   -H "Content-Type: application/json" \
   -d '{"alarm":{"alarmTime":"2026-12-12 06:30:00","channel":0,"channelName":"Einfahrt","device":"Reolink","deviceModel":"RLC-810A","message":"","name":"Einfahrt","time":"2026-12-12 06:30:00","type":"PEOPLE"},"secret":"","type":"alarm"}'
 ```
@@ -445,6 +457,17 @@ tool `list_extra_calendar_entries` reads the days asked for, from four weeks ago
 ahead. A change by the AI replaces only title, description or times of the entry and keeps
 everything else (place, alarms, attendees); repeating events are not changed. See
 [docs/en/calendar.md](docs/en/calendar.md).
+
+### Birthdays and anniversaries
+
+With `CONTACTS_DATES=true` the AI can read the birthdays and anniversaries of the contacts over
+CardDAV (default `https://contacts.icloud.com`, other servers with `CONTACTS_URL`), with the login
+of `CALENDAR_USER`, from all address books, read only. `list_birthdays_and_anniversaries` gives for
+a period of up to 12 months the name, the day, for anniversaries the label (`X-ABDATE` with
+`X-ABLabel`, e.g. `Anniversary`) and, if the year is known, the year and the age or the years
+since. Apple's placeholder year 1604 means the year is not known: then there is no age. 29 February
+falls on 28 February in years without it. Addresses, phone numbers, mail addresses and notes are
+never handed out. See [docs/en/contacts.md](docs/en/contacts.md).
 
 ## Mail
 
@@ -754,12 +777,19 @@ de.clausfriedrich.virtualhousekeeper
 │   ├── GetVersionTool         get_version
 │   ├── VariableTools          list_variables, get_variable, set_variable
 │   ├── PresenceTools          start/stop_presence_simulation, get_presence_simulation_status, list_triggers
-│   └── LogTools               get_logs
+│   ├── LogTools               get_logs
+│   └── ContactDateTools       list_birthdays_and_anniversaries
+├── contacts                   birthdays and anniversaries from the contacts (CardDAV, read only)
+│   ├── ContactsConfig         CONTACTS_DATES, CONTACTS_URL, login of the calendar
+│   ├── HttpCardDavClient      finds all address books, reads the vCards
+│   ├── VCardDates             takes only name and dates out of a vCard
+│   └── ContactDates           the dates of a period, age and years
 └── webhook                    camera webhooks (own embedded Jetty, plain HTTP, home network only)
     ├── WebhookConfig          REOLINK_WEBHOOK_PORT, REOLINK_WEBHOOK_BIND_ADDRESS
     ├── WebhookServer          Jetty setup, /hooks/reolink/*
     ├── WebhookActivity        running and last request, for /status
-    ├── ReolinkWebhookServlet  answers 200 at once, hands the request to the raw log and the pipeline
+    ├── ReolinkWebhookServlet  checks the key, answers 200 at once, hands the request to the raw log and the pipeline
+    ├── WebhookKeys            checks the key of a camera
     ├── ReolinkWebhookSource   the webhook as CameraEventSource
     ├── ReolinkPayload         alarm.type and alarm.alarmTime from the body
     ├── RawWebhookRequest      one request as received
