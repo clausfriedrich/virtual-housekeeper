@@ -529,6 +529,12 @@ class AdminServerTest {
 		assertTrue(page.body().contains("18:00 \u00b115 min"), page.body());
 		assertTrue(page.body().contains("Mon, Fri"), page.body());
 
+		assertTrue(page.body().contains("Add a CCU-Historian condition"), page.body());
+		HttpResponse<String> withHistorian = post(client, httpsBase + "/triggers", form.replace("id=&", "id=terrace-evening&")
+				+ "&conditions=&hcPoint=30+%E2%80%93+Aussen+%28TEMPERATURE%29&hcStatistic=min&hcHours=24&hcOperator=%3C&hcValue=5");
+		assertEquals(303, withHistorian.statusCode(), withHistorian.body());
+		assertTrue(get(client, httpsBase + "/triggers?edit=terrace-evening").body().contains("historian:30 min 24h &lt; 5"));
+
 		HttpResponse<String> invalid = post(client, httpsBase + "/triggers",
 				form.replace("startTime=18%3A00", "startTime=six"));
 		assertEquals(400, invalid.statusCode());

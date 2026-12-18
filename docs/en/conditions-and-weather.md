@@ -14,8 +14,12 @@ Conditions are checked before the trigger switches on and while it runs. If one 
 the trigger does not start, or it ends early and stays off for the rest of the window.
 
 A value that is not known (empty, CCU-Historian not configured or not reachable) counts as
-fulfilled: the trigger runs as planned. The CCU-Historian needs `HISTORIAN_MCP_URL`; find the data
-point number with its tool `search_datapoints`.
+fulfilled: the trigger runs as planned. The CCU-Historian needs `HISTORIAN_MCP_URL`.
+
+You need not look up the data point number: below the conditions, "Add a CCU-Historian condition"
+suggests the data points while you type part of the name, room or id. Choose one, set min, max or
+mean, the hours, `<` or `>` and the number; on saving, the line is added to the conditions. Below
+the text field, the names of the data points used in the conditions are shown.
 
 ## Weather and rain logic
 
