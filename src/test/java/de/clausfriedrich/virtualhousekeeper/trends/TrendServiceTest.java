@@ -46,6 +46,21 @@ class TrendServiceTest {
 
 		RuntimeException failure;
 
+		int dataPointCalls;
+
+		@Override
+		public List<DataPoint> dataPoints() {
+			dataPointCalls++;
+			if (failure != null) {
+				throw failure;
+			}
+			return List.of(new DataPoint(30, "BidCos-RF.X:1.TEMPERATURE", "Aussen", null, null, "°C", "FLOAT"),
+					new DataPoint(-12, "Computed.Astronomy.MOON_ILLUMINATION", "Moon illumination", null, null, "%",
+							"FLOAT"),
+					new DataPoint(7, "SysVar.1.VALUE", null, null, null, null, "BOOL"),
+					new DataPoint(5, "HmIP-RF.Y:1.ACTUAL_TEMPERATURE", "Bad", "Bad", null, "°C", "FLOAT"));
+		}
+
 		@Override
 		public Map<Long, Statistics> statistics(List<Long> ids, int hours) {
 			return Map.of();
@@ -204,6 +219,28 @@ class TrendServiceTest {
 		assertEquals("No forecast", service(null, null, NOW).series(tile).problem());
 		Forecast old = new Forecast(NOW.minus(Duration.ofHours(7)), Map.of(), hourly);
 		assertFalse(service(null, old, NOW).series(tile).hasValues());
+	}
+
+	@Test
+	void dataPointsAreSortedByNameWithoutComputedOnesAndKept() {
+		FakeHistorian h = new FakeHistorian();
+		TrendService s = service(h, null, NOW);
+		TrendService.DataPoints points = s.dataPoints();
+		assertNull(points.error());
+		assertEquals(List.of(30L, 5L, 7L), points.list().stream().map(HistorianClient.DataPoint::id).toList());
+		h.failure = new IllegalStateException("down");
+		assertEquals(3, s.dataPoints().list().size());
+		assertEquals(1, h.dataPointCalls);
+	}
+
+	@Test
+	void dataPointsReportAnError() {
+		FakeHistorian h = new FakeHistorian();
+		h.failure = new IllegalStateException("down");
+		TrendService.DataPoints points = service(h, null, NOW).dataPoints();
+		assertTrue(points.list().isEmpty());
+		assertTrue(points.error().contains("down"));
+		assertTrue(service(null, null, NOW).dataPoints().error() != null);
 	}
 
 }

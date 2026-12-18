@@ -86,6 +86,18 @@ public final class TrendService implements AutoCloseable {
 		}
 	}
 
+	/** How long the list of data points of the CCU-Historian is kept for the form. */
+	static final Duration DATA_POINTS_MAX_AGE = Duration.ofHours(1);
+
+	/**
+	 * The data points of the CCU-Historian for choosing one in the form.
+	 *
+	 * @param list  sorted by name; empty if not known
+	 * @param error why the list is missing, {@code null} if all is well
+	 */
+	public record DataPoints(List<HistorianClient.DataPoint> list, String error) {
+	}
+
 	private record Fetched(List<Bucket> buckets, Instant from, Instant at) {
 	}
 
@@ -106,6 +118,10 @@ public final class TrendService implements AutoCloseable {
 	private final Map<String, String> errors = new ConcurrentHashMap<>();
 
 	private ScheduledExecutorService executor;
+
+	private List<HistorianClient.DataPoint> dataPoints;
+
+	private Instant dataPointsAt;
 
 	/**
 	 * @param historian {@code null} if the CCU-Historian is not configured
@@ -143,6 +159,40 @@ public final class TrendService implements AutoCloseable {
 	/** Whether the CCU-Historian is configured. */
 	public boolean historianConfigured() {
 		return historian != null;
+	}
+
+	/**
+	 * The data points of the CCU-Historian with a positive id, sorted by name. Fetched when first
+	 * needed and again after {@link #DATA_POINTS_MAX_AGE}; after an error the last list is kept.
+	 */
+	public synchronized DataPoints dataPoints() {
+		if (historian == null) {
+			return new DataPoints(List.of(), "The CCU-Historian is not configured.");
+		}
+		Instant now = clock.instant();
+		if (dataPoints != null && dataPointsAt.plus(DATA_POINTS_MAX_AGE).isAfter(now)) {
+			return new DataPoints(dataPoints, null);
+		}
+		try {
+			dataPoints = historian.dataPoints()
+				.stream()
+				.filter(d -> d.id() > 0)
+				.sorted(Comparator.comparing((HistorianClient.DataPoint d) -> label(d), String.CASE_INSENSITIVE_ORDER)
+					.thenComparingLong(HistorianClient.DataPoint::id))
+				.toList();
+			dataPointsAt = now;
+			return new DataPoints(dataPoints, null);
+		}
+		catch (RuntimeException e) {
+			log.warn("Data points of the CCU-Historian not readable: {}", e.getMessage());
+			return new DataPoints(dataPoints == null ? List.of() : dataPoints,
+					"The CCU-Historian could not be read: " + e.getMessage());
+		}
+	}
+
+	/** Display name, otherwise the ISE name. */
+	public static String label(HistorianClient.DataPoint d) {
+		return d.displayName() == null ? d.iseName() : d.displayName();
 	}
 
 	/** The tiles sorted by order and title. */

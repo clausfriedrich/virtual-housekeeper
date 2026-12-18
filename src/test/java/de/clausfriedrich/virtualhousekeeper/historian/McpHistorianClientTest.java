@@ -60,4 +60,18 @@ class McpHistorianClientTest {
 				() -> HistorianConfig.fromEnvironment(Map.of("HISTORIAN_MCP_URL", "ftp://h")));
 	}
 
+	@Test
+	void readsTheAnswerOfSearchDatapoints() {
+		List<HistorianClient.DataPoint> list = McpHistorianClient.parseDataPoints("""
+				{"totalMatches":2,"returned":2,"dataPoints":[
+				{"id":30,"iseName":"BidCos-RF.IEQ0207266:1.TEMPERATURE","displayName":"Aussen",
+				 "function":"Umwelt","unit":"°C","type":"FLOAT"},
+				{"id":1,"iseName":"SysVar.1386.VALUE","type":"ALARM"}]}""");
+		assertEquals(2, list.size());
+		assertEquals(new HistorianClient.DataPoint(30, "BidCos-RF.IEQ0207266:1.TEMPERATURE", "Aussen", null, "Umwelt",
+				"°C", "FLOAT"), list.get(0));
+		assertNull(list.get(1).displayName());
+		assertNull(list.get(1).unit());
+	}
+
 }
