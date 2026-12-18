@@ -236,10 +236,10 @@ class AdminServerTest {
 	@Test
 	void overviewShowsTilesPlanAndHelpLink() throws Exception {
 		String body = get(browser(), httpsBase + "/").body();
-		assertTrue(body.contains("<h3>Presence</h3>"), body);
-		assertTrue(body.contains("<h3>Simulation</h3>"), body);
-		assertTrue(body.contains("<h3>Weather forecast</h3>"), body);
-		assertTrue(body.contains("<h3>Weather station</h3>"), body);
+		assertTrue(body.contains("<h3><span>Presence</span>"), body);
+		assertTrue(body.contains("<h3><span>Simulation</span>"), body);
+		assertTrue(body.contains("<h3><span>Weather forecast</span>"), body);
+		assertTrue(body.contains("<h3><span>Weather station</span>"), body);
 		assertTrue(body.contains("<h2>Today's plan</h2>"), body);
 		assertTrue(body.contains("<h2>Warnings</h2>"), body);
 		assertTrue(body.contains("href=\"/help\""), body);
@@ -274,7 +274,7 @@ class AdminServerTest {
 		login(client, USER, PASSWORD);
 		String body = get(client, httpsBase + "/help/calendar").body();
 		assertTrue(body.contains("class=\"layout\""), body);
-		assertTrue(body.contains("<a href=\"/help\" aria-current=\"page\">Help</a>"), body);
+		assertTrue(body.contains("<a href=\"/help\" aria-current=\"page\"><svg class=\"icon\""), body);
 		assertFalse(body.contains("<a href=\"/calendar\" aria-current"), body);
 	}
 
@@ -283,13 +283,13 @@ class AdminServerTest {
 		HttpClient client = browser();
 		login(client, USER, PASSWORD);
 		String body = get(client, httpsBase + "/variables").body();
-		assertTrue(body.contains("<a href=\"/variables\" aria-current=\"page\">Variables</a>"), body);
+		assertTrue(body.contains("<a href=\"/variables\" aria-current=\"page\"><svg class=\"icon\""), body);
 		assertTrue(body.contains("<label for=\"menu-toggle\""), "menu button for phones");
 		assertTrue(body.contains("<header class=\"topbar\">"), body);
 		assertTrue(body.contains("CCU</span>"), body);
 		assertTrue(body.contains("Log out"), body);
 		String start = get(client, httpsBase + "/admin").body();
-		assertTrue(start.contains("<a href=\"/admin\" aria-current=\"page\">Start</a>"), start);
+		assertTrue(start.contains("<a href=\"/admin\" aria-current=\"page\"><svg class=\"icon\""), start);
 	}
 
 	@Test
@@ -363,7 +363,7 @@ class AdminServerTest {
 		HttpResponse<String> page = get(client, httpsBase + "/trends");
 		assertEquals(200, page.statusCode());
 		assertTrue(page.body().contains("Not available."), page.body());
-		assertTrue(page.body().contains("href=\"/trends\" aria-current=\"page\">Trends</a>"), page.body());
+		assertTrue(page.body().contains("href=\"/trends\" aria-current=\"page\"><svg class=\"icon\""), page.body());
 	}
 
 	@Test
