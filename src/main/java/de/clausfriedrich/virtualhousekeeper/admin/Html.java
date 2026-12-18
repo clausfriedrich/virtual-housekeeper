@@ -15,65 +15,112 @@ import jakarta.servlet.http.HttpServletResponse;
 final class Html {
 
 	private static final String STYLE = """
-			:root{--pico-font-size:100%}
+			:root:not([data-theme=dark]),[data-theme=light]{
+			--vh-surface:#fff;--vh-tint:rgba(13,124,134,.10);--vh-shadow:0 1px 2px rgba(16,24,40,.05),0 4px 14px rgba(16,24,40,.06);
+			--vh-shadow-hover:0 2px 4px rgba(16,24,40,.06),0 10px 24px rgba(16,24,40,.10);
+			--pico-background-color:#f3f5f8;--pico-card-background-color:#fff;--pico-card-sectioning-background-color:#fff;
+			--pico-primary:#0d7c86;--pico-primary-background:#0d7c86;--pico-primary-hover:#0a646c;--pico-primary-hover-background:#0a646c;
+			--pico-primary-underline:rgba(13,124,134,.45);--pico-primary-focus:rgba(13,124,134,.35);--pico-primary-inverse:#fff;
+			--pico-form-element-background-color:#fff;--pico-muted-border-color:#e4e8ee}
+			@media (prefers-color-scheme:dark){:root:not([data-theme]){
+			--vh-surface:#1a2029;--vh-tint:rgba(62,196,206,.14);--vh-shadow:0 1px 2px rgba(0,0,0,.3),0 4px 14px rgba(0,0,0,.25);
+			--vh-shadow-hover:0 2px 4px rgba(0,0,0,.35),0 10px 24px rgba(0,0,0,.35);
+			--pico-background-color:#11151c;--pico-card-background-color:#1a2029;--pico-card-sectioning-background-color:#1a2029;
+			--pico-primary:#3ec4ce;--pico-primary-background:#14939d;--pico-primary-hover:#6fd6dd;--pico-primary-hover-background:#17a7b2;
+			--pico-primary-underline:rgba(62,196,206,.45);--pico-primary-focus:rgba(62,196,206,.35);--pico-primary-inverse:#fff;
+			--pico-form-element-background-color:#151a22;--pico-muted-border-color:#262e3a}}
+			:root{--pico-font-size:100%;--pico-border-radius:.6rem}
+			body{-webkit-font-smoothing:antialiased}
 			body>main.page{max-width:44rem;padding:1.5rem 1rem}
 			body.wide>main.page{max-width:90rem}
-			h1{font-size:1.6rem;margin-bottom:1rem}
-			h2{font-size:1.25rem;margin-top:1.5rem}
+			h1{font-size:1.6rem;margin-bottom:1rem;letter-spacing:-.01em}
+			h2{font-size:1.15rem;margin-top:2rem;letter-spacing:-.01em}
+			h1.brand-title{display:flex;align-items:center;gap:.6rem}
+			h1.brand-title .icon{width:1.9rem;height:1.9rem;padding:.35rem;box-sizing:content-box;border-radius:.7rem;color:var(--pico-primary-inverse);background:var(--pico-primary-background)}
+			svg.icon{width:1.15rem;height:1.15rem;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;vertical-align:-.2em}
 			.row{display:flex;gap:.75rem;flex-wrap:wrap}
 			.row>*{flex:1;min-width:8rem}
 			.inline{display:inline}
 			label.check{display:flex;gap:.5rem;align-items:center}
 			td input,td select{margin-bottom:0;padding:.25rem .5rem;min-width:4rem;height:auto}
-			table{font-size:.95rem}
+			table{font-size:.95rem;background:var(--vh-surface);border-radius:var(--pico-border-radius);box-shadow:var(--vh-shadow);border-collapse:separate;border-spacing:0;overflow:hidden}
+			th,td{background:transparent!important}
+			thead th,table tr:first-child th{font-size:.75rem;text-transform:uppercase;letter-spacing:.06em;color:var(--pico-muted-color);font-weight:600}
+			tbody tr:last-child td,table tr:last-child td{border-bottom:none}
+			table tr:not(:first-child):hover td{background:var(--vh-tint)!important}
 			.error{color:var(--pico-del-color)}
 			.ok{color:var(--pico-ins-color)}
 			.muted{color:var(--pico-muted-color)}
-			.warning{color:#8a4b00;background:#fff4e5;padding:.4rem .6rem;border-radius:var(--pico-border-radius)}
-			@media (prefers-color-scheme:dark){.warning{color:#ffcc80;background:#3e2a10}}
+			.warning{color:#8a4b00;background:#fff4e5;padding:.6rem .8rem;border-radius:var(--pico-border-radius);border-left:4px solid #f59e0b}
+			@media (prefers-color-scheme:dark){.warning{color:#ffcc80;background:#33240f}}
 			tr.warning td{background:inherit;color:inherit}
-			.dot{display:inline-block;width:.7rem;height:.7rem;border-radius:50%;margin-right:.35rem;vertical-align:baseline;background:#9e9e9e}
-			.dot.ok{background:#2e7d32}.dot.warn{background:#f9a825}.dot.down{background:#c62828}.dot.off{background:#9e9e9e}
+			.dot{display:inline-block;width:.6rem;height:.6rem;border-radius:50%;margin-right:.45rem;vertical-align:.08em;background:#9ca3af;box-shadow:0 0 0 3px rgba(156,163,175,.22)}
+			.dot.ok{background:#16a34a;box-shadow:0 0 0 3px rgba(22,163,74,.2)}
+			.dot.warn{background:#f59e0b;box-shadow:0 0 0 3px rgba(245,158,11,.22)}
+			.dot.down{background:#dc2626;box-shadow:0 0 0 3px rgba(220,38,38,.2)}
+			.dot.off{background:#9ca3af}
 			.layout{display:grid;grid-template-columns:15rem 1fr;min-height:100vh}
-			.layout>aside{border-right:1px solid var(--pico-muted-border-color);padding:1rem}
-			.layout>aside .brand{font-weight:bold;display:block;margin-bottom:.5rem}
+			.layout>aside{background:var(--vh-surface);border-right:1px solid var(--pico-muted-border-color);padding:1.1rem .8rem}
+			.layout>aside .brand{font-weight:700;display:flex;align-items:center;gap:.5rem;margin:0 .4rem 1rem;letter-spacing:-.01em}
+			.layout>aside .brand .icon{width:1.3rem;height:1.3rem;padding:.3rem;box-sizing:content-box;border-radius:.5rem;color:var(--pico-primary-inverse);background:var(--pico-primary-background)}
 			.layout>aside nav.side ul{display:block;padding:0;margin:0}
-			.layout>aside nav.side li{display:block;padding:.15rem 0;list-style:none}
-			.layout>aside nav.side a[aria-current]{font-weight:bold;text-decoration:underline}
-			.layout>aside form{margin-top:1rem;font-size:.9rem}
-			.layout>aside form button{padding:.3rem .8rem;width:auto}
+			.layout>aside nav.side li{display:block;padding:0;margin:0 0 .1rem;list-style:none}
+			.layout>aside nav.side a{display:flex;align-items:center;gap:.65rem;padding:.45rem .6rem;border-radius:.5rem;color:inherit;text-decoration:none;font-size:.95rem;transition:background .15s,color .15s}
+			.layout>aside nav.side a .icon{color:var(--pico-muted-color);transition:color .15s}
+			.layout>aside nav.side a:hover{background:var(--vh-tint)}
+			.layout>aside nav.side a[aria-current]{background:var(--vh-tint);color:var(--pico-primary);font-weight:600}
+			.layout>aside nav.side a[aria-current] .icon,.layout>aside nav.side a:hover .icon{color:var(--pico-primary)}
+			.layout>aside form{margin:1.2rem .4rem 0;padding-top:1rem;border-top:1px solid var(--pico-muted-border-color);font-size:.85rem}
+			.layout>aside form button{padding:.3rem .8rem;width:auto;display:inline-flex;align-items:center;gap:.4rem;margin-top:.4rem}
 			#menu-toggle,label.menu-button{display:none}
 			.content{min-width:0}
-			.topbar{display:flex;gap:1.25rem;flex-wrap:wrap;align-items:center;padding:.6rem 1.5rem;border-bottom:1px solid var(--pico-muted-border-color);font-size:.9rem}
-			.topbar .warnings{margin-left:auto}
-			.content>main{padding:1.5rem;max-width:44rem}
+			.topbar{display:flex;gap:.5rem;flex-wrap:wrap;align-items:center;padding:.6rem 1.5rem;border-bottom:1px solid var(--pico-muted-border-color);font-size:.85rem;background:var(--vh-surface)}
+			.topbar>span,.topbar>a{display:inline-flex;align-items:center;padding:.2rem .7rem;border-radius:999px;border:1px solid var(--pico-muted-border-color);background:var(--pico-background-color);text-decoration:none}
+			.topbar .warnings{margin-left:auto;color:inherit}
+			.content>main{padding:1.5rem 2rem;max-width:48rem}
 			body.wide .content>main{max-width:90rem}
 			@media (max-width:768px){
 			.layout{grid-template-columns:1fr}
-			.layout>aside{border-right:none;border-bottom:1px solid var(--pico-muted-border-color)}
-			label.menu-button{display:inline-block;cursor:pointer;margin:0}
-			.layout>aside nav.side,.layout>aside form{display:none}
+			.layout>aside{border-right:none;border-bottom:1px solid var(--pico-muted-border-color);display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;padding:.6rem 1rem}
+			.layout>aside .brand{margin:0}
+			label.menu-button{display:inline-flex;align-items:center;gap:.4rem;cursor:pointer;margin:0;padding:.35rem .8rem;font-size:.9rem}
+			.layout>aside nav.side,.layout>aside form{display:none;flex-basis:100%}
 			#menu-toggle:checked~nav.side,#menu-toggle:checked~form{display:block}
+			.layout>aside nav.side{margin-top:.6rem}
 			.content>main{padding:1rem}
-			.topbar{padding:.5rem 1rem}}
-			.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(13rem,1fr));gap:1rem;margin-bottom:1rem}
-			.tiles>article{margin:0;padding:1rem}
-			.tiles h3{font-size:1rem;margin-bottom:.4rem}
-			.tiles .big{font-size:1.5rem;font-weight:bold;display:block}
-			.tiles svg.chart{display:block;width:100%;height:4.5rem;margin-top:.5rem;overflow:visible}
-			svg.chart .line{fill:none;stroke:var(--pico-primary);stroke-width:2;vector-effect:non-scaling-stroke;stroke-linejoin:round}
-			svg.chart .band{fill:var(--pico-primary);opacity:.18}
-			svg.chart .bar{fill:var(--pico-primary)}
+			.topbar{padding:.5rem 1rem}
+			.topbar .warnings{margin-left:0}}
+			.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(14rem,1fr));gap:1rem;margin-bottom:1rem}
+			.tiles>article{margin:0;padding:1.1rem 1.2rem;border-radius:1rem;box-shadow:var(--vh-shadow);border:1px solid var(--pico-muted-border-color);transition:transform .15s ease,box-shadow .15s ease}
+			.tiles>article:hover{transform:translateY(-2px);box-shadow:var(--vh-shadow-hover)}
+			.tiles h3{font-size:.8rem;font-weight:600;text-transform:uppercase;letter-spacing:.06em;color:var(--pico-muted-color);margin-bottom:.5rem;display:flex;align-items:center;justify-content:space-between;gap:.5rem}
+			.tiles h3 .icon{width:1.1rem;height:1.1rem;padding:.4rem;box-sizing:content-box;border-radius:.6rem;color:var(--pico-primary);background:var(--vh-tint)}
+			.tiles .big{font-size:2rem;font-weight:700;line-height:1.15;letter-spacing:-.02em;display:block;margin-bottom:.2rem;font-variant-numeric:tabular-nums}
+			.tiles .big .dot{width:.7rem;height:.7rem;vertical-align:.2em}
+			.tiles svg.chart{display:block;width:100%;height:4.5rem;margin-top:.75rem;overflow:visible}
+			svg.chart .line{fill:none;stroke:var(--pico-primary);stroke-width:2.25;vector-effect:non-scaling-stroke;stroke-linejoin:round;stroke-linecap:round}
+			svg.chart .band{fill:var(--pico-primary);opacity:.16}
+			svg.chart .bar{fill:var(--pico-primary);opacity:.85}
 			svg.chart .base{stroke:var(--pico-muted-border-color);stroke-width:1;vector-effect:non-scaling-stroke}
-			svg.chart .day{stroke:var(--pico-muted-border-color);stroke-width:1;stroke-dasharray:2 3;vector-effect:non-scaling-stroke}""";
+			svg.chart .day{stroke:var(--pico-muted-border-color);stroke-width:1;stroke-dasharray:2 3;vector-effect:non-scaling-stroke}
+			button,[role=button],input,select,textarea{transition:background-color .15s,border-color .15s,box-shadow .15s}
+			@media (max-width:576px){
+			.tiles{grid-template-columns:repeat(2,minmax(0,1fr));gap:.6rem}
+			.tiles>article{padding:.8rem .85rem;border-radius:.85rem}
+			.tiles h3{font-size:.68rem;letter-spacing:.04em}
+			.tiles h3 .icon{width:.95rem;height:.95rem;padding:.3rem}
+			.tiles .big{font-size:1.45rem}
+			.tiles small{font-size:.75rem;line-height:1.3;display:block}
+			.tiles svg.chart{height:3.25rem}}
+			@media (prefers-reduced-motion:reduce){*{transition:none!important}.tiles>article:hover{transform:none}}""";
 
 	/** The pages of the admin menu, in this order. */
-	private static final List<String[]> MENU = List.of(new String[] { "/", "Overview" },
-			new String[] { "/admin", "Start" }, new String[] { "/variables", "Variables" },
-			new String[] { "/calendar", "Calendar" }, new String[] { "/weather", "Weather" },
-			new String[] { "/trends", "Trends" }, new String[] { "/triggers", "Triggers" }, new String[] { "/cameras", "Cameras" },
-			new String[] { "/settings", "Settings" }, new String[] { "/changes", "Event log" },
-			new String[] { "/help", "Help" });
+	private static final List<String[]> MENU = List.of(new String[] { "/", "Overview", "layout-dashboard" },
+			new String[] { "/admin", "Start", "house" }, new String[] { "/variables", "Variables", "sliders-horizontal" },
+			new String[] { "/calendar", "Calendar", "calendar-days" }, new String[] { "/weather", "Weather", "cloud-sun" },
+			new String[] { "/trends", "Trends", "chart-line" }, new String[] { "/triggers", "Triggers", "clock" },
+			new String[] { "/cameras", "Cameras", "cctv" }, new String[] { "/settings", "Settings", "settings" },
+			new String[] { "/changes", "Event log", "scroll-text" }, new String[] { "/help", "Help", "circle-help" });
 
 	/** The connections shown in the top bar: check name and label. */
 	private static final List<String[]> CONNECTIONS = List.of(new String[] { "ccu", "CCU" },
@@ -150,17 +197,18 @@ final class Html {
 				.append('"')
 				.append(current ? " aria-current=\"page\"" : "")
 				.append('>')
+				.append(Icons.svg(item[2]))
 				.append(item[1])
 				.append("</a></li>");
 		}
 		return """
 				<div class="layout">
 				<aside>
-				<span class="brand">Virtual Housekeeper</span>
-				<input type="checkbox" id="menu-toggle"><label for="menu-toggle" class="menu-button" role="button">☰ Menu</label>
+				<span class="brand">%s Virtual Housekeeper</span>
+				<input type="checkbox" id="menu-toggle"><label for="menu-toggle" class="menu-button secondary outline" role="button">%sMenu</label>
 				<nav class="side"><ul>%s</ul></nav>
 				<form method="post" action="/logout">
-				<p class="muted">Logged in as %s<br><button type="submit" class="secondary outline">Log out</button></p>
+				<p class="muted">Logged in as %s<br><button type="submit" class="secondary outline">%sLog out</button></p>
 				</form>
 				</aside>
 				<div class="content">
@@ -169,7 +217,8 @@ final class Html {
 				%s
 				</main>
 				</div>
-				</div>""".formatted(menu, escape(user), topBar(), rest);
+				</div>""".formatted(Icons.svg("house"), Icons.svg("menu"), menu, escape(user), Icons.svg("log-out"), topBar(),
+				rest);
 	}
 
 	/** Connections to CCU, CCU-Historian and Open-Meteo, and the number of open warnings. */
@@ -214,6 +263,11 @@ final class Html {
 	/** A coloured dot: {@code ok}, {@code warn}, {@code down} or {@code off}. */
 	static String dot(String css) {
 		return "<span class=\"dot " + css + "\"></span>";
+	}
+
+	/** Head of a tile: title and an icon from {@link Icons}. */
+	static String tileHead(String title, String icon) {
+		return "<h3><span>" + escape(title) + "</span>" + Icons.svg(icon) + "</h3>";
 	}
 
 	/** Marks the page as admin page: {@link #send} builds the sidebar with the logout button from it. */

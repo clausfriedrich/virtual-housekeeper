@@ -22,7 +22,7 @@ class AssetServlet extends HttpServlet {
 
 	/** File name to content type; nothing else is served. */
 	private static final Map<String, String> FILES = Map.of("pico.min.css", "text/css", "pico-LICENSE.md",
-			"text/plain");
+			"text/plain", "lucide-LICENSE.txt", "text/plain");
 
 	@Override
 	protected void doGet(HttpServletRequest request, HttpServletResponse response) throws IOException {
