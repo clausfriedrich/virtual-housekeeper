@@ -128,14 +128,14 @@ public class ExtraCalendarTools {
 						Creates an entry in a further calendar that may be written: timed with start and end, \
 						or all-day with firstDay and lastDay. The description notes that the AI created it.""",
 						CREATE_SCHEMA, mapper))
-				.callHandler((exchange, request) -> run(CREATE, () -> create(ToolSupport.args(request))))
+				.callHandler((exchange, request) -> write(CREATE, () -> create(ToolSupport.args(request))))
 				.build());
 			specs.add(SyncToolSpecification.builder()
 				.tool(ToolSupport.writingTool(UPDATE, "Change entry in a further calendar", """
 						Changes title, description or times of an entry that does not repeat, in a further \
 						calendar that may be written. Everything else of the entry (place, alarms, attendees) \
 						stays as it is.""", UPDATE_SCHEMA, mapper))
-				.callHandler((exchange, request) -> run(UPDATE, () -> update(ToolSupport.args(request))))
+				.callHandler((exchange, request) -> write(UPDATE, () -> update(ToolSupport.args(request))))
 				.build());
 		}
 		if (calendars.anyMayDelete()) {
@@ -143,10 +143,16 @@ public class ExtraCalendarTools {
 				.tool(ToolSupport.writingTool(DELETE, "Delete entry in a further calendar", """
 						Deletes an entry that does not repeat, in a further calendar whose entries may be \
 						deleted.""", DELETE_SCHEMA, mapper))
-				.callHandler((exchange, request) -> run(DELETE, () -> delete(ToolSupport.args(request))))
+				.callHandler((exchange, request) -> write(DELETE, () -> delete(ToolSupport.args(request))))
 				.build());
 		}
 		return specs;
+	}
+
+	/** Like {@link #run}, and only while the AI may write. */
+	private CallToolResult write(String name, Supplier<Map<String, Object>> logic) {
+		CallToolResult denied = ToolSupport.checkWrite(registry);
+		return denied != null ? denied : run(name, logic);
 	}
 
 	private CallToolResult run(String name, Supplier<Map<String, Object>> logic) {
@@ -178,6 +184,7 @@ public class ExtraCalendarTools {
 					+ calendars.lastReadableDay() + ".");
 		}
 		result.put("timeZone", calendars.zone().getId());
+		result.put("writeAccessUntil", ToolSupport.writeAccessUntil(registry));
 		List<Map<String, Object>> list = new ArrayList<>();
 		List<String> unreadable = new ArrayList<>();
 		for (ExtraCalendars.Read read : r.calendars()) {

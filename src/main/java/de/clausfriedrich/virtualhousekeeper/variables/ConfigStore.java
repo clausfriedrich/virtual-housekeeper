@@ -55,7 +55,8 @@ public final class ConfigStore {
 				JsonFiles.bool(global, "mcpMayChangeConfiguration",
 						GlobalSettings.DEFAULT.mcpMayChangeConfiguration(), configFile),
 				JsonFiles.string(global, "timeZone", configFile),
-				JsonFiles.bool(global, "mcpMayReadLogs", GlobalSettings.DEFAULT.mcpMayReadLogs(), configFile));
+				JsonFiles.bool(global, "mcpMayReadLogs", GlobalSettings.DEFAULT.mcpMayReadLogs(), configFile),
+				instant(JsonFiles.string(global, "aiWriteUntil", configFile)));
 		Map<String, VariableSettings> variables = new LinkedHashMap<>();
 		Map<String, Object> vars = JsonFiles.object(root, "variables", configFile);
 		for (String key : vars.keySet()) {
@@ -95,6 +96,18 @@ public final class ConfigStore {
 		return new Config(globalSettings, variables, custom);
 	}
 
+	private Instant instant(String value) {
+		if (value == null) {
+			return null;
+		}
+		try {
+			return Instant.parse(value);
+		}
+		catch (DateTimeParseException e) {
+			throw new IllegalStateException(configFile + ": 'aiWriteUntil' must be a time such as 2026-12-24T18:30:00Z.", e);
+		}
+	}
+
 	private static String upper(String value) {
 		return value == null ? null : value.toUpperCase(Locale.ROOT);
 	}
@@ -105,6 +118,9 @@ public final class ConfigStore {
 		global.put("mcpMayChangeConfiguration", config.global().mcpMayChangeConfiguration());
 		putIfNotNull(global, "timeZone", config.global().timeZone());
 		global.put("mcpMayReadLogs", config.global().mcpMayReadLogs());
+		if (config.global().aiWriteUntil() != null) {
+			global.put("aiWriteUntil", config.global().aiWriteUntil().toString());
+		}
 		Map<String, Object> variables = new LinkedHashMap<>();
 		config.variables().forEach((key, s) -> {
 			Map<String, Object> v = new LinkedHashMap<>();

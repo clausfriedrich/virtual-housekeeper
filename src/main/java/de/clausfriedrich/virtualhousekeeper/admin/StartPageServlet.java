@@ -2,6 +2,7 @@ package de.clausfriedrich.virtualhousekeeper.admin;
 
 import java.io.IOException;
 
+import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
@@ -51,10 +52,15 @@ class StartPageServlet extends HttpServlet {
 				<h1>%s</h1>
 				%s
 				<p>Version %s</p>
-				<p>%d variable(s). MCP access to the variables: %s.</p>
+				<p>%d variable(s). MCP access to the variables: %s. Write access for the AI: %s.</p>
 				%s""".formatted(Html.escape(serverName),
 				Html.nav(AdminFilter.loggedInUser(request)), Html.escape(version), registry.list().size(),
-				global.mcpEnabled() ? "on" : "off", ccuSection()));
+				global.mcpEnabled() ? "on" : "off", aiWrite(), ccuSection()));
+	}
+
+	private String aiWrite() {
+		Instant until = registry.aiWriteUntil();
+		return until == null ? "off" : "on until " + TIME.format(until.atZone(zone));
 	}
 
 	private String ccuSection() {

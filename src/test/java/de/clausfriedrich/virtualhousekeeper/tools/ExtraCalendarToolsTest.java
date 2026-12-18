@@ -96,6 +96,7 @@ class ExtraCalendarToolsTest {
 	void setUp() {
 		registry = VariableRegistry.open(dataDir, Variables.builtIn(), CLOCK);
 		registry.updateGlobal(new GlobalSettings(true, false, null));
+		registry.grantAiWrite("test");
 	}
 
 	private Map<String, SyncToolSpecification> tools(Map<String, Access> config) {

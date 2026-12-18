@@ -69,6 +69,10 @@ class PresenceToolsTest {
 	@Test
 	void startNeedsAiMaySetOnTheSimulationVariable() {
 		registry.updateGlobal(new GlobalSettings(true, false, null));
+		CallToolResult locked = tools.setSimulation(PresenceTools.START, true);
+		assertTrue(locked.isError());
+		assertTrue(text(locked).contains("Write access for the AI is switched off"), text(locked));
+		registry.grantAiWrite("test");
 
 		CallToolResult refused = tools.setSimulation(PresenceTools.START, true);
 		assertTrue(refused.isError());

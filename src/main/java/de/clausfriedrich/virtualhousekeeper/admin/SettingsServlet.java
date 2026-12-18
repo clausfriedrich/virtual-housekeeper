@@ -2,6 +2,8 @@ package de.clausfriedrich.virtualhousekeeper.admin;
 
 import java.io.IOException;
 import java.time.DateTimeException;
+import java.time.Instant;
+import java.time.format.DateTimeFormatter;
 import java.time.ZoneId;
 import java.util.List;
 import java.util.Objects;
@@ -28,6 +30,8 @@ class SettingsServlet extends HttpServlet {
 	private static final Logger log = LoggerFactory.getLogger(SettingsServlet.class);
 
 	static final String PATH = "/settings";
+
+	private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
 
 	private final String serverName;
 
@@ -58,6 +62,11 @@ class SettingsServlet extends HttpServlet {
 
 	@Override
 	protected void doPost(HttpServletRequest request, HttpServletResponse response) throws IOException {
+		String aiWrite = request.getParameter("aiWrite");
+		if (aiWrite != null) {
+			changeAiWrite(request, response, aiWrite);
+			return;
+		}
 		String enteredZone = request.getParameter("timeZone");
 		String timeZone;
 		try {
@@ -82,9 +91,11 @@ class SettingsServlet extends HttpServlet {
 			}
 		}
 		GlobalSettings old = registry.global();
-		GlobalSettings settings = new GlobalSettings(request.getParameter("mcpEnabled") != null,
+		boolean mcpEnabled = request.getParameter("mcpEnabled") != null;
+		// without MCP access the write access ends, so that switching MCP on again does not revive it
+		GlobalSettings settings = new GlobalSettings(mcpEnabled,
 				request.getParameter("mcpMayChangeConfiguration") != null, timeZone,
-				request.getParameter("mcpMayReadLogs") != null);
+				request.getParameter("mcpMayReadLogs") != null, mcpEnabled ? old.aiWriteUntil() : null);
 		try {
 			registry.updateGlobal(settings);
 		}
@@ -103,6 +114,62 @@ class SettingsServlet extends HttpServlet {
 				.withNote("takes effect after a restart"));
 		}
 		response.sendRedirect(PATH + "?saved", HttpServletResponse.SC_SEE_OTHER);
+	}
+
+	/** Switches the write access of the AI on for 24 hours ({@code on}) or off at once ({@code off}). */
+	private void changeAiWrite(HttpServletRequest request, HttpServletResponse response, String aiWrite)
+			throws IOException {
+		String user = AdminFilter.loggedInUser(request);
+		try {
+			switch (aiWrite) {
+				case "on" -> {
+					Instant until = registry.grantAiWrite("admin");
+					log.info("Write access for the AI switched on by '{}' until {}", user, until);
+				}
+				case "off" -> {
+					registry.revokeAiWrite("admin");
+					log.info("Write access for the AI switched off by '{}'", user);
+				}
+				default -> {
+					send(request, response, HttpServletResponse.SC_BAD_REQUEST, registry.global().timeZone(), null,
+							"Unknown action.", null);
+					return;
+				}
+			}
+		}
+		catch (RuntimeException e) {
+			log.error("Could not change the write access of the AI: {}", e.getMessage());
+			send(request, response, HttpServletResponse.SC_INTERNAL_SERVER_ERROR, registry.global().timeZone(), null,
+					"Could not save: " + e.getMessage(), null);
+			return;
+		}
+		response.sendRedirect(PATH + "?saved", HttpServletResponse.SC_SEE_OTHER);
+	}
+
+	/** The section with the state of the write access and the button to change it. */
+	private String aiWriteSection() {
+		Instant until = registry.aiWriteUntil();
+		String state;
+		String button;
+		if (until != null) {
+			state = "<p>" + Html.dot("ok") + " <strong>On</strong> until " + Html.escape(TIME.format(until.atZone(zone)))
+					+ ". Then it switches off by itself.</p>";
+			button = """
+					<button type="submit" name="aiWrite" value="off">Switch off now</button> 					<button type="submit" name="aiWrite" value="on" class="secondary">Again 24 hours from now</button>""";
+		}
+		else {
+			state = "<p>" + Html.dot("off") + " <strong>Off</strong>: the AI may only read.</p>";
+			button = "<button type=\"submit\" name=\"aiWrite\" value=\"on\">Switch on for 24 hours</button>";
+		}
+		String needsMcp = registry.global().mcpEnabled() ? ""
+				: "\n<p class=\"error\">Has no effect while the first switch below (MCP access) is off.</p>";
+		return """
+				<h2>Write access for the AI</h2>
+				%s%s
+				<p class="muted">On: the AI may set variables (only those with "AI may set"), start and stop the \
+				simulation and write calendars (only where that is allowed below or in the configuration). \
+				After 24 hours it switches off by itself, also across a restart. Reading is not affected.</p>
+				<form method="post" action="%s">%s</form>""".formatted(state, needsMcp, PATH, button);
 	}
 
 	/** The time zone ID to store, {@code null} for an empty field. */
@@ -124,7 +191,8 @@ class SettingsServlet extends HttpServlet {
 		Html.send(response, status, serverName + " – Settings", """
 				<h1>Settings</h1>
 				%s
-				%s%s<form method="post" action="%s">
+				%s%s%s
+				<form method="post" action="%s">
 				<h2>AI access (MCP)</h2>
 				<label class="check"><input type="checkbox" name="mcpEnabled"%s> \
 				The AI may use the variable tools over MCP</label>
@@ -145,7 +213,7 @@ class SettingsServlet extends HttpServlet {
 				Empty: the environment variable TZ, otherwise Europe/Berlin.</p>%s
 				<button type="submit">Save</button>
 				</form>""".formatted(Html.nav(AdminFilter.loggedInUser(request)), Html.message("ok", ok),
-				Html.message("error", error), PATH, Html.checked(global.mcpEnabled()),
+				Html.message("error", error), aiWriteSection(), PATH, Html.checked(global.mcpEnabled()),
 				Html.checked(global.mcpMayChangeConfiguration()), Html.checked(global.mcpMayReadLogs()),
 				calendarFields(entered), Html.escape(timeZoneField == null ? "" : timeZoneField),
 				Html.escape(zone.getId()), pending));

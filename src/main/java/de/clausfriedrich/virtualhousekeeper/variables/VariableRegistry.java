@@ -2,6 +2,7 @@ package de.clausfriedrich.virtualhousekeeper.variables;
 
 import java.nio.file.Path;
 import java.time.Clock;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -218,6 +219,37 @@ public final class VariableRegistry {
 			throw e;
 		}
 		log.info("Custom variable '{}' deleted.", key);
+	}
+
+	/** Whether the AI may change anything over MCP right now (MCP on and write access not expired). */
+	public boolean aiMayWrite() {
+		return global().aiMayWriteAt(clock.instant());
+	}
+
+	/** End of the write access of the AI, {@code null} if it may only read right now. */
+	public Instant aiWriteUntil() {
+		GlobalSettings g = global();
+		return g.aiMayWriteAt(clock.instant()) ? g.aiWriteUntil() : null;
+	}
+
+	/**
+	 * Switches on write access of the AI for {@link GlobalSettings#AI_WRITE_DURATION} from now; if
+	 * it is already on, the time starts again. Recorded in the event log.
+	 *
+	 * @param by who switched it on
+	 * @return the end of the write access
+	 */
+	public synchronized Instant grantAiWrite(String by) {
+		Instant until = clock.instant().plus(GlobalSettings.AI_WRITE_DURATION);
+		updateGlobal(global.withAiWriteUntil(until));
+		events.write(Event.of(EventGroup.ADMIN, "ai_write_granted").withBy(by).withNote("until " + until));
+		return until;
+	}
+
+	/** Switches off write access of the AI at once. Recorded in the event log. */
+	public synchronized void revokeAiWrite(String by) {
+		updateGlobal(global.withAiWriteUntil(null));
+		events.write(Event.of(EventGroup.ADMIN, "ai_write_revoked").withBy(by));
 	}
 
 	/** Saves new global settings. */

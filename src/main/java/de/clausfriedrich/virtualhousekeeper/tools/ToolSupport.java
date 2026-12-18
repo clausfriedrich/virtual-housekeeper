@@ -1,11 +1,13 @@
 package de.clausfriedrich.virtualhousekeeper.tools;
 
+import java.time.Instant;
 import java.util.Map;
 import java.util.function.Supplier;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import de.clausfriedrich.virtualhousekeeper.variables.VariableRegistry;
 import io.modelcontextprotocol.json.McpJsonMapper;
 import io.modelcontextprotocol.spec.McpSchema.CallToolRequest;
 import io.modelcontextprotocol.spec.McpSchema.CallToolResult;
@@ -78,6 +80,32 @@ final class ToolSupport {
 			log.info("{}: {}", toolName, e.getMessage());
 			return error(e.getMessage());
 		}
+	}
+
+	/** Answer of a writing tool while the AI may only read. */
+	static final String WRITE_LOCKED = "Write access for the AI is switched off or has expired, so the tools may "
+			+ "only read right now. The admin can switch it on for 24 hours in the admin interface under Settings "
+			+ "('Write access for the AI').";
+
+	/**
+	 * Checks before a writing tool runs: MCP access on and write access not expired.
+	 *
+	 * @return the error result, {@code null} if the tool may write
+	 */
+	static CallToolResult checkWrite(VariableRegistry registry) {
+		if (!registry.global().mcpEnabled()) {
+			return error(VariableTools.DISABLED);
+		}
+		if (!registry.aiMayWrite()) {
+			return error(WRITE_LOCKED);
+		}
+		return null;
+	}
+
+	/** End of the write access as text for the answers, {@code null} while the AI may only read. */
+	static String writeAccessUntil(VariableRegistry registry) {
+		Instant until = registry.aiWriteUntil();
+		return until == null ? null : until.toString();
 	}
 
 	static CallToolResult error(String message) {
