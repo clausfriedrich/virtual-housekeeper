@@ -103,6 +103,7 @@ final class Html {
 			svg.chart .bar{fill:var(--pico-primary);opacity:.85}
 			svg.chart .base{stroke:var(--pico-muted-border-color);stroke-width:1;vector-effect:non-scaling-stroke}
 			svg.chart .day{stroke:var(--pico-muted-border-color);stroke-width:1;stroke-dasharray:2 3;vector-effect:non-scaling-stroke}
+			button,[role=button],input,select,textarea{transition:background-color .15s,border-color .15s,box-shadow .15s}
 			.cal{display:grid;grid-template-columns:3rem repeat(3,minmax(0,1fr));column-gap:.4rem;row-gap:.3rem;margin-bottom:1rem;font-size:.85rem}
 			.cal-head{text-align:center;padding:.4rem .2rem;border-radius:var(--pico-border-radius);background:var(--pico-card-background-color);box-shadow:var(--pico-card-box-shadow)}
 			.cal-head strong,.cal-head small{display:block}.cal-head small{color:var(--pico-muted-color)}
@@ -135,7 +136,16 @@ final class Html {
 			.cal-now::before{content:"";position:absolute;left:-1px;top:-5px;width:8px;height:8px;border-radius:50%;background:#e53935}
 			.cal-legend{display:flex;gap:.5rem;flex-wrap:wrap;margin:-.4rem 0 1rem 3.4rem}
 			.cal-legend .cal-entry{padding:0 .4rem;font-size:.75rem}
-			@media (max-width:768px){.cal{grid-template-columns:2.4rem repeat(3,minmax(0,1fr));column-gap:.2rem;font-size:.8rem}.cal-legend{margin-left:0}}""";
+			@media (max-width:768px){.cal{grid-template-columns:2.4rem repeat(3,minmax(0,1fr));column-gap:.2rem;font-size:.8rem}.cal-legend{margin-left:0}}
+			@media (max-width:576px){
+			.tiles{grid-template-columns:repeat(2,minmax(0,1fr));gap:.6rem}
+			.tiles>article{padding:.8rem .85rem;border-radius:.85rem}
+			.tiles h3{font-size:.68rem;letter-spacing:.04em}
+			.tiles h3 .icon{width:.95rem;height:.95rem;padding:.3rem}
+			.tiles .big{font-size:1.45rem}
+			.tiles small{font-size:.75rem;line-height:1.3;display:block}
+			.tiles svg.chart{height:3.25rem}}
+			@media (prefers-reduced-motion:reduce){*{transition:none!important}.tiles>article:hover{transform:none}}""";
 
 	/** The pages of the admin menu, in this order. */
 	private static final List<String[]> MENU = List.of(new String[] { "/", "Overview", "layout-dashboard" },
