@@ -133,7 +133,7 @@ Environment variables only, so that no addresses or keys end up in the repositor
 | `MAIL_MAX_ATTACHMENT_MB` | no | Largest attachment handed out in MB, default `5` |
 | `LOCATION_LATITUDE`, `LOCATION_LONGITUDE` | no | Location in degrees (north and east positive, decimal point) for the own sunrise and sunset calculation, the fallback for the astro data points of the CCU-Historian. Both or neither. Needed for triggers at sunrise or sunset; without it they are reported as "cannot be planned" |
 | `TZ` | no | Time zone of the triggers, the pages and the log files, e.g. `Europe/Berlin`. The setting on the admin page Settings takes precedence; without both, `Europe/Berlin` |
-| `LOG_LEVEL` | no | Level of the operations log: `TRACE`, `DEBUG`, `INFO` (default), `WARN`, `ERROR` or `OFF`. The event log is always written |
+| `LOG_LEVEL` | no | Level of the operations log: `TRACE`, `DEBUG`, `INFO` (default), `WARN`, `ERROR` or `OFF`. The event log is always written. Jetty (the web server) logs at most `INFO`, so that tokens and camera keys never reach the log |
 | `REOLINK_WEBHOOK_PORT` | for the camera webhook | Plain HTTP port of the webhook endpoint for camera events (Compose: `8768`). Without it the endpoint does not start |
 | `REOLINK_WEBHOOK_BIND_ADDRESS` | no | Address the webhook endpoint listens on, default `0.0.0.0` |
 
@@ -187,8 +187,11 @@ Cloudflare Tunnel or any other way to the internet (see
 - **Help** (`/help`, no login, last menu entry): the user guide from `docs/en/` (Markdown,
   shipped in the JAR). A German version can later go to `docs/de/`.
 - **Login:** user name and password from `ADMIN_USER`/`ADMIN_PASSWORD`, independent of the MCP
-  token. A failed attempt is answered after one second. Sessions end after 30 minutes without
-  activity or on logout.
+  token. A failed attempt is answered after one second. After 10 failed logins within 10 minutes
+  the address is locked for 30 minutes: the login page answers 429 and checks no password, even
+  the right one. The locks are kept in memory (a restart lifts them). Each failed login
+  (`admin_login_failed`) and each lock (`admin_login_locked`) appears in the event log (group
+  admin) with the address. Sessions end after 30 minutes without activity or on logout.
 - **Session cookie:** `HttpOnly`, `Secure` and `SameSite=Strict`, so other web pages cannot send
   forms with it. The pages contain no scripts and may not be shown in frames.
 - **Certificate:** an own certificate in `<DATA_DIR>/tls/cert.pem` (certificate chain, PEM) and
@@ -526,6 +529,8 @@ file starts at midnight of the housekeeper's time zone.
   `Europe/Berlin`. It is read once at start, before logging starts, and also applies to the
   trigger times and the pages. Time stamps always carry the offset.
 - **Level:** `LOG_LEVEL` sets the level of the operations log; the event log does not depend on it.
+  Jetty's own messages stay at `INFO` or above even at `DEBUG`/`TRACE`: at `DEBUG` Jetty would
+  write every request header and URL, including the MCP token and the camera keys.
 - With `MCP_TRANSPORT=stdio` the same files are written; stdout carries only the MCP protocol,
   Logback's own warnings go to stderr. If `DATA_DIR` is not writable, the server does not start.
 - The container's own log (stdout/stderr) is limited in `docker-compose.yml` with the `json-file`

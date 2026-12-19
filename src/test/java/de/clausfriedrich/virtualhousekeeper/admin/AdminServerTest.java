@@ -172,6 +172,61 @@ class AdminServerTest {
 		return client.send(HttpRequest.newBuilder(URI.create(url)).GET().build(), HttpResponse.BodyHandlers.ofString());
 	}
 
+	@Test
+	void failedLoginsLockTheAddress() throws Exception {
+		AdminConfig config = new AdminConfig(true, "127.0.0.1", 0, 0, 443, USER, PASSWORD, dataDir);
+		List<String> events = new java.util.concurrent.CopyOnWriteArrayList<>();
+		de.clausfriedrich.virtualhousekeeper.http.TokenLockout lockout = new de.clausfriedrich.virtualhousekeeper.http.TokenLockout(
+				new de.clausfriedrich.virtualhousekeeper.http.LockoutConfig(2, java.time.Duration.ofMinutes(10),
+						java.time.Duration.ofMinutes(30)),
+				Clock.systemUTC(), new EventLog(Clock.systemUTC(), ZONE, events::add),
+				de.clausfriedrich.virtualhousekeeper.http.TokenLockout.Kind.ADMIN_LOGIN);
+		TriggerRepository triggers = TriggerRepository.open(dataDir, registry);
+		try (AdminServer locking = AdminServer.start(config, "virtual-housekeeper", "1.2.3", new Housekeeper(registry,
+				triggers, new TriggerScheduler(registry, triggers, date -> Optional.empty(), Clock.systemUTC(), ZONE,
+						new Random(1)),
+				ZONE, CCU, dataDir.resolve("logs")), lockout)) {
+			String url = "https://127.0.0.1:" + locking.httpsPort() + "/login";
+			HttpClient client = browser();
+			String wrong = "user=" + USER + "&password=wrong-password-123";
+			String right = "user=" + URLEncoder.encode(USER, StandardCharsets.UTF_8) + "&password="
+					+ URLEncoder.encode(PASSWORD, StandardCharsets.UTF_8);
+
+			assertEquals(401, post(client, url, wrong).statusCode());
+			assertEquals(401, post(client, url, wrong).statusCode(), "the second failure locks");
+			HttpResponse<String> locked = post(client, url, right);
+			assertEquals(429, locked.statusCode(), "locked: even the right password is refused");
+			assertTrue(locked.body().contains("Too many failed logins"), locked.body());
+			assertTrue(locked.headers().firstValue("Retry-After").isPresent());
+			assertEquals(2, events.stream().filter(e -> e.contains("admin_login_failed")).count(), events.toString());
+			assertTrue(events.stream().anyMatch(e -> e.contains("admin_login_locked")), events.toString());
+		}
+	}
+
+	@Test
+	void aSuccessfulLoginClearsTheFailures() throws Exception {
+		AdminConfig config = new AdminConfig(true, "127.0.0.1", 0, 0, 443, USER, PASSWORD, dataDir);
+		de.clausfriedrich.virtualhousekeeper.http.TokenLockout lockout = new de.clausfriedrich.virtualhousekeeper.http.TokenLockout(
+				new de.clausfriedrich.virtualhousekeeper.http.LockoutConfig(2, java.time.Duration.ofMinutes(10),
+						java.time.Duration.ofMinutes(30)),
+				Clock.systemUTC(), EventLog.discarding(),
+				de.clausfriedrich.virtualhousekeeper.http.TokenLockout.Kind.ADMIN_LOGIN);
+		TriggerRepository triggers = TriggerRepository.open(dataDir, registry);
+		try (AdminServer locking = AdminServer.start(config, "virtual-housekeeper", "1.2.3", new Housekeeper(registry,
+				triggers, new TriggerScheduler(registry, triggers, date -> Optional.empty(), Clock.systemUTC(), ZONE,
+						new Random(1)),
+				ZONE, CCU, dataDir.resolve("logs")), lockout)) {
+			String url = "https://127.0.0.1:" + locking.httpsPort() + "/login";
+			String wrong = "user=" + USER + "&password=wrong-password-123";
+			String right = "user=" + URLEncoder.encode(USER, StandardCharsets.UTF_8) + "&password="
+					+ URLEncoder.encode(PASSWORD, StandardCharsets.UTF_8);
+
+			assertEquals(401, post(browser(), url, wrong).statusCode());
+			assertEquals(303, post(browser(), url, right).statusCode());
+			assertEquals(401, post(browser(), url, wrong).statusCode(), "the count started again: not locked");
+		}
+	}
+
 	private static HttpResponse<String> post(HttpClient client, String url, String form) throws Exception {
 		return client.send(HttpRequest.newBuilder(URI.create(url))
 			.header("Content-Type", "application/x-www-form-urlencoded")
@@ -236,10 +291,10 @@ class AdminServerTest {
 	@Test
 	void overviewShowsTilesPlanAndHelpLink() throws Exception {
 		String body = get(browser(), httpsBase + "/").body();
-		assertTrue(body.contains("<h3>Presence</h3>"), body);
-		assertTrue(body.contains("<h3>Simulation</h3>"), body);
-		assertTrue(body.contains("<h3>Weather forecast</h3>"), body);
-		assertTrue(body.contains("<h3>Weather station</h3>"), body);
+		assertTrue(body.contains("<h3><span>Presence</span>"), body);
+		assertTrue(body.contains("<h3><span>Simulation</span>"), body);
+		assertTrue(body.contains("<h3><span>Weather forecast</span>"), body);
+		assertTrue(body.contains("<h3><span>Weather station</span>"), body);
 		assertTrue(body.contains("<h2>Today's plan</h2>"), body);
 		assertTrue(body.contains("<h2>Warnings</h2>"), body);
 		assertTrue(body.contains("href=\"/help\""), body);
@@ -274,7 +329,7 @@ class AdminServerTest {
 		login(client, USER, PASSWORD);
 		String body = get(client, httpsBase + "/help/calendar").body();
 		assertTrue(body.contains("class=\"layout\""), body);
-		assertTrue(body.contains("<a href=\"/help\" aria-current=\"page\">Help</a>"), body);
+		assertTrue(body.contains("<a href=\"/help\" aria-current=\"page\"><svg class=\"icon\""), body);
 		assertFalse(body.contains("<a href=\"/calendar\" aria-current"), body);
 	}
 
@@ -283,13 +338,13 @@ class AdminServerTest {
 		HttpClient client = browser();
 		login(client, USER, PASSWORD);
 		String body = get(client, httpsBase + "/variables").body();
-		assertTrue(body.contains("<a href=\"/variables\" aria-current=\"page\">Variables</a>"), body);
+		assertTrue(body.contains("<a href=\"/variables\" aria-current=\"page\"><svg class=\"icon\""), body);
 		assertTrue(body.contains("<label for=\"menu-toggle\""), "menu button for phones");
 		assertTrue(body.contains("<header class=\"topbar\">"), body);
 		assertTrue(body.contains("CCU</span>"), body);
 		assertTrue(body.contains("Log out"), body);
 		String start = get(client, httpsBase + "/admin").body();
-		assertTrue(start.contains("<a href=\"/admin\" aria-current=\"page\">Start</a>"), start);
+		assertTrue(start.contains("<a href=\"/admin\" aria-current=\"page\"><svg class=\"icon\""), start);
 	}
 
 	@Test
@@ -363,7 +418,7 @@ class AdminServerTest {
 		HttpResponse<String> page = get(client, httpsBase + "/trends");
 		assertEquals(200, page.statusCode());
 		assertTrue(page.body().contains("Not available."), page.body());
-		assertTrue(page.body().contains("href=\"/trends\" aria-current=\"page\">Trends</a>"), page.body());
+		assertTrue(page.body().contains("href=\"/trends\" aria-current=\"page\"><svg class=\"icon\""), page.body());
 	}
 
 	@Test

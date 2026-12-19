@@ -31,4 +31,14 @@ class LauncherTest {
 		assertEquals(Path.of("/data"), Launcher.dataDir(Map.of("DATA_DIR", "/data")));
 	}
 
+	@Test
+	void jettyLogsAtMostInfo() {
+		assertEquals("INFO", Launcher.jettyLogLevel("TRACE"));
+		assertEquals("INFO", Launcher.jettyLogLevel("DEBUG"));
+		assertEquals("INFO", Launcher.jettyLogLevel("INFO"));
+		assertEquals("WARN", Launcher.jettyLogLevel("WARN"));
+		assertEquals("ERROR", Launcher.jettyLogLevel("ERROR"));
+		assertEquals("OFF", Launcher.jettyLogLevel("OFF"));
+	}
+
 }

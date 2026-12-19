@@ -90,14 +90,14 @@ class OverviewServlet extends HttpServlet {
 				: "<p class=\"muted\">Logged in as " + Html.escape(user) + " · <a href=\"" + StartPageServlet.PATH
 						+ "\">Admin</a> · <a href=\"" + HelpServlet.PATH + "\">Help</a></p>";
 		Html.send(response, HttpServletResponse.SC_OK, serverName + " – Overview", """
-				<h1>%s</h1>
+				<h1 class="brand-title">%s%s</h1>
 				%s
 				%s%s
 				%s
 				%s
 				%s%s
-				%s""".formatted(Html.escape(serverName), account, tiles(), TrendTiles.section(housekeeper.trends(), zone),
-				CalendarDays.section(housekeeper.calendar(), Instant.now(), zone), dayPlan(), warnings(visible),
+				%s""".formatted(Icons.svg("house"), Html.escape(serverName), account, tiles(), TrendTiles.section(housekeeper.trends(), zone),
+				dayPlan(), warnings(visible),
 				variables(visible), system()), true, REFRESH_SECONDS);
 	}
 
@@ -113,11 +113,11 @@ class OverviewServlet extends HttpServlet {
 		String dot = home == null ? "off" : Boolean.parseBoolean(home) ? "ok" : "warn";
 		List<String> dayStatus = housekeeper.calendar() == null ? List.of()
 				: housekeeper.calendar().activeDayStatus(today);
-		html.append(tile("Presence", Html.dot(dot) + Html.escape(presence),
+		html.append(tile("Presence", "user-round", Html.dot(dot) + Html.escape(presence),
 				dayStatus.isEmpty() ? "No day status today" : "Today: " + String.join(", ", dayStatus)));
 		String simulation = value(Variables.PRESENCE_SIMULATION);
 		boolean running = Boolean.parseBoolean(simulation);
-		html.append(tile("Simulation", Html.dot(running ? "ok" : "off") + (running ? "On" : "Off"),
+		html.append(tile("Simulation", "lightbulb", Html.dot(running ? "ok" : "off") + (running ? "On" : "Off"),
 				running ? "The presence simulation runs" : "The presence simulation is off"));
 		html.append(forecastTile(today));
 		html.append(stationTile());
@@ -129,14 +129,14 @@ class OverviewServlet extends HttpServlet {
 		WeatherService.Status s = weather == null ? null : weather.status();
 		Forecast.Day day = s == null || s.forecast() == null ? null : s.forecast().day(today);
 		if (day == null) {
-			return tile("Weather forecast", Html.dot("off") + "–",
+			return tile("Weather forecast", "cloud-sun", Html.dot("off") + "–",
 					s != null && s.error() != null ? "Open-Meteo not readable" : "No forecast");
 		}
 		String temps = (day.minC() == null ? "–" : number(day.minC())) + " / "
 				+ (day.maxC() == null ? "–" : number(day.maxC())) + " °C";
 		String rain = day.rainMm() == null ? "rain unknown" : number(day.rainMm()) + " mm rain";
 		String code = Forecast.describe(day.weatherCode());
-		return tile("Weather forecast", Html.escape(temps),
+		return tile("Weather forecast", "cloud-sun", Html.escape(temps),
 				(code.isEmpty() ? "" : code + " · ") + rain + " today");
 	}
 
@@ -144,15 +144,15 @@ class OverviewServlet extends HttpServlet {
 		WeatherService weather = housekeeper.weather();
 		String station = weather == null ? null : weather.settings().stationVariable();
 		if (station == null) {
-			return tile("Weather station", Html.dot("off") + "–", "No weather station set");
+			return tile("Weather station", "gauge", Html.dot("off") + "–", "No weather station set");
 		}
 		BigDecimal rain = weather.status().stationRainMm();
-		return tile("Weather station", Html.escape(rain == null ? "–" : number(rain) + " mm"),
+		return tile("Weather station", "gauge", Html.escape(rain == null ? "–" : number(rain) + " mm"),
 				"Rain measured today");
 	}
 
-	private static String tile(String title, String bigHtml, String text) {
-		return "<article><h3>" + Html.escape(title) + "</h3><span class=\"big\">" + bigHtml
+	private static String tile(String title, String icon, String bigHtml, String text) {
+		return "<article>" + Html.tileHead(title, icon) + "<span class=\"big\">" + bigHtml
 				+ "</span><small class=\"muted\">" + Html.escape(text) + "</small></article>\n";
 	}
 

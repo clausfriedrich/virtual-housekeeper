@@ -34,7 +34,7 @@ final class TrendTiles {
 	/** One tile: title, big value, min/max and period, chart. */
 	static String tile(TrendTile t, TrendService.Series s, ZoneId zone) {
 		String unit = t.unit().isEmpty() ? "" : " " + t.unit();
-		StringBuilder html = new StringBuilder("<article><h3>").append(Html.escape(t.title())).append("</h3>");
+		StringBuilder html = new StringBuilder("<article>").append(Html.tileHead(t.title(), icon(t)));
 		if (!s.hasValues()) {
 			html.append("<span class=\"big\">").append(Html.dot("off")).append("–</span><small class=\"muted\">")
 				.append(Html.escape(s.problem() != null ? s.problem() : "No values"))
@@ -59,6 +59,16 @@ final class TrendTiles {
 		String label = t.title() + ": " + t.rangeText() + ", " + range;
 		html.append(TrendChart.svg(t.chart(), s, zone, label));
 		return html.append("</article>\n").toString();
+	}
+
+	/** Icon by unit: thermometer for temperatures, rain for millimetres, drops for percent, else a chart. */
+	static String icon(TrendTile t) {
+		return switch (t.unit().strip()) {
+			case "°C", "°F", "K" -> "thermometer";
+			case "mm", "l/m²" -> "cloud-rain";
+			case "%" -> "droplets";
+			default -> "chart-line";
+		};
 	}
 
 	static String number(BigDecimal value, int decimals) {

@@ -25,6 +25,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import de.clausfriedrich.virtualhousekeeper.VirtualHousekeeperServer.Housekeeper;
+import de.clausfriedrich.virtualhousekeeper.http.TokenLockout;
 import de.clausfriedrich.virtualhousekeeper.status.StatusServlet;
 import de.clausfriedrich.virtualhousekeeper.status.StatusThresholds;
 import de.clausfriedrich.virtualhousekeeper.calendar.CalendarService;
@@ -77,6 +78,16 @@ public final class AdminServer implements AutoCloseable {
 	 */
 	public static AdminServer start(AdminConfig config, String serverName, String version, Housekeeper housekeeper)
 			throws Exception {
+		return start(config, serverName, version, housekeeper, null);
+	}
+
+	/**
+	 * As above, with a lockout of addresses after failed logins.
+	 *
+	 * @param loginLockout locks addresses after failed logins, {@code null} for none
+	 */
+	public static AdminServer start(AdminConfig config, String serverName, String version, Housekeeper housekeeper,
+			TokenLockout loginLockout) throws Exception {
 		VariableRegistry registry = housekeeper.registry();
 		if (!config.enabled()) {
 			throw new IllegalArgumentException("The admin interface is disabled.");
@@ -137,7 +148,7 @@ public final class AdminServer implements AutoCloseable {
 			status.withCheck(() -> weatherCheck(housekeeper.weather().status()));
 		}
 		Credentials credentials = new Credentials(config.user(), config.password());
-		context.addServlet(new ServletHolder(new LoginServlet(credentials, serverName, LOGIN_FAILURE_DELAY)),
+		context.addServlet(new ServletHolder(new LoginServlet(credentials, serverName, LOGIN_FAILURE_DELAY, loginLockout)),
 				AdminFilter.LOGIN_PATH);
 		context.addServlet(new ServletHolder(new LogoutServlet()), "/logout");
 		// "" maps exactly the root "/"; any other path is answered with 404

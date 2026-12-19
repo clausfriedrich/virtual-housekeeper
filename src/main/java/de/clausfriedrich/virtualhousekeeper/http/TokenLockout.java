@@ -17,7 +17,9 @@ import de.clausfriedrich.virtualhousekeeper.events.EventLog;
  * Counts wrong tokens per address and locks an address that sent too many within the window (see
  * {@link LockoutConfig}). Only in memory: a restart lifts all locks. A correct token clears the
  * count of its address, but not a lock. Each wrong token ({@code mcp_token_rejected}) and each
- * lock ({@code mcp_locked}) is written to the event log (group admin) with the address.
+ * lock ({@code mcp_locked}) is written to the event log (group admin) with the address; for the
+ * admin login ({@link Kind#ADMIN_LOGIN}) the events are {@code admin_login_failed} and
+ * {@code admin_login_locked}.
  */
 public final class TokenLockout {
 
@@ -32,7 +34,24 @@ public final class TokenLockout {
 
 	}
 
+	/**
+	 * What is locked: names of the two events, who caused them and how a failure is described.
+	 */
+	public record Kind(String failureEvent, String lockedEvent, String by, String failure, String failures) {
+
+		/** Wrong bearer tokens at the MCP endpoint. */
+		public static final Kind MCP = new Kind("mcp_token_rejected", "mcp_locked", "mcp", "wrong or missing token",
+				"wrong tokens");
+
+		/** Failed logins of the admin web interface. */
+		public static final Kind ADMIN_LOGIN = new Kind("admin_login_failed", "admin_login_locked", "admin",
+				"failed login", "failed logins");
+
+	}
+
 	private final LockoutConfig config;
+
+	private final Kind kind;
 
 	private final Clock clock;
 
@@ -46,6 +65,11 @@ public final class TokenLockout {
 	}
 
 	public TokenLockout(LockoutConfig config, Clock clock, EventLog events) {
+		this(config, clock, events, Kind.MCP);
+	}
+
+	public TokenLockout(LockoutConfig config, Clock clock, EventLog events, Kind kind) {
+		this.kind = kind;
 		this.config = config;
 		this.clock = clock;
 		this.events = events;
@@ -76,15 +100,15 @@ public final class TokenLockout {
 		if (count[0] == 0) {
 			return false;
 		}
-		events.write(Event.of(EventGroup.ADMIN, "mcp_token_rejected")
-			.withBy("mcp")
-			.withNote(address + ", wrong or missing token " + count[0] + " of " + config.failures() + " in "
+		events.write(Event.of(EventGroup.ADMIN, kind.failureEvent())
+			.withBy(kind.by())
+			.withNote(address + ", " + kind.failure() + " " + count[0] + " of " + config.failures() + " in "
 					+ config.window().toMinutes() + " min"));
 		if (locked) {
-			events.write(Event.of(EventGroup.ADMIN, "mcp_locked")
-				.withBy("mcp")
+			events.write(Event.of(EventGroup.ADMIN, kind.lockedEvent())
+				.withBy(kind.by())
 				.withNote(address + " locked for " + config.lock().toMinutes() + " min after " + config.failures()
-						+ " wrong tokens"));
+						+ " " + kind.failures()));
 		}
 		return locked;
 	}
