@@ -107,8 +107,9 @@ public class PresenceTools {
 	}
 
 	CallToolResult setSimulation(String tool, boolean running) {
-		if (!registry.global().mcpEnabled()) {
-			return ToolSupport.error(VariableTools.DISABLED);
+		CallToolResult denied = ToolSupport.checkWrite(registry);
+		if (denied != null) {
+			return denied;
 		}
 		return ToolSupport.run(tool, () -> {
 			scheduler.setSimulation(running, ChangeSource.AI);

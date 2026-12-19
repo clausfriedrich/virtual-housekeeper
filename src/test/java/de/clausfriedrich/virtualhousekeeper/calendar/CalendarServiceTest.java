@@ -307,6 +307,9 @@ class CalendarServiceTest {
 		service.saveSettings(new CalendarSettings(Map.of(), null, false));
 		assertTrue(tools.create(Map.of("name", "Geplant", "firstDay", "2026-12-15", "lastDay", "2026-12-15")).isError());
 		service.saveSettings(new CalendarSettings(Map.of(), null, true));
+		assertTrue(tools.create(Map.of("name", "Geplant", "firstDay", "2026-12-15", "lastDay", "2026-12-15")).isError(),
+				"write access off");
+		registry.grantAiWrite("test");
 		assertFalse(tools.create(Map.of("name", "Geplant", "firstDay", "2026-12-15", "lastDay", "2026-12-15")).isError());
 		assertTrue(fake.entries.getFirst().description().startsWith("Planned by the AI"));
 	}

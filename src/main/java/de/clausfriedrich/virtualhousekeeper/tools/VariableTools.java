@@ -129,6 +129,7 @@ public class VariableTools {
 				variables.add(describe(v));
 			}
 			Map<String, Object> response = new LinkedHashMap<>();
+			response.put("writeAccessUntil", ToolSupport.writeAccessUntil(registry));
 			response.put("variables", variables);
 			return response;
 		});
@@ -146,8 +147,9 @@ public class VariableTools {
 	}
 
 	CallToolResult set(CallToolRequest request) {
-		if (!registry.global().mcpEnabled()) {
-			return ToolSupport.error(DISABLED);
+		CallToolResult denied = ToolSupport.checkWrite(registry);
+		if (denied != null) {
+			return denied;
 		}
 		return ToolSupport.run(SET, () -> {
 			String key = key(request);

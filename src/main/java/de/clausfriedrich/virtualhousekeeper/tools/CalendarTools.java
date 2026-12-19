@@ -158,6 +158,7 @@ public class CalendarTools {
 				result.put("error", status.error());
 			}
 			result.put("aiMayWrite", calendar.settings().aiMayWrite());
+			result.put("writeAccessUntil", ToolSupport.writeAccessUntil(registry));
 			result.put("calendarTriggers",
 					triggers.list().stream().filter(Trigger::calendar).map(Trigger::name).toList());
 			result.put("dayStatus", calendar.settings().dayStatus());
@@ -199,8 +200,9 @@ public class CalendarTools {
 	}
 
 	private CallToolResult write(Supplier<Map<String, Object>> logic) {
-		if (!registry.global().mcpEnabled()) {
-			return ToolSupport.error(VariableTools.DISABLED);
+		CallToolResult denied = ToolSupport.checkWrite(registry);
+		if (denied != null) {
+			return denied;
 		}
 		if (!calendar.enabled()) {
 			return ToolSupport.error(NOT_CONFIGURED);

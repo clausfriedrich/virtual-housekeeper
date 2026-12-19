@@ -3,6 +3,7 @@ package de.clausfriedrich.virtualhousekeeper.admin;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
@@ -493,6 +494,29 @@ class AdminServerTest {
 
 		assertEquals(303, post(client, httpsBase + "/settings", "").statusCode());
 		assertFalse(registry.global().mcpEnabled());
+	}
+
+	@Test
+	void settingsPageSwitchesWriteAccessForTheAi() throws Exception {
+		HttpClient client = browser();
+		login(client, USER, PASSWORD);
+		assertEquals(303, post(client, httpsBase + "/settings", "mcpEnabled=on").statusCode());
+		assertTrue(get(client, httpsBase + "/settings").body().contains("Switch on for 24 hours"));
+
+		assertEquals(303, post(client, httpsBase + "/settings", "aiWrite=on").statusCode());
+		assertTrue(registry.aiMayWrite());
+		assertTrue(registry.global().mcpEnabled(), "the other settings stay");
+		assertTrue(get(client, httpsBase + "/settings").body().contains("Switch off now"));
+
+		assertEquals(303, post(client, httpsBase + "/settings", "mcpEnabled=on&mcpMayReadLogs=on").statusCode());
+		assertTrue(registry.aiMayWrite(), "saving the other settings keeps the write access");
+
+		assertEquals(303, post(client, httpsBase + "/settings", "aiWrite=off").statusCode());
+		assertFalse(registry.aiMayWrite());
+
+		assertEquals(303, post(client, httpsBase + "/settings", "aiWrite=on").statusCode());
+		assertEquals(303, post(client, httpsBase + "/settings", "").statusCode());
+		assertNull(registry.global().aiWriteUntil(), "switching MCP off ends the write access");
 	}
 
 	@Test

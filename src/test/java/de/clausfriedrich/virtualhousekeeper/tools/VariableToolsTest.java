@@ -83,9 +83,18 @@ class VariableToolsTest {
 	}
 
 	@Test
-	void setNeedsThePerVariableSwitch() {
+	void setNeedsWriteAccessAndThePerVariableSwitch() {
 		registry.updateGlobal(new GlobalSettings(true, false, null));
+		registry.updateSettings(Map.of("presence.away", new VariableSettings(true, false, null, null, null, null)));
+		CallToolResult locked = tools.set(request(VariableTools.SET, Map.of("key", "presence.away", "value", true)));
+		assertTrue(locked.isError());
+		assertTrue(text(locked).contains("Write access for the AI is switched off"), text(locked));
+		assertTrue(text(tools.list(request(VariableTools.LIST, Map.of()))).contains("\"writeAccessUntil\":null"));
 
+		registry.grantAiWrite("test");
+		assertTrue(text(tools.list(request(VariableTools.LIST, Map.of())))
+			.contains("\"writeAccessUntil\":\"2026-12-11T12:00:00Z\""));
+		registry.updateSettings(Map.of("presence.away", new VariableSettings(false, false, null, null, null, null)));
 		CallToolResult refused = tools.set(request(VariableTools.SET, Map.of("key", "presence.away", "value", true)));
 		assertTrue(refused.isError());
 		assertTrue(text(refused).contains("not allowed"), text(refused));
@@ -141,6 +150,7 @@ class VariableToolsTest {
 		tools = new VariableTools(registry, McpJsonDefaults.getMapper(), down);
 		registry.updateGlobal(new GlobalSettings(true, false, null));
 		registry.updateSettings(Map.of("presence.away", new VariableSettings(true, true, null, null, null, null)));
+		registry.grantAiWrite("test");
 
 		String got = text(tools.get(request(VariableTools.GET, Map.of("key", "presence.away"))));
 		assertTrue(got.contains("\"ccu\":{\"state\":\"NOT_SYNCHRONIZED\""), got);
