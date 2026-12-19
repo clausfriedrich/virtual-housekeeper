@@ -5,6 +5,10 @@
 # - A tag "v<version>" (e.g. v0.1.0): additionally push the image to
 #   ghcr.io/clausfriedrich/virtual-housekeeper and create a GitHub release with the fat JAR.
 #   The tag must match the version in pom.xml (without -SNAPSHOT).
+# - Every image is checked with Trivy for known vulnerabilities before it could be pushed.
+#
+# Actions are pinned to the commit of a release (the comment names it), so that a moved tag
+# cannot run other code. Dependabot (.github/dependabot.yml) proposes updates as pull requests.
 #
 # Maven runs only in the "test" job. It hands the fat JAR to the other jobs as an artifact:
 # the image build puts it into the image instead of running Maven in the Dockerfile's build
@@ -27,15 +31,17 @@ permissions:
 env:
   IMAGE: ghcr.io/${{ github.repository }}
   IS_RELEASE: ${{ startsWith(github.ref, 'refs/tags/v') }}
+  # Local name of the image in the runner's Docker for the vulnerability check
+  SCAN_IMAGE: virtual-housekeeper:scan
 
 jobs:
   test:
     name: Test
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-java@v6
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: '25'
@@ -55,7 +61,7 @@ jobs:
           fi
 
       - name: Hand the fat JAR to the other jobs
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: fat-jar
           path: target/virtual-housekeeper-*-all.jar
@@ -70,10 +76,10 @@ jobs:
       contents: read
       packages: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Fetch the fat JAR from the test job
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: fat-jar
           path: ${{ runner.temp }}/jar
@@ -82,11 +88,11 @@ jobs:
       - name: Give the JAR its name in the image
         run: mv "$RUNNER_TEMP"/jar/virtual-housekeeper-*-all.jar "$RUNNER_TEMP/jar/virtual-housekeeper.jar"
 
-      - uses: docker/setup-buildx-action@v4
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
       - name: Log in to ghcr.io
         if: env.IS_RELEASE == 'true'
-        uses: docker/login-action@v4
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -94,7 +100,7 @@ jobs:
 
       - name: Image tags and labels
         id: meta
-        uses: docker/metadata-action@v6
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
           images: ${{ env.IMAGE }}
           flavor: latest=false
@@ -104,18 +110,56 @@ jobs:
             type=raw,value=latest,enable=${{ env.IS_RELEASE }}
             type=sha
 
-      - name: Build (and push for a release)
-        uses: docker/build-push-action@v7
+      # Build first without pushing, into the runner's Docker, so that the image can be checked.
+      - name: Build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           # Replaces the Dockerfile's "jar" stage, so the build stage (Maven) is skipped
           build-contexts: jar=${{ runner.temp }}/jar
+          # A new value per run: the package upgrade in the Dockerfile runs again instead of coming
+          # from the cache (see the Dockerfile)
+          build-args: PACKAGE_UPGRADE=${{ github.run_id }}-${{ github.run_attempt }}
           platforms: linux/amd64
-          push: ${{ env.IS_RELEASE == 'true' }}
+          load: true
+          tags: ${{ env.SCAN_IMAGE }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      # Known vulnerabilities in the image (Ubuntu packages, the JRE, the libraries in the JAR).
+      # The table lists HIGH and CRITICAL ones; the job fails only on CRITICAL ones that already
+      # have a fix, so a release never ships one. Trivy runs as its official image, pinned by digest.
+      - name: Check the image for known vulnerabilities (Trivy)
+        env:
+          TRIVY: aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+        run: |
+          trivy() {
+            docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$RUNNER_TEMP/trivy-cache:/root/.cache" \
+              "$TRIVY" image --scanners vuln --no-progress "$@" "$SCAN_IMAGE"
+          }
+          trivy --severity HIGH,CRITICAL --format table | tee "$RUNNER_TEMP/trivy.txt"
+          {
+            echo "### Trivy: HIGH and CRITICAL vulnerabilities"
+            echo '```'
+            cat "$RUNNER_TEMP/trivy.txt"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          trivy --severity CRITICAL --ignore-unfixed --exit-code 1 --format table --quiet
+
+      # For a release, the same build again with the tags of ghcr.io and pushed. It takes every
+      # layer from the cache of the step "Build" (same PACKAGE_UPGRADE), so it is the checked image.
+      - name: Push (release only)
+        if: env.IS_RELEASE == 'true'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          build-contexts: jar=${{ runner.temp }}/jar
+          build-args: PACKAGE_UPGRADE=${{ github.run_id }}-${{ github.run_attempt }}
+          platforms: linux/amd64
+          push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
-          cache-to: type=gha,mode=max
 
   release:
     name: GitHub release
@@ -125,11 +169,11 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # The same JAR the "test" job built and tested and the image contains
       - name: Fetch the fat JAR from the test job
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: fat-jar
           path: target

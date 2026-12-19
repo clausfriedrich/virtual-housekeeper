@@ -54,6 +54,14 @@
     <appender-ref ref="EVENTS" />
   </logger>
 
+  <!--
+    Jetty logs at most INFO, whatever LOG_LEVEL says (Launcher sets housekeeper.jettyLogLevel to INFO
+    for TRACE and DEBUG, else to LOG_LEVEL): at DEBUG it writes every request header and URL to the
+    log, including the MCP token (Authorization) and the camera keys (?key=), and get_logs could
+    hand them to the AI.
+  -->
+  <logger name="org.eclipse.jetty" level="${housekeeper.jettyLogLevel:-INFO}" />
+
   <root level="${housekeeper.logLevel:-INFO}">
     <appender-ref ref="STDERR" />
     <appender-ref ref="OPERATIONS" />

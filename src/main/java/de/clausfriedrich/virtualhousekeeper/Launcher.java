@@ -24,6 +24,9 @@ public final class Launcher {
 	/** System property read by {@code logback.xml}. */
 	static final String PROPERTY_LOG_LEVEL = "housekeeper.logLevel";
 
+	/** System property read by {@code logback.xml}: level of Jetty's loggers. */
+	static final String PROPERTY_JETTY_LOG_LEVEL = "housekeeper.jettyLogLevel";
+
 	static final String DEFAULT_LOG_LEVEL = "INFO";
 
 	private static final Set<String> LOG_LEVELS = Set.of("TRACE", "DEBUG", "INFO", "WARN", "ERROR", "OFF");
@@ -41,7 +44,9 @@ public final class Launcher {
 		System.setProperty("user.timezone", zone.zone().getId());
 		System.setProperty(TimeZoneSetting.PROPERTY, zone.zone().getId());
 
-		System.setProperty(PROPERTY_LOG_LEVEL, logLevel(env.get(ENV_LOG_LEVEL), warnings));
+		String logLevel = logLevel(env.get(ENV_LOG_LEVEL), warnings);
+		System.setProperty(PROPERTY_LOG_LEVEL, logLevel);
+		System.setProperty(PROPERTY_JETTY_LOG_LEVEL, jettyLogLevel(logLevel));
 
 		VirtualHousekeeperServer.run(zone, warnings);
 	}
@@ -64,6 +69,14 @@ public final class Launcher {
 			return DEFAULT_LOG_LEVEL;
 		}
 		return level;
+	}
+
+	/**
+	 * Jetty's level: at most {@code INFO}. At {@code DEBUG} and {@code TRACE} Jetty writes every
+	 * request header and URL to the log, including the MCP token and the camera keys.
+	 */
+	static String jettyLogLevel(String logLevel) {
+		return "TRACE".equals(logLevel) || "DEBUG".equals(logLevel) ? "INFO" : logLevel;
 	}
 
 }

@@ -346,7 +346,7 @@ public final class VirtualHousekeeperServer {
 				// Jetty's threads keep the process alive until it is stopped.
 			}
 		}
-		startAdminInterface(adminConfig, housekeeper, shutdown);
+		startAdminInterface(adminConfig, housekeeper, events, shutdown);
 		startWebhookEndpoint(webhookConfig, zone, housekeeper, shutdown);
 		housekeeper.historian().start();
 		if (!historianConfig.enabled()) {
@@ -402,7 +402,7 @@ public final class VirtualHousekeeperServer {
 	}
 
 	/** Starts the admin web interface if a password is configured; exits if that fails. */
-	private static void startAdminInterface(AdminConfig adminConfig, Housekeeper housekeeper,
+	private static void startAdminInterface(AdminConfig adminConfig, Housekeeper housekeeper, EventLog events,
 			ShutdownSequence shutdown) {
 		if (!adminConfig.enabled()) {
 			log.info("Admin interface disabled: {} is not set.", AdminConfig.ENV_PASSWORD);
@@ -410,7 +410,9 @@ public final class VirtualHousekeeperServer {
 		}
 		AdminServer admin;
 		try {
-			admin = AdminServer.start(adminConfig, SERVER_NAME, version(), housekeeper);
+			// Failed logins lock an address with the same numbers as wrong MCP tokens by default
+			admin = AdminServer.start(adminConfig, SERVER_NAME, version(), housekeeper,
+					new TokenLockout(LockoutConfig.DEFAULT, Clock.systemUTC(), events, TokenLockout.Kind.ADMIN_LOGIN));
 		}
 		catch (Exception e) {
 			log.error("Could not start the admin interface: {}", DataDirectory.describe(e));

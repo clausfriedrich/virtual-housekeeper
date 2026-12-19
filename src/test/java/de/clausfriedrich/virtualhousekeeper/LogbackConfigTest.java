@@ -32,6 +32,7 @@ class LogbackConfigTest {
 		context.putProperty("DATA_DIR", dataDir.toString());
 		context.putProperty(TimeZoneSetting.PROPERTY, zone);
 		context.putProperty(Launcher.PROPERTY_LOG_LEVEL, level);
+		context.putProperty(Launcher.PROPERTY_JETTY_LOG_LEVEL, Launcher.jettyLogLevel(level));
 		JoranConfigurator configurator = new JoranConfigurator();
 		configurator.setContext(context);
 		URL config = getClass().getClassLoader().getResource("logback.xml");
@@ -70,6 +71,34 @@ class LogbackConfigTest {
 		Path logs = dataDir.resolve("logs");
 		assertEquals(List.of("event"), Files.readAllLines(logs.resolve("events-" + today + ".jsonl")));
 		assertFalse(Files.readString(logs.resolve("housekeeper-" + today + ".log")).contains("warning"));
+	}
+
+	@Test
+	void jettyLogsAtMostInfoEvenAtDebug() throws Exception {
+		LoggerContext context = configure("Europe/Berlin", "DEBUG");
+		context.getLogger("org.eclipse.jetty.http.HttpParser").debug("Authorization: Bearer secret");
+		context.getLogger("org.eclipse.jetty.server.Server").info("jetty started");
+		context.getLogger("de.clausfriedrich.virtualhousekeeper.Something").debug("own debug");
+		context.stop();
+
+		LocalDate today = LocalDate.now(ZoneId.of("Europe/Berlin"));
+		String log = Files.readString(dataDir.resolve("logs").resolve("housekeeper-" + today + ".log"));
+		assertFalse(log.contains("Bearer secret"), log);
+		assertTrue(log.contains("jetty started"), log);
+		assertTrue(log.contains("own debug"), log);
+	}
+
+	@Test
+	void jettyFollowsLevelsAboveInfo() throws Exception {
+		LoggerContext context = configure("Europe/Berlin", "WARN");
+		context.getLogger("org.eclipse.jetty.server.Server").info("jetty started");
+		context.getLogger("org.eclipse.jetty.server.Server").warn("jetty warning");
+		context.stop();
+
+		LocalDate today = LocalDate.now(ZoneId.of("Europe/Berlin"));
+		String log = Files.readString(dataDir.resolve("logs").resolve("housekeeper-" + today + ".log"));
+		assertFalse(log.contains("jetty started"), log);
+		assertTrue(log.contains("jetty warning"), log);
 	}
 
 }

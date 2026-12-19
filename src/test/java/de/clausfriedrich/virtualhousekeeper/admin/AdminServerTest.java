@@ -172,6 +172,61 @@ class AdminServerTest {
 		return client.send(HttpRequest.newBuilder(URI.create(url)).GET().build(), HttpResponse.BodyHandlers.ofString());
 	}
 
+	@Test
+	void failedLoginsLockTheAddress() throws Exception {
+		AdminConfig config = new AdminConfig(true, "127.0.0.1", 0, 0, 443, USER, PASSWORD, dataDir);
+		List<String> events = new java.util.concurrent.CopyOnWriteArrayList<>();
+		de.clausfriedrich.virtualhousekeeper.http.TokenLockout lockout = new de.clausfriedrich.virtualhousekeeper.http.TokenLockout(
+				new de.clausfriedrich.virtualhousekeeper.http.LockoutConfig(2, java.time.Duration.ofMinutes(10),
+						java.time.Duration.ofMinutes(30)),
+				Clock.systemUTC(), new EventLog(Clock.systemUTC(), ZONE, events::add),
+				de.clausfriedrich.virtualhousekeeper.http.TokenLockout.Kind.ADMIN_LOGIN);
+		TriggerRepository triggers = TriggerRepository.open(dataDir, registry);
+		try (AdminServer locking = AdminServer.start(config, "virtual-housekeeper", "1.2.3", new Housekeeper(registry,
+				triggers, new TriggerScheduler(registry, triggers, date -> Optional.empty(), Clock.systemUTC(), ZONE,
+						new Random(1)),
+				ZONE, CCU, dataDir.resolve("logs")), lockout)) {
+			String url = "https://127.0.0.1:" + locking.httpsPort() + "/login";
+			HttpClient client = browser();
+			String wrong = "user=" + USER + "&password=wrong-password-123";
+			String right = "user=" + URLEncoder.encode(USER, StandardCharsets.UTF_8) + "&password="
+					+ URLEncoder.encode(PASSWORD, StandardCharsets.UTF_8);
+
+			assertEquals(401, post(client, url, wrong).statusCode());
+			assertEquals(401, post(client, url, wrong).statusCode(), "the second failure locks");
+			HttpResponse<String> locked = post(client, url, right);
+			assertEquals(429, locked.statusCode(), "locked: even the right password is refused");
+			assertTrue(locked.body().contains("Too many failed logins"), locked.body());
+			assertTrue(locked.headers().firstValue("Retry-After").isPresent());
+			assertEquals(2, events.stream().filter(e -> e.contains("admin_login_failed")).count(), events.toString());
+			assertTrue(events.stream().anyMatch(e -> e.contains("admin_login_locked")), events.toString());
+		}
+	}
+
+	@Test
+	void aSuccessfulLoginClearsTheFailures() throws Exception {
+		AdminConfig config = new AdminConfig(true, "127.0.0.1", 0, 0, 443, USER, PASSWORD, dataDir);
+		de.clausfriedrich.virtualhousekeeper.http.TokenLockout lockout = new de.clausfriedrich.virtualhousekeeper.http.TokenLockout(
+				new de.clausfriedrich.virtualhousekeeper.http.LockoutConfig(2, java.time.Duration.ofMinutes(10),
+						java.time.Duration.ofMinutes(30)),
+				Clock.systemUTC(), EventLog.discarding(),
+				de.clausfriedrich.virtualhousekeeper.http.TokenLockout.Kind.ADMIN_LOGIN);
+		TriggerRepository triggers = TriggerRepository.open(dataDir, registry);
+		try (AdminServer locking = AdminServer.start(config, "virtual-housekeeper", "1.2.3", new Housekeeper(registry,
+				triggers, new TriggerScheduler(registry, triggers, date -> Optional.empty(), Clock.systemUTC(), ZONE,
+						new Random(1)),
+				ZONE, CCU, dataDir.resolve("logs")), lockout)) {
+			String url = "https://127.0.0.1:" + locking.httpsPort() + "/login";
+			String wrong = "user=" + USER + "&password=wrong-password-123";
+			String right = "user=" + URLEncoder.encode(USER, StandardCharsets.UTF_8) + "&password="
+					+ URLEncoder.encode(PASSWORD, StandardCharsets.UTF_8);
+
+			assertEquals(401, post(browser(), url, wrong).statusCode());
+			assertEquals(303, post(browser(), url, right).statusCode());
+			assertEquals(401, post(browser(), url, wrong).statusCode(), "the count started again: not locked");
+		}
+	}
+
 	private static HttpResponse<String> post(HttpClient client, String url, String form) throws Exception {
 		return client.send(HttpRequest.newBuilder(URI.create(url))
 			.header("Content-Type", "application/x-www-form-urlencoded")
