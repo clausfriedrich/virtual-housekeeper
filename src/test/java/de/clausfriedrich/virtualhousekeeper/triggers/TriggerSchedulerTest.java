@@ -383,6 +383,27 @@ class TriggerSchedulerTest {
 	}
 
 	@Test
+	void unknownWeatherValuesCountAsFulfilled() {
+		triggers.save(withConditions("weather:wind < 20\nweather:temp_max > 28"));
+		at(18, 0);
+		assertEquals("true", light(), "without Open-Meteo the trigger runs as planned");
+	}
+
+	@Test
+	void weatherValues() {
+		java.util.Map<Condition.Weather, java.math.BigDecimal> values = new java.util.EnumMap<>(
+				Condition.Weather.class);
+		values.put(Condition.Weather.WIND, new java.math.BigDecimal("12"));
+		scheduler.useWeather(w -> Optional.ofNullable(values.get(w)));
+		triggers.save(withConditions("weather:wind < 20\nweather:temp_max > 28"));
+		at(18, 0);
+		assertEquals("true", light(), "wind below 20, temperature not known");
+		values.put(Condition.Weather.WIND, new java.math.BigDecimal("25"));
+		at(18, 10);
+		assertEquals("false", light(), "ends early in strong wind");
+	}
+
+	@Test
 	void conditionsNeedAVariableOfTheRightType() {
 		addVariable("temperature", VariableType.NUMBER, "3");
 		assertThrows(IllegalArgumentException.class, () -> triggers.save(withConditions("temperature on")));

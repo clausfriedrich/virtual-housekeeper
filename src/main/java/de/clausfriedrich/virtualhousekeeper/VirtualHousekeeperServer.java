@@ -294,6 +294,7 @@ public final class VirtualHousekeeperServer {
 					location.map(l -> new OpenMeteoClient(l, zone.zone())).orElse(null), registry, adminConfig.dataDir(),
 					Clock.systemUTC(), zone.zone());
 			shutdown.add("weather", weather::close);
+			scheduler.useWeather(weather);
 			// Shares the connection to the CCU-Historian; closing the statistics closes it.
 			TrendService trends = new TrendService(historianClient,
 					() -> weather.status().forecast(), adminConfig.dataDir(), Clock.systemUTC(), zone.zone());

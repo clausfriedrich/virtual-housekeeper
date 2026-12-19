@@ -746,7 +746,7 @@ public final class CalendarService implements CalendarSlots, AutoCloseable {
 	/** The first {@code on} condition of the trigger whose variable is off right now. */
 	private Optional<String> offStatus(Trigger t) {
 		for (Condition c : t.conditions()) {
-			if (!c.historian() && c.operator() == Condition.Operator.ON) {
+			if (c.variable() != null && c.operator() == Condition.Operator.ON) {
 				String value = registry.get(c.variable()).map(v -> v.value().value()).orElse(null);
 				if ("false".equals(value)) {
 					return Optional.of(c.variable());

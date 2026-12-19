@@ -14,12 +14,14 @@ import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import de.clausfriedrich.virtualhousekeeper.astro.Location;
+import de.clausfriedrich.virtualhousekeeper.triggers.Condition;
 import de.clausfriedrich.virtualhousekeeper.variables.ChangeSource;
 import de.clausfriedrich.virtualhousekeeper.variables.VariableDefinition;
 import de.clausfriedrich.virtualhousekeeper.variables.VariableRegistry;
@@ -87,6 +89,35 @@ class WeatherServiceTest {
 
 	private String rain() {
 		return registry.get("garten.regen").orElseThrow().value().value();
+	}
+
+	@Test
+	void givesValuesOfWeatherConditions() {
+		clock.now = Instant.parse("2026-12-14T00:30:00Z"); // 01:30 in Berlin
+		WeatherService weather = service();
+		weather.tick();
+		assertEquals(Optional.of(new BigDecimal("6.0")), weather.value(Condition.Weather.TEMP_MAX));
+		assertEquals(Optional.of(new BigDecimal("0.5")), weather.value(Condition.Weather.TEMP_MIN));
+		assertEquals(Optional.of(new BigDecimal("22.5")), weather.value(Condition.Weather.WIND));
+		assertEquals(Optional.of(new BigDecimal("41.3")), weather.value(Condition.Weather.GUSTS));
+		assertEquals(4, weather.conditionValues().size());
+		clock.now = Instant.parse("2026-12-14T01:30:00Z"); // hour without wind values
+		assertEquals(Optional.empty(), weather.value(Condition.Weather.WIND));
+	}
+
+	@Test
+	void weatherConditionValuesAreUnknownWithoutOrWithOldForecast() {
+		answer = null;
+		WeatherService weather = service();
+		weather.tick();
+		assertEquals(Optional.empty(), weather.value(Condition.Weather.TEMP_MAX));
+		answer = OpenMeteoClientTest.ANSWER;
+		weather.fetch();
+		assertTrue(weather.value(Condition.Weather.TEMP_MAX).isPresent());
+		answer = null;
+		clock.now = clock.now.plus(WeatherService.MAX_AGE).plusSeconds(60);
+		weather.fetch();
+		assertEquals(Optional.empty(), weather.value(Condition.Weather.TEMP_MAX));
 	}
 
 	@Test

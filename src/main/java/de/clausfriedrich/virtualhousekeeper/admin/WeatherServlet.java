@@ -6,11 +6,13 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.Locale;
+import java.util.Map;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import de.clausfriedrich.virtualhousekeeper.VirtualHousekeeperServer.Housekeeper;
+import de.clausfriedrich.virtualhousekeeper.triggers.Condition;
 import de.clausfriedrich.virtualhousekeeper.variables.Variable;
 import de.clausfriedrich.virtualhousekeeper.variables.VariableType;
 import de.clausfriedrich.virtualhousekeeper.weather.Forecast;
@@ -88,7 +90,8 @@ class WeatherServlet extends HttpServlet {
 			throws IOException {
 		WeatherService weather = housekeeper.weather();
 		String body = weather == null ? "<p class=\"muted\">Not available.</p>"
-				: forecast(weather.status()) + rainLogic(weather.status()) + form(weather.settings());
+				: forecast(weather.status()) + conditions(weather.conditionValues()) + rainLogic(weather.status())
+						+ form(weather.settings());
 		Html.send(response, status, serverName + " – Weather", """
 				<h1>Weather</h1>
 				%s
@@ -114,8 +117,8 @@ class WeatherServlet extends HttpServlet {
 		}
 		else {
 			html.append("<p class=\"muted\">Fetched ").append(Html.escape(TIME.format(f.fetchedAt().atZone(zone))))
-				.append(", every hour.</p>\n<table><tr><th>Day</th><th>Rain</th><th>Max</th><th>Min</th><th>Weather</th>"
-						+ "</tr>");
+				.append(", every hour.</p>\n<table><tr><th>Day</th><th>Rain</th><th>Max</th><th>Min</th><th>Wind max</th>"
+						+ "<th>Gusts max</th><th>Weather</th></tr>");
 			LocalDate today = LocalDate.now(zone);
 			for (var e : f.days().entrySet()) {
 				Forecast.Day d = e.getValue();
@@ -125,6 +128,8 @@ class WeatherServlet extends HttpServlet {
 					.append(Html.escape(number(d.rainMm(), " mm"))).append("</td><td>")
 					.append(Html.escape(number(d.maxC(), " °C"))).append("</td><td>")
 					.append(Html.escape(number(d.minC(), " °C"))).append("</td><td>")
+					.append(Html.escape(number(d.windMaxKmh(), " km/h"))).append("</td><td>")
+					.append(Html.escape(number(d.gustsMaxKmh(), " km/h"))).append("</td><td>")
 					.append(Html.escape(Forecast.describe(d.weatherCode()))).append("</td></tr>");
 			}
 			html.append("</table>\n");
@@ -134,6 +139,27 @@ class WeatherServlet extends HttpServlet {
 					+ "</button></form>\n");
 		return html.toString();
 	}
+
+	/** The current values of the weather conditions of the triggers. */
+	private static String conditions(Map<Condition.Weather, BigDecimal> values) {
+		StringBuilder rows = new StringBuilder();
+		for (Condition.Weather w : Condition.Weather.values()) {
+			rows.append("<tr><td><code>weather:").append(w.key).append("</code></td><td>")
+				.append(Html.escape(DESCRIPTION.get(w))).append("</td><td>")
+				.append(Html.escape(number(values.get(w), " " + w.unit))).append("</td></tr>\n");
+		}
+		return """
+				<h2>Weather conditions</h2>
+				<p class="muted">Triggers can use these values as conditions, e.g. <code>weather:temp_max &gt; 28</code> \
+				or <code>weather:wind &lt; 20</code>. A value that is not known (Open-Meteo not reachable) counts as \
+				fulfilled: the trigger runs as planned.</p>
+				<table><tr><th>Condition</th><th>Value</th><th>Now</th></tr>
+				%s</table>""".formatted(rows);
+	}
+
+	private static final Map<Condition.Weather, String> DESCRIPTION = Map.of(Condition.Weather.TEMP_MAX,
+			"highest temperature today", Condition.Weather.TEMP_MIN, "lowest temperature today",
+			Condition.Weather.WIND, "wind speed this hour", Condition.Weather.GUSTS, "gusts this hour");
 
 	private static String rainLogic(WeatherService.Status s) {
 		WeatherSettings w = s.settings();

@@ -394,10 +394,12 @@ devices.
 - **Conditions** (optional, one per line, all must be fulfilled): `rain.enough off` (boolean
   variable), `temperature.outside < 5` (number variable, `<` or `>`), `historian:32 min 24h < 5`
   (minimum, maximum or mean of a CCU-Historian data point over the last hours, from its MCP
-  server via `get_statistics`, fetched every 10 minutes). They are checked before every switching
+  server via `get_statistics`, fetched every 10 minutes), `weather:temp_max > 28` (Open-Meteo
+  forecast: `temp_max`/`temp_min` today in °C, `wind`/`gusts` this hour in km/h, see
+  [Weather and rain logic](#weather-and-rain-logic)). They are checked before every switching
   on and while the window runs: if one is not fulfilled, the trigger does not switch on, or ends
   early, and stays off for the rest of that window. A value that is not known (empty, CCU-Historian
-  not configured or not reachable, older than 30 minutes) counts as fulfilled: the trigger then
+  or Open-Meteo not configured or not reachable, older than 30 minutes) counts as fulfilled: the trigger then
   runs as planned.
 - **Shared hold rule:** several triggers and camera assignments may switch the same variable. It
   gets its end value only when none of them holds it any more, e.g. two overlapping windows: the

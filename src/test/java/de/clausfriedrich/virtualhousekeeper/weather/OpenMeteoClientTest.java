@@ -25,10 +25,14 @@ class OpenMeteoClientTest {
 			  "precipitation_sum":[1.2,3.4,null],
 			  "temperature_2m_max":[5.1,6.0,4.2],
 			  "temperature_2m_min":[-1.0,0.5,-2.3],
-			  "weather_code":[61,63,3]},
+			  "weather_code":[61,63,3],
+			  "wind_speed_10m_max":[18.0,30.2,12.5],
+			  "wind_gusts_10m_max":[35.0,55.4,25.1]},
 			 "utc_offset_seconds":3600,
 			 "hourly":{"time":["2026-12-14T00:00","2026-12-14T01:00","2026-12-14T02:00"],
-			  "precipitation":[0.0,0.4,null]}}
+			  "precipitation":[0.0,0.4,null],
+			  "wind_speed_10m":[10.1,22.5,null],
+			  "wind_gusts_10m":[20.0,41.3,null]}}
 			""";
 
 	@Test
@@ -41,6 +45,8 @@ class OpenMeteoClientTest {
 		assertEquals(new BigDecimal("6.0"), today.maxC());
 		assertEquals(new BigDecimal("0.5"), today.minC());
 		assertEquals(63, today.weatherCode());
+		assertEquals(new BigDecimal("30.2"), today.windMaxKmh());
+		assertEquals(new BigDecimal("55.4"), today.gustsMaxKmh());
 		assertNull(f.day(LocalDate.of(2026, 12, 15)).rainMm(), "null stays unknown");
 	}
 
@@ -51,6 +57,15 @@ class OpenMeteoClientTest {
 		assertEquals(new BigDecimal("0.4"), f.hourlyRainMm().get(Instant.parse("2026-12-13T23:00:00Z")));
 		assertEquals(new BigDecimal("0.0"), f.hourlyRainMm().get(Instant.parse("2026-12-13T22:00:00Z")));
 		assertEquals(2, f.hourlyRainMm().size(), "null is left out");
+	}
+
+	@Test
+	void parsesHourlyWindAtTheFullHour() {
+		Forecast f = OpenMeteoClient.parse(ANSWER, NOW);
+		// "01:00" local is 00:00 UTC; wind is the value at that time, not moved
+		assertEquals(new BigDecimal("22.5"), f.hourlyWindKmh().get(Instant.parse("2026-12-14T00:00:00Z")));
+		assertEquals(new BigDecimal("41.3"), f.hourlyGustsKmh().get(Instant.parse("2026-12-14T00:00:00Z")));
+		assertEquals(2, f.hourlyWindKmh().size(), "null is left out");
 	}
 
 	@Test

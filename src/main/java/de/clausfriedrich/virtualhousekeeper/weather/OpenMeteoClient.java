@@ -24,9 +24,10 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Weather of the location from Open-Meteo ({@code api.open-meteo.com}, free, no key): per day the
- * precipitation sum, highest and lowest temperature and weather code of yesterday, today and the
- * next two days, in the housekeeper's time zone; per hour the precipitation (Open-Meteo gives it as
- * sum of the preceding hour, stored here by the start of that hour).
+ * precipitation sum, highest and lowest temperature, weather code and highest wind speed and gusts
+ * of yesterday, today and the next two days, in the housekeeper's time zone; per hour the
+ * precipitation (Open-Meteo gives it as sum of the preceding hour, stored here by the start of that
+ * hour) and the wind speed and gusts (at the full hour), all in km/h.
  */
 public final class OpenMeteoClient {
 
@@ -53,7 +54,8 @@ public final class OpenMeteoClient {
 	URI uri() {
 		return URI.create(URL + String.format(Locale.ROOT,
 				"?latitude=%.4f&longitude=%.4f&daily=precipitation_sum,temperature_2m_max,temperature_2m_min,"
-						+ "weather_code&hourly=precipitation&past_days=1&forecast_days=3&timezone=%s",
+						+ "weather_code,wind_speed_10m_max,wind_gusts_10m_max&hourly=precipitation,wind_speed_10m,"
+						+ "wind_gusts_10m&wind_speed_unit=kmh&past_days=1&forecast_days=3&timezone=%s",
 				location.latitude(), location.longitude(), zone.getId().replace("/", "%2F")));
 	}
 
@@ -79,25 +81,31 @@ public final class OpenMeteoClient {
 					new Forecast.Day(number(daily.path("precipitation_sum").path(i)),
 							number(daily.path("temperature_2m_max").path(i)),
 							number(daily.path("temperature_2m_min").path(i)),
-							code.isNumber() ? code.asInt() : null));
+							code.isNumber() ? code.asInt() : null, number(daily.path("wind_speed_10m_max").path(i)),
+							number(daily.path("wind_gusts_10m_max").path(i))));
 		}
-		return new Forecast(now, days, hourly(root));
+		// The precipitation at T is the sum of the hour before T, the wind the value at T.
+		return new Forecast(now, days, hourly(root, "precipitation", 3600), hourly(root, "wind_speed_10m", 0),
+				hourly(root, "wind_gusts_10m", 0));
 	}
 
-	/** Hourly precipitation; times are local without offset, {@code utc_offset_seconds} gives it. */
-	private static Map<Instant, BigDecimal> hourly(JsonNode root) {
-		Map<Instant, BigDecimal> rain = new TreeMap<>();
+	/**
+	 * One hourly series, moved back by {@code shiftSeconds}; times are local without offset,
+	 * {@code utc_offset_seconds} gives it.
+	 */
+	private static Map<Instant, BigDecimal> hourly(JsonNode root, String name, long shiftSeconds) {
+		Map<Instant, BigDecimal> result = new TreeMap<>();
 		JsonNode time = root.path("hourly").path("time");
-		JsonNode values = root.path("hourly").path("precipitation");
+		JsonNode values = root.path("hourly").path(name);
 		ZoneOffset offset = ZoneOffset.ofTotalSeconds(root.path("utc_offset_seconds").asInt(0));
 		for (int i = 0; i < time.size(); i++) {
-			BigDecimal mm = number(values.path(i));
-			if (mm != null) {
-				// The value at T is the sum of the hour before T.
-				rain.put(LocalDateTime.parse(time.get(i).asString()).toInstant(offset).minusSeconds(3600), mm);
+			BigDecimal value = number(values.path(i));
+			if (value != null) {
+				result.put(LocalDateTime.parse(time.get(i).asString()).toInstant(offset).minusSeconds(shiftSeconds),
+						value);
 			}
 		}
-		return rain;
+		return result;
 	}
 
 	private static BigDecimal number(JsonNode n) {

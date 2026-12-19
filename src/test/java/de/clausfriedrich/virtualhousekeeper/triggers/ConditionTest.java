@@ -23,6 +23,24 @@ class ConditionTest {
 	}
 
 	@Test
+	void parsesAndWritesWeatherConditions() {
+		List<Condition> list = Condition.parseLines("weather:temp_max > 28\nWEATHER:Wind<20,5\nweather:gusts > 40");
+		assertEquals(Condition.Weather.TEMP_MAX, list.get(0).weather());
+		assertTrue(list.get(0).isWeather());
+		assertEquals("weather:temp_max > 28", list.get(0).toString());
+		assertEquals("weather:wind < 20.5", list.get(1).toString());
+		assertEquals(Condition.Weather.GUSTS, list.get(2).weather());
+		assertEquals(list, Condition.parseLines(String.join("\n", list.stream().map(Condition::toString).toList())));
+	}
+
+	@Test
+	void rejectsWrongWeatherConditions() {
+		assertThrows(IllegalArgumentException.class, () -> Condition.parse("weather:temp_max on"));
+		assertThrows(IllegalArgumentException.class, () -> Condition.parse("weather:sunshine > 5"));
+		assertThrows(IllegalArgumentException.class, () -> Condition.parse("weather:wind"));
+	}
+
+	@Test
 	void compares() {
 		assertTrue(Condition.parse("a on").test(true));
 		assertTrue(Condition.parse("a off").test(false));

@@ -15,17 +15,33 @@ import java.util.regex.Pattern;
  * <li>{@code temperature.outside < 5}, {@code wind > 30.5}: a number variable</li>
  * <li>{@code historian:32 min 24h < 5}: a statistic of a CCU-Historian data point over the last hours,
  * {@code min}, {@code max} or {@code mean}</li>
+ * <li>{@code weather:temp_max > 28}, {@code weather:wind > 30}: a value of the Open-Meteo forecast,
+ * see {@link Weather}</li>
  * </ul>
  *
- * @param variable    key of a housekeeper variable, {@code null} for a historian condition
- * @param historianId data point id in the CCU-Historian, {@code null} for a variable condition
+ * @param variable    key of a housekeeper variable, {@code null} for a historian or weather condition
+ * @param historianId data point id in the CCU-Historian, {@code null} for a variable or weather
+ *                    condition
  * @param statistic   for a historian condition
  * @param hours       for a historian condition: the period, the last hours up to now
  * @param operator    what is compared
  * @param threshold   for {@code <} and {@code >}, otherwise {@code null}
+ * @param weather     value of the Open-Meteo forecast, {@code null} for a variable or historian
+ *                    condition
  */
 public record Condition(String variable, Long historianId, Statistic statistic, Integer hours, Operator operator,
-		BigDecimal threshold) {
+		BigDecimal threshold, Weather weather) {
+
+	/** A variable or historian condition. */
+	public Condition(String variable, Long historianId, Statistic statistic, Integer hours, Operator operator,
+			BigDecimal threshold) {
+		this(variable, historianId, statistic, hours, operator, threshold, null);
+	}
+
+	/** A weather condition. */
+	public Condition(Weather weather, Operator operator, BigDecimal threshold) {
+		this(null, null, null, null, operator, threshold, weather);
+	}
 
 	/** Statistic of a historian data point. */
 	public enum Statistic {
@@ -48,6 +64,39 @@ public record Condition(String variable, Long historianId, Statistic statistic, 
 
 	}
 
+	/** A value of the Open-Meteo forecast. */
+	public enum Weather {
+
+		/** Highest temperature of today, °C. */
+		TEMP_MAX("temp_max", "°C"),
+		/** Lowest temperature of today, °C. */
+		TEMP_MIN("temp_min", "°C"),
+		/** Wind speed (10 m) of the current hour, km/h. */
+		WIND("wind", "km/h"),
+		/** Gusts (10 m) of the current hour, km/h. */
+		GUSTS("gusts", "km/h");
+
+		public final String key;
+
+		public final String unit;
+
+		Weather(String key, String unit) {
+			this.key = key;
+			this.unit = unit;
+		}
+
+		static Weather of(String key) {
+			for (Weather w : values()) {
+				if (w.key.equalsIgnoreCase(key)) {
+					return w;
+				}
+			}
+			throw new IllegalArgumentException("Unknown weather value '" + key + "'. Known: temp_max, temp_min, "
+					+ "wind, gusts.");
+		}
+
+	}
+
 	/** Longest period of a historian condition, 31 days. */
 	public static final int MAX_HOURS = 744;
 
@@ -58,10 +107,17 @@ public record Condition(String variable, Long historianId, Statistic statistic, 
 			"historian:(\\d+)\\s+(min|max|mean)\\s+(\\d+)\\s*h\\s+(<|>)\\s*([-+]?\\d+(?:[.,]\\d+)?)",
 			Pattern.CASE_INSENSITIVE);
 
+	private static final Pattern WEATHER = Pattern.compile("weather:([A-Za-z_]+)\\s*(<|>)\\s*([-+]?\\d+(?:[.,]\\d+)?)",
+			Pattern.CASE_INSENSITIVE);
+
 	public Condition {
 		Objects.requireNonNull(operator, "operator");
-		if ((variable == null) == (historianId == null)) {
-			throw new IllegalArgumentException("A condition needs either a variable or a historian data point.");
+		if ((variable != null ? 1 : 0) + (historianId != null ? 1 : 0) + (weather != null ? 1 : 0) != 1) {
+			throw new IllegalArgumentException(
+					"A condition needs either a variable, a historian data point or a weather value.");
+		}
+		if (weather != null && !operator.numeric()) {
+			throw new IllegalArgumentException("A weather condition compares with < or >.");
 		}
 		if (historianId != null) {
 			if (statistic == null || hours == null || hours < 1 || hours > MAX_HOURS) {
@@ -80,6 +136,10 @@ public record Condition(String variable, Long historianId, Statistic statistic, 
 
 	public boolean historian() {
 		return historianId != null;
+	}
+
+	public boolean isWeather() {
+		return weather != null;
 	}
 
 	/** Whether a known value fulfils the condition. */
@@ -101,13 +161,21 @@ public record Condition(String variable, Long historianId, Statistic statistic, 
 					Statistic.valueOf(h.group(2).toUpperCase(Locale.ROOT)), Integer.parseInt(h.group(3)),
 					operator(h.group(4)), number(h.group(5)));
 		}
+		if (s.regionMatches(true, 0, "weather:", 0, 8)) {
+			Matcher w = WEATHER.matcher(s);
+			if (!w.matches()) {
+				throw new IllegalArgumentException("Condition '" + s + "' not understood. Examples: "
+						+ "'weather:temp_max > 28', 'weather:wind > 30'.");
+			}
+			return new Condition(Weather.of(w.group(1)), operator(w.group(2)), number(w.group(3)));
+		}
 		Matcher v = VARIABLE.matcher(s);
 		if (v.matches()) {
 			return new Condition(v.group(1), null, null, null, operator(v.group(2)),
 					v.group(3) == null ? null : number(v.group(3)));
 		}
 		throw new IllegalArgumentException("Condition '" + s + "' not understood. Examples: 'rain.enough off', "
-				+ "'temperature.outside < 5', 'historian:32 min 24h < 5'.");
+				+ "'temperature.outside < 5', 'historian:32 min 24h < 5', 'weather:temp_max > 28'.");
 	}
 
 	/** One condition per line; empty lines are skipped. */
@@ -139,7 +207,7 @@ public record Condition(String variable, Long historianId, Statistic statistic, 
 	@Override
 	public String toString() {
 		String left = historian() ? "historian:" + historianId + " " + statistic.name().toLowerCase(Locale.ROOT) + " "
-				+ hours + "h" : variable;
+				+ hours + "h" : isWeather() ? "weather:" + weather.key : variable;
 		return left + " " + operator.symbol + (threshold == null ? "" : " " + threshold.toPlainString());
 	}
 
