@@ -19,7 +19,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Calls the tools {@code get_statistics} and {@code get_counter_delta} of the CCU-Historian's MCP server. The connection is made
+ * Calls the tools {@code get_statistics}, {@code get_counter_delta} and {@code search_datapoints} of the CCU-Historian's MCP server. The connection is made
  * when first needed and made again after an error.
  */
 public final class McpHistorianClient implements HistorianClient {
@@ -27,6 +27,11 @@ public final class McpHistorianClient implements HistorianClient {
 	static final String TOOL = "get_statistics";
 
 	static final String COUNTER_TOOL = "get_counter_delta";
+
+	static final String SEARCH_TOOL = "search_datapoints";
+
+	/** Largest {@code limit} the tool {@code search_datapoints} takes. */
+	static final int SEARCH_LIMIT = 500;
 
 	private static final JsonMapper JSON = JsonMapper.builder().build();
 
@@ -54,6 +59,60 @@ public final class McpHistorianClient implements HistorianClient {
 	public synchronized Map<Long, List<Bucket>> counterDeltas(List<Long> ids, Instant begin, String interval) {
 		String text = call(COUNTER_TOOL, Map.of("ids", ids, "begin", begin.toString(), "interval", interval));
 		return text == null ? Map.of() : parseSeries(text);
+	}
+
+	/**
+	 * {@code search_datapoints} returns at most {@value #SEARCH_LIMIT} matches and has no paging. If
+	 * there are more, the data points are fetched once more per interface (the part of the ISE name
+	 * before the first dot, e.g. {@code HmIP-RF}, {@code SysVar}), and all answers are merged.
+	 */
+	@Override
+	public synchronized List<DataPoint> dataPoints() {
+		Map<Long, DataPoint> all = new LinkedHashMap<>();
+		JsonNode first = JSON.readTree(nonNull(call(SEARCH_TOOL, Map.of("limit", SEARCH_LIMIT))));
+		parseDataPoints(first).forEach(d -> all.put(d.id(), d));
+		if (first.path("totalMatches").asLong(0) > all.size()) {
+			List<String> interfaces = all.values().stream().map(d -> iface(d.iseName())).distinct().toList();
+			for (String i : interfaces) {
+				JsonNode answer = JSON.readTree(nonNull(call(SEARCH_TOOL, Map.of("device", i, "limit", SEARCH_LIMIT))));
+				parseDataPoints(answer).stream()
+					.filter(d -> iface(d.iseName()).equals(i))
+					.forEach(d -> all.putIfAbsent(d.id(), d));
+			}
+		}
+		return new ArrayList<>(all.values());
+	}
+
+	private static String iface(String iseName) {
+		int dot = iseName.indexOf('.');
+		return dot < 0 ? iseName : iseName.substring(0, dot);
+	}
+
+	private static String nonNull(String text) {
+		return text == null || text.isBlank() ? "{}" : text;
+	}
+
+	/** Reads the answer of {@code search_datapoints}. */
+	static List<DataPoint> parseDataPoints(String json) {
+		return parseDataPoints(JSON.readTree(json));
+	}
+
+	private static List<DataPoint> parseDataPoints(JsonNode root) {
+		List<DataPoint> result = new ArrayList<>();
+		for (JsonNode dp : root.path("dataPoints")) {
+			if (!dp.path("id").isNumber()) {
+				continue;
+			}
+			result.add(new DataPoint(dp.path("id").asLong(), text(dp, "iseName", ""), text(dp, "displayName", null),
+					text(dp, "room", null), text(dp, "function", null), text(dp, "unit", null),
+					text(dp, "type", null)));
+		}
+		return result;
+	}
+
+	private static String text(JsonNode node, String field, String fallback) {
+		JsonNode value = node.get(field);
+		return value == null || !value.isString() || value.asString().isBlank() ? fallback : value.asString();
 	}
 
 	/** Calls a tool; {@code null} if the data points have no values. */

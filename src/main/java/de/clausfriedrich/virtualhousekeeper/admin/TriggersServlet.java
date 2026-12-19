@@ -11,11 +11,14 @@ import java.util.EnumSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import de.clausfriedrich.virtualhousekeeper.VirtualHousekeeperServer.Housekeeper;
+import de.clausfriedrich.virtualhousekeeper.trends.TrendService;
 import de.clausfriedrich.virtualhousekeeper.triggers.Condition;
 import de.clausfriedrich.virtualhousekeeper.triggers.Pauses;
 import de.clausfriedrich.virtualhousekeeper.triggers.TimePoint;
@@ -42,7 +45,7 @@ class TriggersServlet extends HttpServlet {
 	private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("EEE HH:mm:ss", Locale.ENGLISH);
 
 	/** The form as text, either from a stored trigger or as entered. */
-	private record Form(String id, String name, boolean active, boolean aiMayEdit, boolean onlyDuringSimulation,
+	record Form(String id, String name, boolean active, boolean aiMayEdit, boolean onlyDuringSimulation,
 			Set<DayOfWeek> weekdays, String variable, String value, String endValue, String startKind,
 			String startTime, String startOffset, String startRandom, String endKind, String endTime, String endOffset,
 			String endRandom, boolean pauses, String minOn, String maxOn, String minPause, String maxPause,
@@ -77,7 +80,33 @@ class TriggersServlet extends HttpServlet {
 					p(r, "variable"), p(r, "value"), p(r, "endValue"), p(r, "startKind"), p(r, "startTime"),
 					p(r, "startOffset"), p(r, "startRandom"), p(r, "endKind"), p(r, "endTime"), p(r, "endOffset"),
 					p(r, "endRandom"), r.getParameter("pauses") != null, p(r, "minOn"), p(r, "maxOn"),
-					p(r, "minPause"), p(r, "maxPause"), p(r, "conditions"), r.getParameter("calendar") != null);
+					p(r, "minPause"), p(r, "maxPause"), withHistorianCondition(p(r, "conditions"), p(r, "hcPoint"),
+							p(r, "hcStatistic"), p(r, "hcHours"), p(r, "hcOperator"), p(r, "hcValue")),
+					r.getParameter("calendar") != null);
+		}
+
+		/**
+		 * Adds the condition of the fields "Add a CCU-Historian condition" as a line, if a data point
+		 * was chosen. A wrong entry is added as typed, so the check of the conditions names it and the
+		 * line can be corrected in the text field.
+		 */
+		static String withHistorianCondition(String conditions, String hcPoint, String statistic, String hours,
+				String operator, String value) {
+			String point = hcPoint.strip();
+			if (point.isEmpty()) {
+				return conditions;
+			}
+			String id;
+			try {
+				id = Long.toString(HistorianDataPoints.id(point));
+			}
+			catch (IllegalArgumentException e) {
+				id = point;
+			}
+			String line = "historian:" + id + " " + statistic.strip() + " " + hours.strip() + "h " + operator.strip()
+					+ " " + value.strip();
+			String text = conditions.stripTrailing();
+			return text.isEmpty() ? line : text + "\n" + line;
 		}
 
 		Trigger toTrigger(String newId) {
@@ -335,6 +364,7 @@ class TriggersServlet extends HttpServlet {
 				</div></fieldset>
 				<label>Conditions (one per line, all must be fulfilled)<textarea name="conditions" rows="3" 				placeholder="rain.enough off&#10;temperature.outside &lt; 5&#10;historian:32 min 24h &lt; 5">%s</textarea>				</label>
 				<p class="muted">Conditions are checked before switching on and while the window runs: if one is 				not fulfilled, the trigger does not switch on, or ends early and stays off for the rest of the 				window. Boolean variables take <code>on</code> or <code>off</code>, number variables 				<code>&lt;</code> or <code>&gt;</code> and a number. <code>historian:ID min|max|mean Nh</code> uses 				a data point of the CCU-Historian over the last N hours. A value that is not known (no value, 				CCU-Historian not reachable) counts as fulfilled, so the trigger runs as planned.</p>
+				%s
 				<p class="muted">If the end lies before the start, the window ends on the next day. The random \
 				scatter shifts a time by up to ± the given minutes.</p>
 				<button type="submit">Save trigger</button>
@@ -347,7 +377,50 @@ class TriggersServlet extends HttpServlet {
 				timeFields("start", "Start", f.startKind(), f.startTime(), f.startOffset(), f.startRandom()),
 				timeFields("end", "End", f.endKind(), f.endTime(), f.endOffset(), f.endRandom()),
 				Html.checked(f.pauses()), Html.escape(f.minOn()), Html.escape(f.maxOn()), Html.escape(f.minPause()),
-				Html.escape(f.maxPause()), Html.escape(f.conditions()), delete);
+				Html.escape(f.maxPause()), Html.escape(f.conditions()), historianCondition(f.conditions()), delete);
+	}
+
+	private static final Pattern HISTORIAN_ID = Pattern.compile("historian:(\\d+)", Pattern.CASE_INSENSITIVE);
+
+	/**
+	 * Names of the data points in the conditions, and fields to add a condition on a data point of
+	 * the CCU-Historian, chosen from a list.
+	 */
+	private String historianCondition(String conditions) {
+		TrendService.DataPoints points = HistorianDataPoints.of(housekeeper.trends());
+		StringBuilder names = new StringBuilder();
+		Matcher m = HISTORIAN_ID.matcher(conditions);
+		Set<Long> seen = new java.util.LinkedHashSet<>();
+		while (m.find()) {
+			try {
+				seen.add(Long.parseLong(m.group(1)));
+			}
+			catch (NumberFormatException e) {
+				// too long; the check of the conditions reports it
+			}
+		}
+		for (Long id : seen) {
+			points.list().stream().filter(d -> d.id() == id).findFirst().ifPresent(d -> names
+				.append(names.isEmpty() ? "" : "<br>").append("<code>historian:").append(id).append("</code> = ")
+				.append(Html.escape(TrendService.label(d))).append(" (")
+				.append(Html.escape(d.iseName().substring(d.iseName().lastIndexOf('.') + 1)))
+				.append(d.unit() == null ? "" : ", " + Html.escape(d.unit())).append(')'));
+		}
+		return """
+				%s<fieldset><legend>Add a CCU-Historian condition</legend><div class="row">
+				<label>Data point<input name="hcPoint" list="%s" placeholder="type a name or id" autocomplete="off">\
+				</label>
+				<label>Value<select name="hcStatistic"><option value="min">min</option><option value="max">max</option>\
+				<option value="mean">mean</option></select></label>
+				<label>Last hours<input name="hcHours" value="24" inputmode="numeric"></label>
+				<label>Compare<select name="hcOperator"><option value="&lt;">&lt;</option>\
+				<option value="&gt;">&gt;</option></select></label>
+				<label>Number<input name="hcValue" inputmode="decimal"></label>
+				</div>
+				<p class="muted">Type part of the name, room or id of the data point and choose it from the list. \
+				On saving, the condition is added as a line to the conditions above.</p>
+				%s</fieldset>""".formatted(names.isEmpty() ? "" : "<p class=\"muted\">" + names + "</p>\n",
+				HistorianDataPoints.LIST, HistorianDataPoints.dataList(points));
 	}
 
 	private static String timeFields(String prefix, String legend, String kind, String time, String offset,

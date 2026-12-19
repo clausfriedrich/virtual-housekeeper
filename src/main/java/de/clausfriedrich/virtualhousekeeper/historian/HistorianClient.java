@@ -51,6 +51,30 @@ public interface HistorianClient extends AutoCloseable {
 		throw new UnsupportedOperationException();
 	}
 
+	/**
+	 * A data point of the CCU-Historian, for choosing one in a form.
+	 *
+	 * @param id          Historian id; negative for values the Historian's MCP server computes
+	 * @param iseName     e.g. {@code BidCos-RF.IEQ0207266:1.TEMPERATURE}
+	 * @param displayName name from the CCU, may be {@code null}
+	 * @param room        room(s), may be {@code null}
+	 * @param function    function(s), may be {@code null}
+	 * @param unit        may be {@code null}
+	 * @param type        e.g. {@code FLOAT}, may be {@code null}
+	 */
+	record DataPoint(long id, String iseName, String displayName, String room, String function, String unit,
+			String type) {
+	}
+
+	/**
+	 * All data points of the CCU-Historian ({@code search_datapoints}).
+	 *
+	 * @throws RuntimeException if the CCU-Historian cannot be reached or answers with an error
+	 */
+	default List<DataPoint> dataPoints() {
+		throw new UnsupportedOperationException();
+	}
+
 	@Override
 	void close();
 

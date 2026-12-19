@@ -10,7 +10,7 @@ hours as bars. No tile is built in; you add them on the **Trends** page.
 |---|---|
 | Title | Shown on the tile |
 | Source | **CCU-Historian** (archived values) or **Open-Meteo rain forecast** |
-| CCU-Historian id | Number of the data point, from the CCU-Historian's tool `search_datapoints` |
+| CCU-Historian data point | Type part of the name, room or id and choose the data point from the list (from the CCU-Historian, refreshed every hour). Its id can still be typed by hand. |
 | Chart | **Line**, **Line with min/max band** or **Bars** |
 | Period | `48h` or `7d` back from now (CCU-Historian), `next48h` ahead (Open-Meteo, at most 48 h) |
 | Interval | Width of one value: `15m`, `1h`, `1d`; at most 400 values per chart |
