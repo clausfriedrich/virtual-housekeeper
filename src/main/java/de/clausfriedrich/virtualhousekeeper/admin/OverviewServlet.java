@@ -97,7 +97,7 @@ class OverviewServlet extends HttpServlet {
 				%s
 				%s%s
 				%s""".formatted(Icons.svg("house"), Html.escape(serverName), account, tiles(), TrendTiles.section(housekeeper.trends(), zone),
-				dayPlan(), warnings(visible),
+				CalendarDays.section(housekeeper.calendar(), Instant.now(), zone), dayPlan(), warnings(visible),
 				variables(visible), system()), true, REFRESH_SECONDS);
 	}
 
