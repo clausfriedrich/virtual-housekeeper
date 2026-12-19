@@ -9,12 +9,13 @@ A trigger can have conditions, one per line on the Triggers page. All must be fu
 | `garten.regen_ausreichend off` | An on/off variable is off (`on` for on) |
 | `temperatur.aussen < 5` | A number variable is below 5 (`>` for above) |
 | `historian:32 min 24h < 5` | The minimum of CCU-Historian data point 32 over the last 24 hours is below 5 (`min`, `max` or `mean`) |
+| `weather:temp_max > 28` | The Open-Meteo forecast: today's highest temperature is above 28 °C (see below) |
 
 Conditions are checked before the trigger switches on and while it runs. If one is not fulfilled,
 the trigger does not start, or it ends early and stays off for the rest of the window.
 
-A value that is not known (empty, CCU-Historian not configured or not reachable) counts as
-fulfilled: the trigger runs as planned. The CCU-Historian needs `HISTORIAN_MCP_URL`.
+A value that is not known (empty, CCU-Historian or Open-Meteo not configured or not reachable)
+counts as fulfilled: the trigger runs as planned. The CCU-Historian needs `HISTORIAN_MCP_URL`.
 
 You need not look up the data point number: below the conditions, "Add a CCU-Historian condition"
 suggests the data points while you type part of the name, room or id. Choose one, set min, max or
@@ -35,6 +36,22 @@ The rain logic sets one on/off variable of your choice, e.g. `garten.regen_ausre
 Set it up on **Weather**: the rain variable, the threshold in mm and, optionally, the weather
 station variable (a number variable with today's rain in mm, filled by a CCU program).
 
+## Weather conditions
+
+Besides the rain logic, triggers can use values of the Open-Meteo forecast directly:
+
+| Condition | Value |
+|---|---|
+| `weather:temp_max > 28` | highest temperature forecast for today, °C |
+| `weather:temp_min < 0` | lowest temperature forecast for today, °C |
+| `weather:wind < 20` | wind speed (10 m) forecast for the current hour, km/h |
+| `weather:gusts < 40` | gusts (10 m) forecast for the current hour, km/h |
+
+Like all conditions they are checked before the trigger switches on and while it runs; the wind
+is the value of the hour in which this happens. The **Weather** page shows the current values and
+the highest wind and gusts per day. If Open-Meteo cannot be reached (or its values are older than
+6 hours), the value is not known and the trigger runs as planned.
+
 ## Example: irrigation
 
 1. Variables: `garten.bewaesserung` (on/off, the day status), `garten.regen_ausreichend` (on/off,
@@ -53,3 +70,6 @@ station variable (a number variable with today's rain in mm, filled by a CCU pro
 The trigger then waters as planned, does not start when enough rain is expected or has fallen, and
 stops when the weather station measures enough rain. Without Open-Meteo and without a weather
 station it simply runs.
+
+Add `weather:wind < 20` so that it does not water in strong wind, and a second trigger with
+`weather:temp_max > 28` for extra water on hot days.

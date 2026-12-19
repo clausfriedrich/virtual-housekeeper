@@ -7,8 +7,11 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.time.temporal.ChronoUnit;
+import java.util.EnumMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
@@ -16,6 +19,8 @@ import java.util.concurrent.TimeUnit;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import de.clausfriedrich.virtualhousekeeper.triggers.Condition;
+import de.clausfriedrich.virtualhousekeeper.triggers.ConditionValues;
 import de.clausfriedrich.virtualhousekeeper.variables.ChangeSource;
 import de.clausfriedrich.virtualhousekeeper.variables.JsonFiles;
 import de.clausfriedrich.virtualhousekeeper.variables.VariableDefinition;
@@ -35,8 +40,13 @@ import de.clausfriedrich.virtualhousekeeper.variables.VariableType;
  * The variable is true if either says enough. If Open-Meteo cannot be reached (or its values are
  * older than {@link #MAX_AGE}), only the station counts; without both the variable is false and
  * the irrigation runs as planned. Checked every {@link #TICK}.
+ * <p>
+ * It also gives the values of the triggers' weather conditions (e.g. {@code weather:temp_max > 28}):
+ * the highest and lowest temperature forecast for today, and the wind speed and gusts forecast for
+ * the current hour. Without a forecast, or one older than {@link #MAX_AGE}, a value is not known and
+ * the condition counts as fulfilled.
  */
-public final class WeatherService implements AutoCloseable {
+public final class WeatherService implements ConditionValues.Weather, AutoCloseable {
 
 	private static final Logger log = LoggerFactory.getLogger(WeatherService.class);
 
@@ -164,11 +174,45 @@ public final class WeatherService implements AutoCloseable {
 		return byForecast || byStation;
 	}
 
+	/** The current forecast, {@code null} if none or too old. */
+	private Forecast fresh() {
+		Forecast f = forecast;
+		return f == null || f.fetchedAt().plus(MAX_AGE).isBefore(clock.instant()) ? null : f;
+	}
+
+	@Override
+	public Optional<BigDecimal> value(Condition.Weather value) {
+		Forecast f = fresh();
+		if (f == null) {
+			return Optional.empty();
+		}
+		Instant now = clock.instant();
+		return Optional.ofNullable(switch (value) {
+			case TEMP_MAX -> today(f, now) == null ? null : today(f, now).maxC();
+			case TEMP_MIN -> today(f, now) == null ? null : today(f, now).minC();
+			case WIND -> f.hourlyWindKmh().get(now.truncatedTo(ChronoUnit.HOURS));
+			case GUSTS -> f.hourlyGustsKmh().get(now.truncatedTo(ChronoUnit.HOURS));
+		});
+	}
+
+	private Forecast.Day today(Forecast f, Instant now) {
+		return f.day(LocalDate.ofInstant(now, zone));
+	}
+
+	/** The values of all weather conditions right now; a value not known is missing. */
+	public Map<Condition.Weather, BigDecimal> conditionValues() {
+		Map<Condition.Weather, BigDecimal> values = new EnumMap<>(Condition.Weather.class);
+		for (Condition.Weather w : Condition.Weather.values()) {
+			value(w).ifPresent(v -> values.put(w, v));
+		}
+		return values;
+	}
+
 	/** Rain of yesterday plus the forecast of today, {@code null} if not known or too old. */
 	BigDecimal forecastRain() {
-		Forecast f = forecast;
+		Forecast f = fresh();
 		Instant now = clock.instant();
-		if (f == null || f.fetchedAt().plus(MAX_AGE).isBefore(now)) {
+		if (f == null) {
 			return null;
 		}
 		LocalDate today = LocalDate.ofInstant(now, zone);

@@ -6,19 +6,29 @@ import java.time.LocalDate;
 import java.util.Map;
 
 /**
- * Values from Open-Meteo: per day yesterday, today and the next two days, and the precipitation per
- * hour.
+ * Values from Open-Meteo: per day yesterday, today and the next two days, and the precipitation and
+ * wind per hour.
  *
- * @param fetchedAt    when they were fetched
- * @param days         per day; a value may be {@code null} if Open-Meteo has none
- * @param hourlyRainMm precipitation in mm per hour, by the start of the hour, sorted; hours without
- *                     a value are missing
+ * @param fetchedAt      when they were fetched
+ * @param days           per day; a value may be {@code null} if Open-Meteo has none
+ * @param hourlyRainMm   precipitation in mm per hour, by the start of the hour, sorted; hours
+ *                       without a value are missing
+ * @param hourlyWindKmh  wind speed (10 m) in km/h at the full hour, sorted; hours without a value
+ *                       are missing
+ * @param hourlyGustsKmh gusts (10 m) in km/h at the full hour, sorted; hours without a value are
+ *                       missing
  */
-public record Forecast(Instant fetchedAt, Map<LocalDate, Day> days, Map<Instant, BigDecimal> hourlyRainMm) {
+public record Forecast(Instant fetchedAt, Map<LocalDate, Day> days, Map<Instant, BigDecimal> hourlyRainMm,
+		Map<Instant, BigDecimal> hourlyWindKmh, Map<Instant, BigDecimal> hourlyGustsKmh) {
 
 	/** Without hourly values. */
 	public Forecast(Instant fetchedAt, Map<LocalDate, Day> days) {
 		this(fetchedAt, days, Map.of());
+	}
+
+	/** Without hourly wind. */
+	public Forecast(Instant fetchedAt, Map<LocalDate, Day> days, Map<Instant, BigDecimal> hourlyRainMm) {
+		this(fetchedAt, days, hourlyRainMm, Map.of(), Map.of());
 	}
 
 	/**
@@ -26,8 +36,17 @@ public record Forecast(Instant fetchedAt, Map<LocalDate, Day> days, Map<Instant,
 	 * @param maxC        highest temperature in °C
 	 * @param minC        lowest temperature in °C
 	 * @param weatherCode WMO weather code
+	 * @param windMaxKmh  highest wind speed (10 m) in km/h
+	 * @param gustsMaxKmh highest gusts (10 m) in km/h
 	 */
-	public record Day(BigDecimal rainMm, BigDecimal maxC, BigDecimal minC, Integer weatherCode) {
+	public record Day(BigDecimal rainMm, BigDecimal maxC, BigDecimal minC, Integer weatherCode, BigDecimal windMaxKmh,
+			BigDecimal gustsMaxKmh) {
+
+		/** Without wind. */
+		public Day(BigDecimal rainMm, BigDecimal maxC, BigDecimal minC, Integer weatherCode) {
+			this(rainMm, maxC, minC, weatherCode, null, null);
+		}
+
 	}
 
 	public Day day(LocalDate date) {

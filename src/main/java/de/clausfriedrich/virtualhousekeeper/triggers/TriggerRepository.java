@@ -85,7 +85,7 @@ public final class TriggerRepository {
 		}
 		if (trigger.calendar() && trigger.conditions()
 			.stream()
-			.noneMatch(c -> !c.historian() && c.operator() == Condition.Operator.ON)) {
+			.noneMatch(c -> c.variable() != null && c.operator() == Condition.Operator.ON)) {
 			throw new IllegalArgumentException("A calendar trigger needs a status variable that must be on, "
 					+ "as a condition like 'presence.simulation on'.");
 		}
@@ -104,11 +104,12 @@ public final class TriggerRepository {
 
 	/**
 	 * Variable conditions need an existing variable of the right type: {@code on}/{@code off} a
-	 * boolean, {@code <}/{@code >} a number. Historian conditions are checked when they are evaluated.
+	 * boolean, {@code <}/{@code >} a number. Historian and weather conditions are checked when they are
+	 * evaluated.
 	 */
 	private List<Condition> checkConditions(List<Condition> conditions) {
 		for (Condition c : conditions) {
-			if (c.historian()) {
+			if (c.variable() == null) {
 				continue;
 			}
 			VariableDefinition d = registry.get(c.variable())

@@ -150,6 +150,8 @@ public final class TriggerScheduler implements AutoCloseable {
 
 	private CalendarSlots calendar = CalendarSlots.NONE;
 
+	private volatile ConditionValues.Weather weatherValues = ConditionValues.Weather.NONE;
+
 	/** Windows of the planned days, key: start date. */
 	private final Map<LocalDate, List<PlannedWindow>> windows = new LinkedHashMap<>();
 
@@ -191,6 +193,11 @@ public final class TriggerScheduler implements AutoCloseable {
 		this.random = random;
 		this.simulationRunning = readSimulation();
 		triggers.addListener(this::triggerChanged);
+	}
+
+	/** Connects the values of weather conditions; without, every weather condition counts as fulfilled. */
+	public void useWeather(ConditionValues.Weather values) {
+		this.weatherValues = values;
 	}
 
 	/**
@@ -627,7 +634,7 @@ public final class TriggerScheduler implements AutoCloseable {
 
 	/**
 	 * The first condition that is known not to be fulfilled, or {@code null}. A value that is not
-	 * known (no value, unreadable, the CCU-Historian not reachable) counts as fulfilled, so that the
+	 * known (no value, unreadable, the CCU-Historian or Open-Meteo not reachable) counts as fulfilled, so that the
 	 * trigger runs as planned.
 	 */
 	private String failedCondition(Trigger trigger) {
@@ -643,6 +650,9 @@ public final class TriggerScheduler implements AutoCloseable {
 	Optional<Boolean> evaluate(Condition c) {
 		if (c.historian()) {
 			return conditionValues.statistic(c.historianId(), c.statistic(), c.hours()).map(c::test);
+		}
+		if (c.isWeather()) {
+			return weatherValues.value(c.weather()).map(c::test);
 		}
 		String value = registry.get(c.variable()).map(v -> v.value().value()).orElse(null);
 		if (value == null || value.isBlank()) {
