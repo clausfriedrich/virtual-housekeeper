@@ -94,6 +94,9 @@ class CalendarServiceTest {
 
 		@Override
 		public CalendarEntry update(CalendarEntry entry) {
+			if (down) {
+				throw new CalendarException("not reachable");
+			}
 			entries.removeIf(e -> e.uid().equals(entry.uid()));
 			entries.add(entry);
 			return entry;
@@ -312,6 +315,94 @@ class CalendarServiceTest {
 		registry.grantAiWrite("test");
 		assertFalse(tools.create(Map.of("name", "Geplant", "firstDay", "2026-12-15", "lastDay", "2026-12-15")).isError());
 		assertTrue(fake.entries.getFirst().description().startsWith("Planned by the AI"));
+	}
+
+
+	// --- notes on what happened --------------------------------------------------------------------
+
+	@Test
+	void aNoteIsAppendedBelowTheDescriptionAndTheTimesStay() {
+		CalendarEntry entry = CalendarEntry.timed("1", "TR: Erdgeschoss Wohnen", "Planned by the AI", at(DAY, 19, 0),
+				at(DAY, 21, 0)).withLocation("/cal/1.ics", "\"1\"");
+		fake.entries.add(entry);
+		service.refresh();
+		service.note("1", "19:00 started – presence.simulation on: true");
+		service.note("1", "21:00 ended");
+		service.writeNotes();
+		CalendarEntry saved = fake.entries.getFirst();
+		assertEquals("Planned by the AI\n19:00 started – presence.simulation on: true\n21:00 ended",
+				saved.description());
+		assertEquals(entry.start(), saved.start());
+		assertEquals(entry.end(), saved.end());
+	}
+
+	@Test
+	void aNoteThatCannotBeWrittenIsTriedAgain() {
+		fake.entries.add(CalendarEntry.timed("1", "TR: Erdgeschoss Wohnen", "", at(DAY, 19, 0), at(DAY, 21, 0))
+			.withLocation("/cal/1.ics", "\"1\""));
+		service.refresh();
+		fake.down = true;
+		service.note("1", "19:00 started");
+		service.writeNotes();
+		assertEquals("", fake.entries.getFirst().description());
+		fake.down = false;
+		service.writeNotes();
+		assertEquals("19:00 started", fake.entries.getFirst().description());
+		service.writeNotes();
+		assertEquals("19:00 started", fake.entries.getFirst().description(), "written only once");
+	}
+
+
+	@Test
+	void onTheServerOnlyTheDescriptionChangesAndAnAlarmStays() {
+		String ics = String.join("\r\n", "BEGIN:VCALENDAR", "VERSION:2.0", "BEGIN:VEVENT", "UID:1",
+				"SUMMARY:TR: Erdgeschoss Wohnen", "DESCRIPTION:Planned by Claus", "DTSTART:20261215T180000Z",
+				"DTEND:20261215T200000Z", "BEGIN:VALARM", "ACTION:DISPLAY", "TRIGGER:-PT10M", "END:VALARM",
+				"END:VEVENT", "END:VCALENDAR", "");
+		String[] stored = { ics };
+		ExtraCalendarClient server = new ExtraCalendarClient() {
+
+			@Override
+			public List<CalendarEntry> entries(Instant from, Instant to) {
+				return ICal.parse(stored[0], "/cal/1.ics", "\"1\"", BERLIN);
+			}
+
+			@Override
+			public CalendarEntry create(CalendarEntry entry) {
+				throw new UnsupportedOperationException();
+			}
+
+			@Override
+			public CalendarEntry update(CalendarEntry entry) {
+				throw new UnsupportedOperationException("must patch, not rewrite");
+			}
+
+			@Override
+			public void delete(CalendarEntry entry) {
+				throw new UnsupportedOperationException();
+			}
+
+			@Override
+			public Raw get(String href) {
+				return new Raw(stored[0], "\"1\"");
+			}
+
+			@Override
+			public String replace(String href, String text, String etag) {
+				stored[0] = text;
+				return "\"2\"";
+			}
+
+		};
+		CalendarService s = new CalendarService(server, "Family", dataDir, triggers, registry, date -> Optional.empty(),
+				clock, BERLIN);
+		s.refresh();
+		s.note("1", "19:00 started");
+		s.writeNotes();
+		CalendarEntry saved = ICal.parse(stored[0], "/cal/1.ics", null, BERLIN).getFirst();
+		assertEquals("Planned by Claus\n19:00 started", saved.description());
+		assertEquals(Instant.parse("2026-12-15T18:00:00Z"), saved.start());
+		assertTrue(stored[0].contains("BEGIN:VALARM"));
 	}
 
 }

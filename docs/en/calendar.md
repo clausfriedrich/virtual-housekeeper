@@ -46,6 +46,32 @@ They need a status variable as condition, e.g. `presence.simulation on`. Entries
 All-day `TR:` entries and unknown trigger names are ignored and shown as a warning. The calendar
 overrides a change by hand: when an entry starts or ends, the trigger sets its value.
 
+### What actually happened
+
+The housekeeper never changes the times of a `TR:` entry: they stay the plan. What actually
+happened is added as lines below the entry's notes, which stay as they are. So the calendar shows
+plan and result in one place, e.g.
+
+```
+Planned by the housekeeper on 2026-12-18 18:00.
+11:03 started – ga.bewaesserung on: true, garten.regen_ausreichend off: false
+11:40 ended early: condition no longer met (garten.regen_ausreichend off) – ga.bewaesserung on: true, garten.regen_ausreichend off: true
+```
+
+The times are the actual ones, with the random scatter. Each condition is shown with the value it
+was tested against (`unknown` if there was none; the condition then counts as fulfilled). Possible lines:
+
+- `started` with the conditions, or `start failed: ...` if the value could not be set
+- `not started: condition not met (...)` with the condition that blocked it, or
+  `not started: simulation not running` for a trigger marked "only during simulation"
+- `ended early: condition no longer met (...)`, `ended early: simulation stopped` or
+  `ended early: trigger changed`
+- `ended` at the planned end; `(skipped: still held by ...)` if another trigger or camera still holds the variable
+
+Pauses are not noted. After a restart during a running entry, `started` may appear a second time.
+If the calendar cannot be written, the housekeeper tries again every minute as long as the
+entry is among the entries it reads (up to a week back); switching never waits for it.
+
 ## Planning at 18:00
 
 At 18:00 the housekeeper plans the next day: from the own times and weekdays of every calendar

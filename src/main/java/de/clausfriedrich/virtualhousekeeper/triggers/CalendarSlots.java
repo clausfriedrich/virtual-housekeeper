@@ -38,4 +38,14 @@ public interface CalendarSlots {
 	/** Called after the entries changed. */
 	void addListener(Runnable listener);
 
+	/**
+	 * Adds a line to the description of the entry, e.g. what the trigger actually did. Returns at
+	 * once; writing happens later and never changes the entry's times.
+	 *
+	 * @param uid  the entry's UID
+	 * @param line one line of text
+	 */
+	default void note(String uid, String line) {
+	}
+
 }

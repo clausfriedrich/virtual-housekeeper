@@ -53,6 +53,9 @@ import de.clausfriedrich.virtualhousekeeper.variables.VariableType;
  * The calendar is read every {@link #POLL}. At 18:00 the housekeeper plans the next day: unless it
  * has a planned marker, it creates trigger entries from the own times of the calendar triggers
  * and then the marker. If the calendar cannot be read, the entries last read stay in use.
+ * <p>
+ * What a calendar trigger actually did (started with which condition values, did not start, ended
+ * early) is added to the description of its entry ({@link #note}); the entry's times stay as planned.
  */
 public final class CalendarService implements CalendarSlots, AutoCloseable {
 
@@ -121,7 +124,10 @@ public final class CalendarService implements CalendarSlots, AutoCloseable {
 
 	private volatile String error;
 
-	private ScheduledExecutorService executor;
+	private volatile ScheduledExecutorService executor;
+
+	/** Lines still to be added to the descriptions of entries, key: UID; guarded by itself. */
+	private final Map<String, List<String>> pendingNotes = new LinkedHashMap<>();
 
 	/**
 	 * @param client {@code null} if no calendar is configured; then nothing happens
@@ -184,6 +190,7 @@ public final class CalendarService implements CalendarSlots, AutoCloseable {
 		}
 		applyDayStatus();
 		planNextDay();
+		writeNotes();
 	}
 
 	/** Days before today that are read. */
@@ -304,6 +311,111 @@ public final class CalendarService implements CalendarSlots, AutoCloseable {
 	@Override
 	public void addListener(Runnable listener) {
 		listeners.add(listener);
+	}
+
+	// --- notes on what happened ------------------------------------------------------------------
+
+	/**
+	 * Adds the line to the description of the entry, below what is there. Returns at once; the
+	 * calendar thread writes it. If writing fails, it is tried again every {@link #TICK} as long as
+	 * the entry is among the entries read.
+	 */
+	@Override
+	public void note(String uid, String line) {
+		if (client == null) {
+			return;
+		}
+		synchronized (pendingNotes) {
+			pendingNotes.computeIfAbsent(uid, k -> new ArrayList<>()).add(line);
+		}
+		ScheduledExecutorService ex = executor;
+		if (ex != null) {
+			try {
+				ex.execute(this::writeNotes);
+			}
+			catch (RuntimeException e) {
+				// shut down: the line stays pending
+			}
+		}
+	}
+
+	/** Writes the pending lines; lines that cannot be written stay for the next try. */
+	void writeNotes() {
+		Map<String, List<String>> todo;
+		synchronized (pendingNotes) {
+			if (pendingNotes.isEmpty()) {
+				return;
+			}
+			todo = new LinkedHashMap<>();
+			pendingNotes.forEach((uid, lines) -> todo.put(uid, List.copyOf(lines)));
+		}
+		boolean written = false;
+		for (Map.Entry<String, List<String>> e : todo.entrySet()) {
+			String uid = e.getKey();
+			List<String> lines = e.getValue();
+			Optional<CalendarEntry> entry = entries().stream()
+				.filter(x -> x.uid().equals(uid) && !x.recurring() && x.href() != null)
+				.findFirst();
+			if (entry.isEmpty()) {
+				log.warn("Calendar entry {} not found any more; not noted: {}", uid, lines);
+				removeNotes(uid, lines);
+				continue;
+			}
+			try {
+				appendDescription(entry.get(), lines);
+				removeNotes(uid, lines);
+				written = true;
+			}
+			catch (RuntimeException ex) {
+				log.warn("Note on calendar entry '{}' not written, next try in {} minute(s): {}", entry.get().title(),
+						TICK.toMinutes(), ex.getMessage());
+			}
+		}
+		if (written) {
+			refresh();
+		}
+	}
+
+	private void removeNotes(String uid, List<String> lines) {
+		synchronized (pendingNotes) {
+			List<String> pending = pendingNotes.get(uid);
+			if (pending != null) {
+				pending.subList(0, Math.min(lines.size(), pending.size())).clear();
+				if (pending.isEmpty()) {
+					pendingNotes.remove(uid);
+				}
+			}
+		}
+	}
+
+	/**
+	 * Adds the lines to the entry's description. On the server the entry is read as it is and only
+	 * its description is replaced, so alarms, place and a description changed meanwhile are kept.
+	 */
+	private void appendDescription(CalendarEntry entry, List<String> lines) {
+		String added = String.join("\n", lines);
+		if (client instanceof ExtraCalendarClient raw) {
+			ExtraCalendarClient.Raw current = raw.get(entry.href());
+			String description = ICal.parse(current.text(), entry.href(), current.etag(), zone)
+				.stream()
+				.filter(x -> x.uid().equals(entry.uid()))
+				.findFirst()
+				.map(CalendarEntry::description)
+				.orElse(entry.description());
+			String text = ICal.patch(current.text(), null, append(description, added), null, clock.instant(), zone);
+			raw.replace(entry.href(), text, current.etag() != null ? current.etag() : entry.etag());
+		}
+		else {
+			client.update(new CalendarEntry(entry.uid(), entry.href(), entry.etag(), entry.title(),
+					append(entry.description(), added), entry.allDay(), entry.firstDay(), entry.endDay(),
+					entry.start(), entry.end(), false));
+		}
+		log.info("Calendar entry '{}' noted: {}", entry.title(), added.replace('\n', ';'));
+	}
+
+	static String append(String description, String added) {
+		String old = description == null ? "" : description.stripTrailing();
+		return old.isEmpty() ? added : old + "\n" + added;
 	}
 
 	// --- day status ----------------------------------------------------------------------------------
