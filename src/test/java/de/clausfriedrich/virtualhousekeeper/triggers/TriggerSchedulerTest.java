@@ -461,6 +461,13 @@ class TriggerSchedulerTest {
 
 		final List<Runnable> listeners = new java.util.ArrayList<>();
 
+		final List<String> notes = new java.util.ArrayList<>();
+
+		@Override
+		public void note(String uid, String line) {
+			notes.add(uid + " " + line);
+		}
+
 		@Override
 		public List<Slot> slots(LocalDate date) {
 			return slots.stream().filter(s -> LocalDate.ofInstant(s.start(), BERLIN).equals(date)).toList();
@@ -503,6 +510,39 @@ class TriggerSchedulerTest {
 		slots.slots.addAll(List.of(initial));
 		scheduler.useCalendar(slots);
 		return slots;
+	}
+
+	@Test
+	void theEntryNotesTheStartWithTheConditionValuesAndTheEnd() {
+		triggers.save(calendarTrigger(0));
+		TestSlots slots = useSlots(slot(18, 0, 20, 0));
+		at(18, 0);
+		at(19, 0);
+		at(20, 0);
+		at(20, 30);
+		assertEquals(List.of("uid-1 18:00 started – away on: true", "uid-1 20:00 ended"), slots.notes);
+	}
+
+	@Test
+	void theEntryNotesTheConditionThatBlocksTheStart() {
+		triggers.save(calendarTrigger(0));
+		TestSlots slots = useSlots(slot(18, 0, 20, 0));
+		registry.set("away", "false", ChangeSource.ADMIN);
+		at(18, 0);
+		at(20, 0);
+		assertEquals(List.of("uid-1 18:00 not started: condition not met (away on) – away on: false"), slots.notes);
+	}
+
+	@Test
+	void theEntryNotesAnEarlyEndWithItsReason() {
+		triggers.save(calendarTrigger(0));
+		TestSlots slots = useSlots(slot(18, 0, 20, 0));
+		at(18, 0);
+		registry.set("away", "false", ChangeSource.ADMIN);
+		at(18, 40);
+		at(20, 0);
+		assertEquals(List.of("uid-1 18:00 started – away on: true",
+				"uid-1 18:40 ended early: condition no longer met (away on) – away on: false"), slots.notes);
 	}
 
 	@Test

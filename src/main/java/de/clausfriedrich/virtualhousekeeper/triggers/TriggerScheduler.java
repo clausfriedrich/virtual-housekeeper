@@ -5,6 +5,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -53,6 +54,8 @@ public final class TriggerScheduler implements AutoCloseable {
 
 	static final int TICK_SECONDS = 10;
 
+	private static final DateTimeFormatter NOTE_TIME = DateTimeFormatter.ofPattern("HH:mm");
+
 	/**
 	 * How often a window that is switched on writes its value to the CCU again, so that a CCU
 	 * program that switches the variable off after a while does not end it early.
@@ -99,6 +102,12 @@ public final class TriggerScheduler implements AutoCloseable {
 
 		/** When the value was last written (switched on or kept alive), {@code null} if not yet. */
 		Instant lastWrite;
+
+		/** Whether the start (or that it did not start) is noted in the calendar entry. */
+		boolean startNoted;
+
+		/** Whether the end is noted in the calendar entry. */
+		boolean endNoted;
 
 		PlannedWindow(DayPlanner.Window window, CalendarSlots.Slot slot) {
 			this.window = window;
@@ -316,7 +325,8 @@ public final class TriggerScheduler implements AutoCloseable {
 				// A window that is switched on right now is switched off; the new plan may switch it on again.
 				Optional<DayPlanner.Action> current = w.currentAction(now);
 				if (w.running(now) && current.isPresent() && current.get().kind().on() && allowed(w.trigger())) {
-					set(w, false, "end (trigger changed)", now);
+					String result = set(w, false, "end (trigger changed)", now);
+					noteEnd(w, now, "ended early: trigger changed", result);
 				}
 			}
 			problems.get(entry.getKey()).removeIf(p -> p.triggerId().equals(id));
@@ -448,6 +458,8 @@ public final class TriggerScheduler implements AutoCloseable {
 		w.next = Math.min(old.next, actions.size() - 1);
 		w.aborted = old.aborted;
 		w.lastWrite = old.lastWrite;
+		w.startNoted = old.startNoted;
+		w.endNoted = old.endNoted;
 		windows.get(date).add(w);
 		log.info("Calendar entry of trigger '{}' changed: the running window now ends at {}", trigger.id(), end);
 	}
@@ -523,7 +535,8 @@ public final class TriggerScheduler implements AutoCloseable {
 					execute(w, current.get(), now);
 				}
 				else if (current.get().kind().on()) {
-					set(w, false, "end (simulation stopped)", now);
+					String result = set(w, false, "end (simulation stopped)", now);
+					noteEnd(w, now, "ended early: simulation stopped", result);
 				}
 			}
 		}
@@ -539,6 +552,10 @@ public final class TriggerScheduler implements AutoCloseable {
 		}
 		if (!allowed(trigger)) {
 			record(trigger, value, kind, "skipped: simulation not running", now);
+			if (action.kind().on() && !w.startNoted) {
+				w.startNoted = true;
+				note(w, now, "not started: simulation not running" + conditionValues(trigger));
+			}
 			return;
 		}
 		if (action.kind().on()) {
@@ -548,10 +565,63 @@ public final class TriggerScheduler implements AutoCloseable {
 				w.aborted = "condition not met (" + failed + ")";
 				log.info("Trigger '{}' does not switch on: condition not met ({})", trigger.id(), failed);
 				record(trigger, value, kind, "skipped: " + w.aborted, now);
+				if (w.startNoted) {
+					noteEnd(w, now, "ended early: " + w.aborted + conditionValues(trigger), "ok");
+				}
+				else {
+					w.startNoted = true;
+					note(w, now, "not started: " + w.aborted + conditionValues(trigger));
+				}
 				return;
 			}
 		}
-		set(w, action.kind().on(), kind, now);
+		String result = set(w, action.kind().on(), kind, now);
+		if (action.kind().on() && !w.startNoted) {
+			w.startNoted = true;
+			note(w, now, (result.equals("ok") ? "started" : "start failed: " + result) + conditionValues(trigger));
+		}
+		else if (action.kind() == DayPlanner.Kind.END && w.startNoted) {
+			noteEnd(w, now, "ended", result);
+		}
+	}
+
+	/** Notes the end in the calendar entry once; a result other than ok is added. */
+	private void noteEnd(PlannedWindow w, Instant now, String text, String result) {
+		if (w.endNoted || !w.startNoted) {
+			return;
+		}
+		w.endNoted = true;
+		note(w, now, result.equals("ok") ? text : text + " (" + result + ")");
+	}
+
+	/** Adds a line with the time to the calendar entry of a calendar trigger's window. */
+	private void note(PlannedWindow w, Instant now, String text) {
+		if (w.slotUid != null) {
+			calendar.note(w.slotUid, NOTE_TIME.format(now.atZone(zone)) + " " + text);
+		}
+	}
+
+	/** The trigger's conditions with their current values, e.g. {@code ", ga.bewaesserung on: true"}. */
+	private String conditionValues(Trigger trigger) {
+		if (trigger.conditions().isEmpty()) {
+			return "";
+		}
+		List<String> parts = new ArrayList<>();
+		for (Condition c : trigger.conditions()) {
+			parts.add(c + ": " + currentValue(c));
+		}
+		return " – " + String.join(", ", parts);
+	}
+
+	/** The value a condition is tested against right now, {@code unknown} if there is none. */
+	private String currentValue(Condition c) {
+		if (c.historian()) {
+			return conditionValues.statistic(c.historianId(), c.statistic(), c.hours())
+				.map(java.math.BigDecimal::toPlainString)
+				.orElse("unknown");
+		}
+		String value = registry.get(c.variable()).map(v -> v.value().value()).orElse(null);
+		return value == null || value.isBlank() ? "unknown" : value;
 	}
 
 	/**
@@ -573,7 +643,8 @@ public final class TriggerScheduler implements AutoCloseable {
 				if (failed != null) {
 					w.aborted = "condition no longer met (" + failed + ")";
 					log.info("Trigger '{}' ends early: condition no longer met ({})", w.trigger().id(), failed);
-					set(w, false, "end (" + w.aborted + ")", now);
+					String result = set(w, false, "end (" + w.aborted + ")", now);
+					noteEnd(w, now, "ended early: " + w.aborted + conditionValues(w.trigger()), result);
 				}
 			}
 		}
@@ -664,10 +735,11 @@ public final class TriggerScheduler implements AutoCloseable {
 	}
 
 	/**
-	 * Sets the value ({@code on}) or the end value. The shared hold rule applies: setting the value
+	 * Sets the value ({@code on}) or the end value and returns the result as recorded ({@code ok},
+	 * {@code skipped: ...} or {@code error: ...}). The shared hold rule applies: setting the value
 	 * holds the variable, the end value is set only when no other trigger or camera still holds it.
 	 */
-	private void set(PlannedWindow w, boolean on, String kind, Instant now) {
+	private String set(PlannedWindow w, boolean on, String kind, Instant now) {
 		Trigger trigger = w.trigger();
 		String value = on ? trigger.value() : trigger.endValue();
 		VariableHolds holds = registry.holds();
@@ -679,8 +751,9 @@ public final class TriggerScheduler implements AutoCloseable {
 			List<String> others = holds.holders(trigger.variable());
 			log.info("Trigger '{}' ({}) leaves '{}' as it is: still held by {}", trigger.id(), kind,
 					trigger.variable(), others);
-			record(trigger, value, kind, "skipped: still held by " + String.join(", ", others), now);
-			return;
+			String result = "skipped: still held by " + String.join(", ", others);
+			record(trigger, value, kind, result, now);
+			return result;
 		}
 		try {
 			if (on) {
@@ -693,11 +766,14 @@ public final class TriggerScheduler implements AutoCloseable {
 			}
 			log.info("Trigger '{}' ({}) set '{}' to {}", trigger.id(), kind, trigger.variable(), value);
 			record(trigger, value, kind, "ok", now);
+			return "ok";
 		}
 		catch (RuntimeException e) {
 			log.warn("Trigger '{}' ({}) could not set '{}': {}", trigger.id(), kind, trigger.variable(),
 					e.getMessage());
-			record(trigger, value, kind, "error: " + e.getMessage(), now);
+			String result = "error: " + e.getMessage();
+			record(trigger, value, kind, result, now);
+			return result;
 		}
 	}
 
