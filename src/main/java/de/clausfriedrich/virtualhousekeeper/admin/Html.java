@@ -103,16 +103,39 @@ final class Html {
 			svg.chart .bar{fill:var(--pico-primary);opacity:.85}
 			svg.chart .base{stroke:var(--pico-muted-border-color);stroke-width:1;vector-effect:non-scaling-stroke}
 			svg.chart .day{stroke:var(--pico-muted-border-color);stroke-width:1;stroke-dasharray:2 3;vector-effect:non-scaling-stroke}
-			button,[role=button],input,select,textarea{transition:background-color .15s,border-color .15s,box-shadow .15s}
-			@media (max-width:576px){
-			.tiles{grid-template-columns:repeat(2,minmax(0,1fr));gap:.6rem}
-			.tiles>article{padding:.8rem .85rem;border-radius:.85rem}
-			.tiles h3{font-size:.68rem;letter-spacing:.04em}
-			.tiles h3 .icon{width:.95rem;height:.95rem;padding:.3rem}
-			.tiles .big{font-size:1.45rem}
-			.tiles small{font-size:.75rem;line-height:1.3;display:block}
-			.tiles svg.chart{height:3.25rem}}
-			@media (prefers-reduced-motion:reduce){*{transition:none!important}.tiles>article:hover{transform:none}}""";
+			.cal{display:grid;grid-template-columns:3rem repeat(3,minmax(0,1fr));column-gap:.4rem;row-gap:.3rem;margin-bottom:1rem;font-size:.85rem}
+			.cal-head{text-align:center;padding:.4rem .2rem;border-radius:var(--pico-border-radius);background:var(--pico-card-background-color);box-shadow:var(--pico-card-box-shadow)}
+			.cal-head strong,.cal-head small{display:block}.cal-head small{color:var(--pico-muted-color)}
+			.cal-head.today{background:var(--pico-primary-background);color:var(--pico-primary-inverse)}
+			.cal-head.today small{color:inherit;opacity:.85}
+			.cal-label{font-size:.75rem;color:var(--pico-muted-color);text-align:right;align-self:center}
+			.cal-allday{display:flex;flex-direction:column;gap:.2rem;min-width:0}
+			.cal-allday .cal-entry{display:block;padding:.15rem .4rem}
+			.cal-hours{position:relative}
+			.cal-hours span{position:absolute;right:.2rem;transform:translateY(-50%);font-size:.7rem;color:var(--pico-muted-color)}
+			.cal-hours span:first-child{transform:none}
+			.cal-day{position:relative;border:1px solid var(--pico-muted-border-color);border-radius:var(--pico-border-radius);background-image:linear-gradient(to bottom,rgba(128,128,128,.25) 1px,transparent 1px);background-size:100% 2.6rem;background-repeat:repeat-y;overflow:hidden}
+			.cal-day.today{border-color:var(--pico-primary)}
+			.cal-day .cal-entry{position:absolute;padding:.1rem .3rem;box-sizing:border-box;border-left-width:3px;line-height:1.2}
+			.cal-entry{border-radius:.3rem;border:1px solid;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.8rem}
+			.cal-day .cal-entry{white-space:normal;overflow-wrap:normal;min-height:1.35rem}
+			.cal-entry small{font-size:.7rem;opacity:.8}
+			.cal-entry.trigger{background:#e3f2fd;border-color:#1e88e5;color:#0d47a1}
+			.cal-entry.status{background:#e8f5e9;border-color:#43a047;color:#1b5e20}
+			.cal-entry.planned{background:#f3e5f5;border-color:#8e24aa;color:#4a148c}
+			.cal-entry.info{background:#eceff1;border-color:#90a4ae;color:#37474f}
+			.cal-entry.ignored{background:#fff4e5;border-color:#f9a825;color:#8a4b00}
+			@media (prefers-color-scheme:dark){
+			.cal-entry.trigger{background:#0d2a45;border-color:#64b5f6;color:#bbdefb}
+			.cal-entry.status{background:#16331a;border-color:#81c784;color:#c8e6c9}
+			.cal-entry.planned{background:#2e1736;border-color:#ce93d8;color:#e1bee7}
+			.cal-entry.info{background:#263238;border-color:#78909c;color:#cfd8dc}
+			.cal-entry.ignored{background:#3e2a10;border-color:#ffb74d;color:#ffcc80}}
+			.cal-now{position:absolute;left:0;right:0;border-top:2px solid #e53935;z-index:2}
+			.cal-now::before{content:"";position:absolute;left:-1px;top:-5px;width:8px;height:8px;border-radius:50%;background:#e53935}
+			.cal-legend{display:flex;gap:.5rem;flex-wrap:wrap;margin:-.4rem 0 1rem 3.4rem}
+			.cal-legend .cal-entry{padding:0 .4rem;font-size:.75rem}
+			@media (max-width:768px){.cal{grid-template-columns:2.4rem repeat(3,minmax(0,1fr));column-gap:.2rem;font-size:.8rem}.cal-legend{margin-left:0}}""";
 
 	/** The pages of the admin menu, in this order. */
 	private static final List<String[]> MENU = List.of(new String[] { "/", "Overview", "layout-dashboard" },
