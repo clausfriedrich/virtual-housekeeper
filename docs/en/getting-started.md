@@ -10,7 +10,7 @@ important ones:
 | `ADMIN_PASSWORD` | Password of the admin pages (at least 12 characters) |
 | `MCP_AUTH_TOKEN` | Token for Claude over HTTP (at least 32 characters) |
 | `CCU_URL`, `CCU_USER`, `CCU_PASSWORD` | Connection to the CCU |
-| `LOCATION_LATITUDE`, `LOCATION_LONGITUDE` | Location for sunrise, sunset and the weather |
+| `LOCATION_LATITUDE`, `LOCATION_LONGITUDE` | Location for sunrise, sunset, the moon and the weather |
 | `TZ` | Time zone, e.g. `Europe/Berlin` |
 
 Optional: `HISTORIAN_MCP_URL` (values from the CCU-Historian), `CALENDAR_USER`,

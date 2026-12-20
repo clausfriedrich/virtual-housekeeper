@@ -42,6 +42,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import de.clausfriedrich.virtualhousekeeper.VirtualHousekeeperServer.Housekeeper;
+import de.clausfriedrich.virtualhousekeeper.astro.Location;
 import de.clausfriedrich.virtualhousekeeper.events.EventLog;
 import de.clausfriedrich.virtualhousekeeper.events.EventLogReader;
 import de.clausfriedrich.virtualhousekeeper.ccu.CcuStatus;
@@ -140,7 +141,8 @@ class AdminServerTest {
 		server = AdminServer.start(config, "virtual-housekeeper", "1.2.3", new Housekeeper(registry, triggers,
 				new TriggerScheduler(registry, triggers, date -> Optional.empty(), Clock.systemUTC(), zone,
 						new Random(1)),
-				zone, CCU, dataDir.resolve("logs")));
+				zone, CCU, dataDir.resolve("logs"), null, null, false, null, null, null, null, null, null, null, null,
+				null, new Location(52.52, 13.405)));
 		httpsBase = "https://127.0.0.1:" + server.httpsPort();
 
 		KeyStore trustStore = KeyStore.getInstance("PKCS12");
@@ -296,6 +298,10 @@ class AdminServerTest {
 		assertTrue(body.contains("<h3><span>Simulation</span>"), body);
 		assertTrue(body.contains("<h3><span>Weather forecast</span>"), body);
 		assertTrue(body.contains("<h3><span>Weather station</span>"), body);
+		assertTrue(body.contains("<div class=\"astro\"><small class=\"muted\">Sun <span title=\"rise\">↑ "), body);
+		assertTrue(body.contains("<small class=\"muted\">Moon <span title=\"rise\">↑ "), body);
+		assertTrue(body.matches("(?s).*(New moon|Waxing crescent|First quarter|Waxing gibbous|Full moon|Waning gibbous"
+				+ "|Last quarter|Waning crescent) · \\d{1,3}&nbsp;%</small>.*"), body);
 		assertTrue(body.contains("<h2>Today's plan</h2>"), body);
 		assertTrue(body.contains("<h2>Warnings</h2>"), body);
 		assertTrue(body.contains("href=\"/help\""), body);
