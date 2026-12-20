@@ -626,6 +626,65 @@ class AdminServerTest {
 	}
 
 	@Test
+	void triggersMarkedForTheOverviewCanBeSwitchedThereWhenAllowed() throws Exception {
+		HttpClient anonymous = browser();
+		assertEquals(303, post(anonymous, httpsBase + OverviewTriggerServlet.PATH, "id=hall&active=false").statusCode());
+		assertEquals("/login", location(post(anonymous, httpsBase + OverviewTriggerServlet.PATH, "id=hall&active=false")));
+
+		HttpClient client = browser();
+		login(client, USER, PASSWORD);
+		if (!registry.isCustom("light.hall")) {
+			assertEquals(303, post(client, httpsBase + "/variables",
+					"action=create&key=light.hall&group=Light&type=boolean&visibility=public").statusCode());
+		}
+		String form = "action=save&id=&name=Hall+basic&active=on&day%3AMONDAY=on&variable=light.hall&value=true"
+				+ "&endValue=&startKind=time&startTime=18%3A00&startOffset=0&startRandom=0"
+				+ "&endKind=time&endTime=22%3A30&endOffset=0&endRandom=0&minOn=20&maxOn=60&minPause=5&maxPause=15";
+		assertEquals(303, post(client, httpsBase + "/triggers", form + "&onOverview=on").statusCode());
+		assertTrue(get(client, httpsBase + "/triggers?edit=hall-basic").body()
+			.contains("name=\"onOverview\" checked"));
+		assertEquals(303, post(client, httpsBase + "/triggers", form.replace("Hall+basic", "Hall+other")).statusCode());
+		try {
+			// switched off in the settings: no section, no switching
+			assertFalse(get(client, httpsBase + "/").body().contains("<h2>Triggers</h2>"));
+			assertEquals(403, post(client, httpsBase + OverviewTriggerServlet.PATH, "id=hall-basic&active=false")
+				.statusCode());
+
+			assertEquals(303, post(client, httpsBase + "/settings", "overviewTriggerSwitches=on").statusCode());
+			assertTrue(registry.global().overviewTriggerSwitches());
+			assertTrue(get(client, httpsBase + "/settings").body().contains("name=\"overviewTriggerSwitches\" checked"));
+			String body = get(client, httpsBase + "/").body();
+			assertTrue(body.contains("<h2>Triggers</h2>"), body);
+			assertTrue(body.contains("Hall basic"), body);
+			assertFalse(body.contains("Hall other"), "only marked triggers");
+			assertTrue(body.contains("Switch off"), body);
+			assertFalse(get(browser(), httpsBase + "/").body().contains("<h2>Triggers</h2>"), "not without login");
+
+			HttpResponse<String> off = post(client, httpsBase + OverviewTriggerServlet.PATH, "id=hall-basic&active=false");
+			assertEquals(303, off.statusCode());
+			assertEquals("/", location(off));
+			body = get(client, httpsBase + "/").body();
+			assertTrue(body.contains("Inactive") && body.contains("Switch on"), body);
+			assertTrue(get(client, httpsBase + "/triggers").body().contains("Hall basic</a> <span class=\"muted\">(inactive)"));
+
+			assertEquals(303, post(client, httpsBase + OverviewTriggerServlet.PATH, "id=hall-basic&active=true").statusCode());
+			assertTrue(get(client, httpsBase + "/").body().contains("Switch off"));
+
+			assertEquals(404, post(client, httpsBase + OverviewTriggerServlet.PATH, "id=hall-other&active=false")
+				.statusCode(), "not marked for the overview");
+			assertEquals(404, post(client, httpsBase + OverviewTriggerServlet.PATH, "id=unknown&active=false")
+				.statusCode());
+			assertEquals(400, post(client, httpsBase + OverviewTriggerServlet.PATH, "id=hall-basic&active=maybe")
+				.statusCode());
+		}
+		finally {
+			post(client, httpsBase + "/settings", "");
+			post(client, httpsBase + "/triggers", "action=delete&id=hall-basic");
+			post(client, httpsBase + "/triggers", "action=delete&id=hall-other");
+		}
+	}
+
+	@Test
 	void pagesShowTheCcuState() throws Exception {
 		HttpClient client = browser();
 		login(client, USER, PASSWORD);

@@ -56,7 +56,9 @@ public final class ConfigStore {
 						GlobalSettings.DEFAULT.mcpMayChangeConfiguration(), configFile),
 				JsonFiles.string(global, "timeZone", configFile),
 				JsonFiles.bool(global, "mcpMayReadLogs", GlobalSettings.DEFAULT.mcpMayReadLogs(), configFile),
-				instant(JsonFiles.string(global, "aiWriteUntil", configFile)));
+				instant(JsonFiles.string(global, "aiWriteUntil", configFile)),
+				JsonFiles.bool(global, "overviewTriggerSwitches", GlobalSettings.DEFAULT.overviewTriggerSwitches(),
+						configFile));
 		Map<String, VariableSettings> variables = new LinkedHashMap<>();
 		Map<String, Object> vars = JsonFiles.object(root, "variables", configFile);
 		for (String key : vars.keySet()) {
@@ -118,6 +120,7 @@ public final class ConfigStore {
 		global.put("mcpMayChangeConfiguration", config.global().mcpMayChangeConfiguration());
 		putIfNotNull(global, "timeZone", config.global().timeZone());
 		global.put("mcpMayReadLogs", config.global().mcpMayReadLogs());
+		global.put("overviewTriggerSwitches", config.global().overviewTriggerSwitches());
 		if (config.global().aiWriteUntil() != null) {
 			global.put("aiWriteUntil", config.global().aiWriteUntil().toString());
 		}

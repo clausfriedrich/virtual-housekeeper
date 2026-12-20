@@ -159,7 +159,9 @@ Cloudflare Tunnel or any other way to the internet (see
 
 - **Overview** (`/`, no login): tiles for presence (`presence.home` if such a variable exists,
   and today's day status from the calendar, shown side by side), the simulation, the weather
-  forecast of today and the weather station; below them today's upcoming switching times of public
+  forecast of today and the weather station; for logged-in users the triggers marked "Can be
+  switched on the overview" with a button to set them active or inactive (only while "Trigger
+  switches on the overview" is on in the settings, POST `/overview/trigger`); below them today's upcoming switching times of public
   variables and the warnings (parts of `/status` that are not ok, CCU warnings). Then the public variables, one table per group, with value, unit,
   state towards the CCU ("in sync", "not in sync", "error") and description. On top: "The CCU is
   not reachable" and the newest 10 CCU warnings about public variables. Admin and secret

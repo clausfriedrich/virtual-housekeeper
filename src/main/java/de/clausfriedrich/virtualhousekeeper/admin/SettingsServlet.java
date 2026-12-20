@@ -95,7 +95,8 @@ class SettingsServlet extends HttpServlet {
 		// without MCP access the write access ends, so that switching MCP on again does not revive it
 		GlobalSettings settings = new GlobalSettings(mcpEnabled,
 				request.getParameter("mcpMayChangeConfiguration") != null, timeZone,
-				request.getParameter("mcpMayReadLogs") != null, mcpEnabled ? old.aiWriteUntil() : null);
+				request.getParameter("mcpMayReadLogs") != null, mcpEnabled ? old.aiWriteUntil() : null,
+				request.getParameter("overviewTriggerSwitches") != null);
 		try {
 			registry.updateGlobal(settings);
 		}
@@ -206,6 +207,12 @@ class SettingsServlet extends HttpServlet {
 				<p class="muted">The tool get_logs reads the operations log, the event log and the raw camera \
 				log, so that errors can be discussed with the AI. Read-only; needs the first switch as well.</p>
 				%s
+				<h2>Overview</h2>
+				<label class="check"><input type="checkbox" name="overviewTriggerSwitches"%s> \
+				Trigger switches on the overview</label>
+				<p class="muted">On: logged-in users see the triggers marked "Can be switched on the overview" \
+				on the overview and can set them active or inactive there. An active trigger then runs as usual \
+				by its times and conditions.</p>
 				<h2>Time zone</h2>
 				<label for="timeZone">Time zone of the triggers, the pages and the log files</label>
 				<input id="timeZone" name="timeZone" value="%s" placeholder="e.g. Europe/Berlin">
@@ -215,7 +222,7 @@ class SettingsServlet extends HttpServlet {
 				</form>""".formatted(Html.nav(AdminFilter.loggedInUser(request)), Html.message("ok", ok),
 				Html.message("error", error), aiWriteSection(), PATH, Html.checked(global.mcpEnabled()),
 				Html.checked(global.mcpMayChangeConfiguration()), Html.checked(global.mcpMayReadLogs()),
-				calendarFields(entered), Html.escape(timeZoneField == null ? "" : timeZoneField),
+				calendarFields(entered), Html.checked(global.overviewTriggerSwitches()), Html.escape(timeZoneField == null ? "" : timeZoneField),
 				Html.escape(zone.getId()), pending));
 	}
 

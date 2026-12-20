@@ -29,10 +29,12 @@ import java.util.stream.Collectors;
  * @param calendar             a calendar trigger: it switches only at the times of its calendar
  *                             entries {@code TR: <name>}; its own times and weekdays are the
  *                             standard from which the housekeeper plans the next day at 18:00
+ * @param onOverview           a logged-in user may switch the trigger active and inactive on the
+ *                             overview, while the admin allows that in the settings
  */
 public record Trigger(String id, String name, boolean active, boolean aiMayEdit, boolean onlyDuringSimulation,
 		Set<DayOfWeek> weekdays, String variable, String value, String endValue, TimePoint start, TimePoint end,
-		Pauses pauses, List<Condition> conditions, boolean calendar) {
+		Pauses pauses, List<Condition> conditions, boolean calendar, boolean onOverview) {
 
 	private static final Pattern ID = Pattern.compile("[a-z0-9]+(-[a-z0-9]+)*");
 
@@ -65,6 +67,14 @@ public record Trigger(String id, String name, boolean active, boolean aiMayEdit,
 		conditions = conditions == null ? List.of() : List.copyOf(conditions);
 	}
 
+	/** A trigger that cannot be switched on the overview. */
+	public Trigger(String id, String name, boolean active, boolean aiMayEdit, boolean onlyDuringSimulation,
+			Set<DayOfWeek> weekdays, String variable, String value, String endValue, TimePoint start, TimePoint end,
+			Pauses pauses, List<Condition> conditions, boolean calendar) {
+		this(id, name, active, aiMayEdit, onlyDuringSimulation, weekdays, variable, value, endValue, start, end, pauses,
+				conditions, calendar, false);
+	}
+
 	/** A trigger without conditions. */
 	public Trigger(String id, String name, boolean active, boolean aiMayEdit, boolean onlyDuringSimulation,
 			Set<DayOfWeek> weekdays, String variable, String value, String endValue, TimePoint start, TimePoint end,
@@ -84,7 +94,13 @@ public record Trigger(String id, String name, boolean active, boolean aiMayEdit,
 	/** The same trigger with other start and end, e.g. the times of a calendar entry. */
 	public Trigger withTimes(TimePoint newStart, TimePoint newEnd, Set<DayOfWeek> newWeekdays) {
 		return new Trigger(id, name, active, aiMayEdit, onlyDuringSimulation, newWeekdays, variable, value, endValue,
-				newStart, newEnd, pauses, conditions, calendar);
+				newStart, newEnd, pauses, conditions, calendar, onOverview);
+	}
+
+	/** The same trigger switched active or inactive. */
+	public Trigger withActive(boolean newActive) {
+		return new Trigger(id, name, newActive, aiMayEdit, onlyDuringSimulation, weekdays, variable, value, endValue,
+				start, end, pauses, conditions, calendar, onOverview);
 	}
 
 	/** Whether the window depends on sunrise or sunset. */

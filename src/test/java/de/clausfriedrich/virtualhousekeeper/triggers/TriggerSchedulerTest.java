@@ -209,6 +209,32 @@ class TriggerSchedulerTest {
 	}
 
 	@Test
+	void switchingATriggerInactiveAndActiveInsideItsWindowFollowsAtOnce() {
+		triggers.save(window(18, 22, false));
+		at(19, 0);
+		assertEquals("true", light());
+
+		triggers.save(triggers.get("light").orElseThrow().withActive(false));
+		assertEquals("false", light(), "switched inactive, the running window ends");
+		at(20, 0);
+		assertEquals("false", light());
+
+		triggers.save(triggers.get("light").orElseThrow().withActive(true));
+		assertEquals("true", light(), "switched active, the running window switches on again");
+		at(22, 0);
+		assertEquals("false", light(), "and ends as usual");
+	}
+
+	@Test
+	void theOverviewMarkIsStored() {
+		Trigger t = window(18, 22, false);
+		triggers.save(new Trigger(t.id(), t.name(), t.active(), t.aiMayEdit(), t.onlyDuringSimulation(), t.weekdays(),
+				t.variable(), t.value(), t.endValue(), t.start(), t.end(), t.pauses(), t.conditions(), false, true));
+		assertTrue(TriggerRepository.open(dataDir, registry).get("light").orElseThrow().onOverview());
+		assertTrue(triggers.get("light").orElseThrow().withActive(false).onOverview());
+	}
+
+	@Test
 	void deletingARunningTriggerSwitchesItOff() {
 		triggers.save(window(18, 22, false));
 		at(19, 0);

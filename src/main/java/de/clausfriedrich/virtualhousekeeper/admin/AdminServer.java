@@ -153,6 +153,8 @@ public final class AdminServer implements AutoCloseable {
 		context.addServlet(new ServletHolder(new LogoutServlet()), "/logout");
 		// "" maps exactly the root "/"; any other path is answered with 404
 		context.addServlet(new ServletHolder(new OverviewServlet(serverName, housekeeper, status)), "");
+		context.addServlet(new ServletHolder(new OverviewTriggerServlet(registry, housekeeper.triggers())),
+				OverviewTriggerServlet.PATH);
 		context.addServlet(new ServletHolder(new StartPageServlet(serverName, version, registry, housekeeper.ccu())),
 				StartPageServlet.PATH);
 		context.addServlet(new ServletHolder(new VariablesServlet(serverName, registry, housekeeper.ccu())), VariablesServlet.PATH);

@@ -10,6 +10,9 @@ The overview (`/`) is readable without login, in the home network only. On top i
 - **Weather forecast:** rain, temperatures and weather of today from Open-Meteo.
 - **Weather station:** today's measured rain, if a station variable is set.
 
+For logged-in users, a section **Triggers** follows with the triggers that may be switched there
+(see [Presence simulation](presence-simulation.md#switching-triggers-on-the-overview)).
+
 Below: the trend tiles, the calendar of yesterday, today and tomorrow, today's plan with the
 upcoming switching times, the warnings and the public variables. The page reloads every 10 seconds.
 
