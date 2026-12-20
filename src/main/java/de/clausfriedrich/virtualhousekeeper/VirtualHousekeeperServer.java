@@ -123,12 +123,24 @@ public final class VirtualHousekeeperServer {
 	 * @param mailConfig     reading mails, {@code null} if not configured
 	 * @param mailStore      the inbox, {@code null} if mail is not configured
 	 * @param contactDates   birthdays and anniversaries of the contacts, {@code null} if not configured
+	 * @param location       for sun and moon times on the overview, {@code null} if not configured
 	 */
 	public record Housekeeper(VariableRegistry registry, TriggerRepository triggers, TriggerScheduler scheduler,
 			ZoneId zone, CcuStatus ccu, Path logDirectory, CameraRepository cameras, CameraPipeline cameraPipeline,
 			boolean webhookEnabled, WebhookActivity webhookActivity, HistorianStatistics historian,
 			CalendarService calendar, WeatherService weather, TrendService trends, ExtraCalendars extraCalendars,
-			MailConfig mailConfig, MailStore mailStore, ContactDates contactDates) {
+			MailConfig mailConfig, MailStore mailStore, ContactDates contactDates, Location location) {
+
+		/** Without the location (no sun and moon times on the overview). */
+		public Housekeeper(VariableRegistry registry, TriggerRepository triggers, TriggerScheduler scheduler,
+				ZoneId zone, CcuStatus ccu, Path logDirectory, CameraRepository cameras, CameraPipeline cameraPipeline,
+				boolean webhookEnabled, WebhookActivity webhookActivity, HistorianStatistics historian,
+				CalendarService calendar, WeatherService weather, TrendService trends, ExtraCalendars extraCalendars,
+				MailConfig mailConfig, MailStore mailStore, ContactDates contactDates) {
+			this(registry, triggers, scheduler, zone, ccu, logDirectory, cameras, cameraPipeline, webhookEnabled,
+					webhookActivity, historian, calendar, weather, trends, extraCalendars, mailConfig, mailStore,
+					contactDates, null);
+		}
 
 		/** Without the contacts. */
 		public Housekeeper(VariableRegistry registry, TriggerRepository triggers, TriggerScheduler scheduler,
@@ -313,7 +325,8 @@ public final class VirtualHousekeeperServer {
 					mailConfig.enabled() ? new ImapMailStore(mailConfig) : null,
 					contactsConfig.enabled()
 							? new ContactDates(new HttpCardDavClient(contactsConfig), Clock.systemUTC(), zone.zone())
-							: null);
+							: null,
+					location.orElse(null));
 		}
 		catch (RuntimeException e) {
 			log.error("Cannot load the configuration from {}: {}", adminConfig.dataDir(),

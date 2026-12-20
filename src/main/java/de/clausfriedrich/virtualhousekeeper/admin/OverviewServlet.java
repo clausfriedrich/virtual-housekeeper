@@ -5,16 +5,23 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.stream.Collectors;
 
 import de.clausfriedrich.virtualhousekeeper.VirtualHousekeeperServer.Housekeeper;
+import de.clausfriedrich.virtualhousekeeper.astro.Location;
+import de.clausfriedrich.virtualhousekeeper.astro.MoonCalculator;
+import de.clausfriedrich.virtualhousekeeper.astro.MoonTimes;
+import de.clausfriedrich.virtualhousekeeper.astro.SunCalculator;
+import de.clausfriedrich.virtualhousekeeper.astro.SunTimes;
 import de.clausfriedrich.virtualhousekeeper.ccu.CcuStatus;
 import de.clausfriedrich.virtualhousekeeper.ccu.CcuSync;
 import de.clausfriedrich.virtualhousekeeper.triggers.TriggerScheduler;
@@ -34,7 +41,8 @@ import jakarta.servlet.http.HttpServletResponse;
 /**
  * {@code GET /}: overview readable without login, meant for the home network only (never route
  * this port through the Cloudflare Tunnel). On top tiles for presence, simulation, weather
- * forecast and weather station, below them the trend tiles (configured on {@code /trends}), the
+ * forecast and weather station, for logged-in users the trigger switches ({@link OverviewTriggerServlet}),
+ * below them the trend tiles (configured on {@code /trends}), the
  * calendar of yesterday, today and tomorrow (controlling calendar only), then today's plan (public variables only), the warnings, the
  * public variables grouped with their state towards the CCU, at the bottom the state of the parts
  * (as {@code /status}). Reloads itself every {@value #REFRESH_SECONDS} seconds. Links to the admin login.
@@ -92,11 +100,12 @@ class OverviewServlet extends HttpServlet {
 		Html.send(response, HttpServletResponse.SC_OK, serverName + " – Overview", """
 				<h1 class="brand-title">%s%s</h1>
 				%s
-				%s%s
+				%s%s%s
 				%s
 				%s
 				%s%s
-				%s""".formatted(Icons.svg("house"), Html.escape(serverName), account, tiles(), TrendTiles.section(housekeeper.trends(), zone),
+				%s""".formatted(Icons.svg("house"), Html.escape(serverName), account, tiles(),
+				OverviewTriggerServlet.section(user, registry, housekeeper.triggers()), TrendTiles.section(housekeeper.trends(), zone),
 				CalendarDays.section(housekeeper.calendar(), Instant.now(), zone), dayPlan(), warnings(visible),
 				variables(visible), system()), true, REFRESH_SECONDS);
 	}
@@ -128,16 +137,44 @@ class OverviewServlet extends HttpServlet {
 		WeatherService weather = housekeeper.weather();
 		WeatherService.Status s = weather == null ? null : weather.status();
 		Forecast.Day day = s == null || s.forecast() == null ? null : s.forecast().day(today);
+		String big;
+		String text;
 		if (day == null) {
-			return tile("Weather forecast", "cloud-sun", Html.dot("off") + "–",
-					s != null && s.error() != null ? "Open-Meteo not readable" : "No forecast");
+			big = Html.dot("off") + "–";
+			text = s != null && s.error() != null ? "Open-Meteo not readable" : "No forecast";
 		}
-		String temps = (day.minC() == null ? "–" : number(day.minC())) + " / "
-				+ (day.maxC() == null ? "–" : number(day.maxC())) + " °C";
-		String rain = day.rainMm() == null ? "rain unknown" : number(day.rainMm()) + " mm rain";
-		String code = Forecast.describe(day.weatherCode());
-		return tile("Weather forecast", "cloud-sun", Html.escape(temps),
-				(code.isEmpty() ? "" : code + " · ") + rain + " today");
+		else {
+			big = "<span class=\"lbl\">Min</span>" + Html.escape(degrees(day.minC()))
+					+ " <span class=\"lbl\">Max</span>" + Html.escape(degrees(day.maxC()));
+			String rain = day.rainMm() == null ? "rain unknown" : number(day.rainMm()) + " mm rain";
+			String code = Forecast.describe(day.weatherCode());
+			text = (code.isEmpty() ? "" : code + " · ") + rain + " today";
+		}
+		return "<article>" + Html.tileHead("Weather forecast", "cloud-sun") + "<span class=\"big\">" + big
+				+ "</span><small class=\"muted\">" + Html.escape(text) + "</small>" + astro(today) + "</article>\n";
+	}
+
+	private static String degrees(BigDecimal celsius) {
+		return celsius == null ? "–" : number(celsius) + "°";
+	}
+
+	/** Sunrise, sunset, moonrise, moonset and moon phase of today; empty without a location. */
+	private String astro(LocalDate today) {
+		Location location = housekeeper.location();
+		if (location == null) {
+			return "";
+		}
+		SunTimes sun = new SunCalculator(location).calculate(today, zone);
+		MoonTimes moon = new MoonCalculator(location).calculate(today, zone, Instant.now());
+		return "<div class=\"astro\"><small class=\"muted\">Sun " + riseSet(sun.sunrise(), sun.sunset())
+				+ "</small><small class=\"muted\">Moon " + riseSet(moon.moonrise(), moon.moonset())
+				+ "</small><small class=\"muted\">" + moon.phase().symbol() + " "
+				+ Html.escape(moon.phase().name()) + " · " + moon.phase().percent() + "&nbsp;%</small></div>";
+	}
+
+	private String riseSet(Optional<ZonedDateTime> rise, Optional<ZonedDateTime> set) {
+		return "<span title=\"rise\">↑ " + rise.map(t -> HOUR.format(t)).orElse("–")
+				+ "</span> · <span title=\"set\">↓ " + set.map(t -> HOUR.format(t)).orElse("–") + "</span>";
 	}
 
 	private String stationTile() {

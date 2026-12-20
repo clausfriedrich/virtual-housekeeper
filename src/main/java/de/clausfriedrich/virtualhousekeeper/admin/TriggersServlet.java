@@ -65,7 +65,8 @@ class TriggersServlet extends HttpServlet {
 					t.end().duration() ? text(t.end().offsetMinutes()) : "60", text(t.end().randomMinutes()), p != null, p == null ? "20" : text(p.minOnMinutes()),
 					p == null ? "60" : text(p.maxOnMinutes()), p == null ? "5" : text(p.minPauseMinutes()),
 					p == null ? "15" : text(p.maxPauseMinutes()),
-					String.join("\n", t.conditions().stream().map(Condition::toString).toList()), t.calendar());
+					String.join("\n", t.conditions().stream().map(Condition::toString).toList()), t.calendar(),
+					t.onOverview());
 		}
 
 		static Form of(HttpServletRequest r) {
@@ -82,7 +83,7 @@ class TriggersServlet extends HttpServlet {
 					p(r, "endDuration"), p(r, "endRandom"), r.getParameter("pauses") != null, p(r, "minOn"), p(r, "maxOn"),
 					p(r, "minPause"), p(r, "maxPause"), withHistorianCondition(p(r, "conditions"), p(r, "hcPoint"),
 							p(r, "hcStatistic"), p(r, "hcHours"), p(r, "hcOperator"), p(r, "hcValue")),
-					r.getParameter("calendar") != null);
+					r.getParameter("calendar") != null, r.getParameter("onOverview") != null);
 		}
 
 		/**
@@ -115,7 +116,7 @@ class TriggersServlet extends HttpServlet {
 					timePoint("end", endKind, endTime, "duration".equals(endKind) ? endDuration : endOffset, endRandom),
 					pauses ? new Pauses(number("shortest on phase", minOn), number("longest on phase", maxOn),
 							number("shortest pause", minPause), number("longest pause", maxPause)) : null,
-					Condition.parseLines(conditions), calendar);
+					Condition.parseLines(conditions), calendar, onOverview);
 		}
 
 		/** For the end with kind {@code duration}, {@code offset} is the duration. */
@@ -347,6 +348,9 @@ class TriggersServlet extends HttpServlet {
 				<code>presence.simulation on</code>. Its own times and weekdays below are the standard from which the \
 				housekeeper plans the next day at 18:00; offset, random scatter, pauses and conditions also apply \
 				to the times of an entry. Without an entry it rests.</p>
+				<label class="check"><input type="checkbox" name="onOverview"%s> \
+				Can be switched on the overview: logged-in users may set it active or inactive there</label>
+				<p class="muted">Only while "Trigger switches on the overview" is on in the Settings.</p>
 				<label class="check"><input type="checkbox" name="aiMayEdit"%s> \
 				The AI may edit times and values (stored for later; no MCP tool edits triggers yet)</label>
 				<fieldset><legend>Weekdays (the day the window starts)</legend><div class="row">%s</div></fieldset>
@@ -378,7 +382,8 @@ class TriggersServlet extends HttpServlet {
 				</form>
 				%s""".formatted(existing ? "Edit trigger " + Html.escape(f.name()) : "New trigger", PATH,
 				Html.escape(f.id()), Html.escape(f.name()), Html.checked(f.active()),
-				Html.checked(f.onlyDuringSimulation()), Html.checked(f.calendar()), Html.checked(f.aiMayEdit()), days,
+				Html.checked(f.onlyDuringSimulation()), Html.checked(f.calendar()), Html.checked(f.onOverview()),
+				Html.checked(f.aiMayEdit()), days,
 				variables,
 				Html.escape(f.value()), Html.escape(f.endValue()),
 				timeFields("start", "Start", f.startKind(), f.startTime(), f.startOffset(), null, f.startRandom()),

@@ -42,6 +42,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import de.clausfriedrich.virtualhousekeeper.VirtualHousekeeperServer.Housekeeper;
+import de.clausfriedrich.virtualhousekeeper.astro.Location;
 import de.clausfriedrich.virtualhousekeeper.events.EventLog;
 import de.clausfriedrich.virtualhousekeeper.events.EventLogReader;
 import de.clausfriedrich.virtualhousekeeper.ccu.CcuStatus;
@@ -140,7 +141,8 @@ class AdminServerTest {
 		server = AdminServer.start(config, "virtual-housekeeper", "1.2.3", new Housekeeper(registry, triggers,
 				new TriggerScheduler(registry, triggers, date -> Optional.empty(), Clock.systemUTC(), zone,
 						new Random(1)),
-				zone, CCU, dataDir.resolve("logs")));
+				zone, CCU, dataDir.resolve("logs"), null, null, false, null, null, null, null, null, null, null, null,
+				null, new Location(52.52, 13.405)));
 		httpsBase = "https://127.0.0.1:" + server.httpsPort();
 
 		KeyStore trustStore = KeyStore.getInstance("PKCS12");
@@ -296,6 +298,10 @@ class AdminServerTest {
 		assertTrue(body.contains("<h3><span>Simulation</span>"), body);
 		assertTrue(body.contains("<h3><span>Weather forecast</span>"), body);
 		assertTrue(body.contains("<h3><span>Weather station</span>"), body);
+		assertTrue(body.contains("<div class=\"astro\"><small class=\"muted\">Sun <span title=\"rise\">↑ "), body);
+		assertTrue(body.contains("<small class=\"muted\">Moon <span title=\"rise\">↑ "), body);
+		assertTrue(body.matches("(?s).*(New moon|Waxing crescent|First quarter|Waxing gibbous|Full moon|Waning gibbous"
+				+ "|Last quarter|Waning crescent) · \\d{1,3}&nbsp;%</small>.*"), body);
 		assertTrue(body.contains("<h2>Today's plan</h2>"), body);
 		assertTrue(body.contains("<h2>Warnings</h2>"), body);
 		assertTrue(body.contains("href=\"/help\""), body);
@@ -636,6 +642,65 @@ class AdminServerTest {
 		HttpResponse<String> deleted = post(client, httpsBase + "/triggers", "action=delete&id=terrace-evening");
 		assertEquals(303, deleted.statusCode());
 		assertFalse(get(client, httpsBase + "/triggers").body().contains("Terrace evening"));
+	}
+
+	@Test
+	void triggersMarkedForTheOverviewCanBeSwitchedThereWhenAllowed() throws Exception {
+		HttpClient anonymous = browser();
+		assertEquals(303, post(anonymous, httpsBase + OverviewTriggerServlet.PATH, "id=hall&active=false").statusCode());
+		assertEquals("/login", location(post(anonymous, httpsBase + OverviewTriggerServlet.PATH, "id=hall&active=false")));
+
+		HttpClient client = browser();
+		login(client, USER, PASSWORD);
+		if (!registry.isCustom("light.hall")) {
+			assertEquals(303, post(client, httpsBase + "/variables",
+					"action=create&key=light.hall&group=Light&type=boolean&visibility=public").statusCode());
+		}
+		String form = "action=save&id=&name=Hall+basic&active=on&day%3AMONDAY=on&variable=light.hall&value=true"
+				+ "&endValue=&startKind=time&startTime=18%3A00&startOffset=0&startRandom=0"
+				+ "&endKind=time&endTime=22%3A30&endOffset=0&endRandom=0&minOn=20&maxOn=60&minPause=5&maxPause=15";
+		assertEquals(303, post(client, httpsBase + "/triggers", form + "&onOverview=on").statusCode());
+		assertTrue(get(client, httpsBase + "/triggers?edit=hall-basic").body()
+			.contains("name=\"onOverview\" checked"));
+		assertEquals(303, post(client, httpsBase + "/triggers", form.replace("Hall+basic", "Hall+other")).statusCode());
+		try {
+			// switched off in the settings: no section, no switching
+			assertFalse(get(client, httpsBase + "/").body().contains("<h2>Triggers</h2>"));
+			assertEquals(403, post(client, httpsBase + OverviewTriggerServlet.PATH, "id=hall-basic&active=false")
+				.statusCode());
+
+			assertEquals(303, post(client, httpsBase + "/settings", "overviewTriggerSwitches=on").statusCode());
+			assertTrue(registry.global().overviewTriggerSwitches());
+			assertTrue(get(client, httpsBase + "/settings").body().contains("name=\"overviewTriggerSwitches\" checked"));
+			String body = get(client, httpsBase + "/").body();
+			assertTrue(body.contains("<h2>Triggers</h2>"), body);
+			assertTrue(body.contains("Hall basic"), body);
+			assertFalse(body.contains("Hall other"), "only marked triggers");
+			assertTrue(body.contains("Switch off"), body);
+			assertFalse(get(browser(), httpsBase + "/").body().contains("<h2>Triggers</h2>"), "not without login");
+
+			HttpResponse<String> off = post(client, httpsBase + OverviewTriggerServlet.PATH, "id=hall-basic&active=false");
+			assertEquals(303, off.statusCode());
+			assertEquals("/", location(off));
+			body = get(client, httpsBase + "/").body();
+			assertTrue(body.contains("Inactive") && body.contains("Switch on"), body);
+			assertTrue(get(client, httpsBase + "/triggers").body().contains("Hall basic</a> <span class=\"muted\">(inactive)"));
+
+			assertEquals(303, post(client, httpsBase + OverviewTriggerServlet.PATH, "id=hall-basic&active=true").statusCode());
+			assertTrue(get(client, httpsBase + "/").body().contains("Switch off"));
+
+			assertEquals(404, post(client, httpsBase + OverviewTriggerServlet.PATH, "id=hall-other&active=false")
+				.statusCode(), "not marked for the overview");
+			assertEquals(404, post(client, httpsBase + OverviewTriggerServlet.PATH, "id=unknown&active=false")
+				.statusCode());
+			assertEquals(400, post(client, httpsBase + OverviewTriggerServlet.PATH, "id=hall-basic&active=maybe")
+				.statusCode());
+		}
+		finally {
+			post(client, httpsBase + "/settings", "");
+			post(client, httpsBase + "/triggers", "action=delete&id=hall-basic");
+			post(client, httpsBase + "/triggers", "action=delete&id=hall-other");
+		}
 	}
 
 	@Test

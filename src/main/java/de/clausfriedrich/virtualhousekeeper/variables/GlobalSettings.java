@@ -18,14 +18,22 @@ import java.time.Instant;
  *                                   start and stop the simulation, write calendars); {@code null} or
  *                                   in the past: the AI may only read. Set by the admin for
  *                                   {@link #AI_WRITE_DURATION} at a time.
+ * @param overviewTriggerSwitches    logged-in users may switch the triggers marked for it active and
+ *                                   inactive on the overview; off by default
  */
 public record GlobalSettings(boolean mcpEnabled, boolean mcpMayChangeConfiguration, String timeZone,
-		boolean mcpMayReadLogs, Instant aiWriteUntil) {
+		boolean mcpMayReadLogs, Instant aiWriteUntil, boolean overviewTriggerSwitches) {
 
 	/** How long write access lasts after the admin switched it on. */
 	public static final Duration AI_WRITE_DURATION = Duration.ofHours(24);
 
-	public static final GlobalSettings DEFAULT = new GlobalSettings(false, false, null, false, null);
+	public static final GlobalSettings DEFAULT = new GlobalSettings(false, false, null, false, null, false);
+
+	/** Without trigger switches on the overview. */
+	public GlobalSettings(boolean mcpEnabled, boolean mcpMayChangeConfiguration, String timeZone,
+			boolean mcpMayReadLogs, Instant aiWriteUntil) {
+		this(mcpEnabled, mcpMayChangeConfiguration, timeZone, mcpMayReadLogs, aiWriteUntil, false);
+	}
 
 	/** Without the log switch and without write access. */
 	public GlobalSettings(boolean mcpEnabled, boolean mcpMayChangeConfiguration, String timeZone) {
@@ -40,17 +48,17 @@ public record GlobalSettings(boolean mcpEnabled, boolean mcpMayChangeConfigurati
 
 	/** The same settings with another time zone. */
 	public GlobalSettings withTimeZone(String value) {
-		return new GlobalSettings(mcpEnabled, mcpMayChangeConfiguration, value, mcpMayReadLogs, aiWriteUntil);
+		return new GlobalSettings(mcpEnabled, mcpMayChangeConfiguration, value, mcpMayReadLogs, aiWriteUntil, overviewTriggerSwitches);
 	}
 
 	/** The same settings with the log switch set. */
 	public GlobalSettings withMcpMayReadLogs(boolean value) {
-		return new GlobalSettings(mcpEnabled, mcpMayChangeConfiguration, timeZone, value, aiWriteUntil);
+		return new GlobalSettings(mcpEnabled, mcpMayChangeConfiguration, timeZone, value, aiWriteUntil, overviewTriggerSwitches);
 	}
 
 	/** The same settings with another end of the write access, {@code null} for none. */
 	public GlobalSettings withAiWriteUntil(Instant value) {
-		return new GlobalSettings(mcpEnabled, mcpMayChangeConfiguration, timeZone, mcpMayReadLogs, value);
+		return new GlobalSettings(mcpEnabled, mcpMayChangeConfiguration, timeZone, mcpMayReadLogs, value, overviewTriggerSwitches);
 	}
 
 	/** Whether the AI may change anything at {@code now}: MCP on and write access not yet expired. */
