@@ -34,7 +34,8 @@ import jakarta.servlet.http.HttpServletResponse;
 /**
  * {@code GET /}: overview readable without login, meant for the home network only (never route
  * this port through the Cloudflare Tunnel). On top tiles for presence, simulation, weather
- * forecast and weather station, below them the trend tiles (configured on {@code /trends}), the
+ * forecast and weather station, for logged-in users the trigger switches ({@link OverviewTriggerServlet}),
+ * below them the trend tiles (configured on {@code /trends}), the
  * calendar of yesterday, today and tomorrow (controlling calendar only), then today's plan (public variables only), the warnings, the
  * public variables grouped with their state towards the CCU, at the bottom the state of the parts
  * (as {@code /status}). Reloads itself every {@value #REFRESH_SECONDS} seconds. Links to the admin login.
@@ -92,11 +93,12 @@ class OverviewServlet extends HttpServlet {
 		Html.send(response, HttpServletResponse.SC_OK, serverName + " – Overview", """
 				<h1 class="brand-title">%s%s</h1>
 				%s
-				%s%s
+				%s%s%s
 				%s
 				%s
 				%s%s
-				%s""".formatted(Icons.svg("house"), Html.escape(serverName), account, tiles(), TrendTiles.section(housekeeper.trends(), zone),
+				%s""".formatted(Icons.svg("house"), Html.escape(serverName), account, tiles(),
+				OverviewTriggerServlet.section(user, registry, housekeeper.triggers()), TrendTiles.section(housekeeper.trends(), zone),
 				CalendarDays.section(housekeeper.calendar(), Instant.now(), zone), dayPlan(), warnings(visible),
 				variables(visible), system()), true, REFRESH_SECONDS);
 	}

@@ -24,9 +24,25 @@ A trigger is a time window in which a variable gets a value. Create it on **Trig
 - **Conditions** (optional): see [Conditions and weather](conditions-and-weather.md).
 - **Calendar trigger:** the trigger only runs at the times of its calendar entries, see
   [Calendar](calendar.md).
+- **Can be switched on the overview:** logged-in users may set the trigger active or inactive
+  on the overview, see below.
 
 Random values are drawn anew every day. **Today's switching times** on the Triggers page show
 what is planned, the **last actions** what happened.
+
+## Switching triggers on the overview
+
+For automations that should be easy to switch off and on again, e.g. a basic automation of the
+house, tick **Can be switched on the overview** at the trigger and switch on **Trigger switches on
+the overview** under **Settings** (off by default). Logged-in users then see a section
+**Triggers** on the overview with these triggers, their state and a button **Switch on** or
+**Switch off**. Without login the section is missing.
+
+The button sets the trigger active or inactive, just like the checkbox **Active** on the Triggers
+page, and the change is stored. An active trigger runs as usual by its times, weekdays and
+conditions; if its window is running right now, it switches on at once. Switched off, a trigger
+that is on right now ends at once and then rests until it is switched on again. Each change is
+written to the event log.
 
 ## Several triggers on one variable
 
