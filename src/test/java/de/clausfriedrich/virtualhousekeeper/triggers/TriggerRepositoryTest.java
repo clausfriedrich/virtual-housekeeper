@@ -84,6 +84,18 @@ class TriggerRepositoryTest {
 	}
 
 	@Test
+	void savesAndLoadsADuration() {
+		Trigger t = trigger("zone", "light.living", "true", "", null);
+		Trigger saved = triggers.save(t.withTimes(t.start(), new TimePoint(TimePoint.Kind.DURATION, null, 30, 2),
+				t.weekdays()));
+
+		List<Trigger> loaded = TriggerRepository.open(dataDir, registry).list();
+
+		assertEquals(List.of(saved), loaded);
+		assertEquals(30, loaded.getFirst().end().offsetMinutes());
+	}
+
+	@Test
 	void replacesAndDeletes() {
 		triggers.save(trigger("light", "light.living", "true", "", null));
 		triggers.save(trigger("light", "light.living", "false", "", null));

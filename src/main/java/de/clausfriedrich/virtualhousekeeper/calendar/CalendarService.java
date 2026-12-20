@@ -555,6 +555,10 @@ public final class CalendarService implements CalendarSlots, AutoCloseable {
 		if (start.isEmpty()) {
 			return Optional.empty();
 		}
+		if (t.end().duration()) {
+			return Optional.of(new Instant[] { start.get().toInstant(),
+					start.get().plusMinutes(t.end().offsetMinutes()).toInstant() });
+		}
 		Optional<ZonedDateTime> end = base(t.end(), date);
 		if (end.isEmpty()) {
 			return Optional.empty();
@@ -571,6 +575,7 @@ public final class CalendarService implements CalendarSlots, AutoCloseable {
 			case TIME -> Optional.of(LocalDateTime.of(date, p.time()).atZone(zone));
 			case SUNRISE -> sun.sunTimes(date).flatMap(SunTimes::sunrise);
 			case SUNSET -> sun.sunTimes(date).flatMap(SunTimes::sunset);
+			case DURATION -> Optional.<ZonedDateTime>empty();
 		};
 		return base.map(t -> t.plusMinutes(p.offsetMinutes()));
 	}

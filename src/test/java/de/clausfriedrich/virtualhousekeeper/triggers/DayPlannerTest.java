@@ -74,6 +74,51 @@ class DayPlannerTest {
 	}
 
 	@Test
+	void durationEndsTheGivenMinutesAfterTheDrawnStart() {
+		TimePoint thirtyMinutes = new TimePoint(TimePoint.Kind.DURATION, null, 30, 0);
+		Trigger t = trigger(at(2, 0, 10), thirtyMinutes, null, EnumSet.allOf(DayOfWeek.class));
+		for (long seed = 0; seed < 50; seed++) {
+			DayPlanner.Window w = window(t, DAY, seed);
+			assertEquals(Duration.ofMinutes(30), Duration.between(w.start(), w.end()));
+		}
+	}
+
+	@Test
+	void durationCrossesMidnight() {
+		Trigger t = trigger(at(23, 30, 0), new TimePoint(TimePoint.Kind.DURATION, null, 90, 0), null,
+				EnumSet.allOf(DayOfWeek.class));
+
+		DayPlanner.Window w = window(t, DAY, 1);
+
+		assertEquals(local(DAY, 23, 30), w.start());
+		assertEquals(local(DAY.plusDays(1), 1, 0), w.end());
+	}
+
+	@Test
+	void durationAfterSunsetWithScatter() {
+		Trigger t = trigger(new TimePoint(TimePoint.Kind.SUNSET, null, 0, 0),
+				new TimePoint(TimePoint.Kind.DURATION, null, 120, 5), null, EnumSet.allOf(DayOfWeek.class));
+		for (long seed = 0; seed < 50; seed++) {
+			Duration d = Duration.between(window(t, DAY, seed).start(), window(t, DAY, seed).end());
+			assertFalse(d.compareTo(Duration.ofMinutes(115)) < 0, d.toString());
+			assertFalse(d.compareTo(Duration.ofMinutes(125)) > 0, d.toString());
+		}
+	}
+
+	@Test
+	void onlyTheEndCanBeADuration() {
+		TimePoint duration = new TimePoint(TimePoint.Kind.DURATION, null, 30, 0);
+		org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+				() -> trigger(duration, at(22, 0, 0), null, EnumSet.allOf(DayOfWeek.class)));
+		org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+				() -> new TimePoint(TimePoint.Kind.DURATION, null, 0, 0));
+		org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+				() -> new TimePoint(TimePoint.Kind.DURATION, null, 24 * 60 + 1, 0));
+		assertEquals("30 min after start", duration.describe());
+		assertEquals("45 min after start ±5 min", new TimePoint(TimePoint.Kind.DURATION, null, 45, 5).describe());
+	}
+
+	@Test
 	void endBeforeStartEndsOnTheNextDay() {
 		DayPlanner.Window w = window(trigger(at(22, 0, 0), at(1, 30, 0), null, EnumSet.allOf(DayOfWeek.class)), DAY, 1);
 

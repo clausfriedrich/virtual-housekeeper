@@ -76,8 +76,9 @@ final class DayPlanner {
 		Instant end;
 		try {
 			start = instant(trigger.start(), date, random);
-			end = instant(trigger.end(), date, random);
-			if (!end.isAfter(start)) {
+			end = trigger.end().duration() ? afterStart(start, trigger.end(), random)
+					: instant(trigger.end(), date, random);
+			if (!end.isAfter(start) && !trigger.end().duration()) {
 				end = instant(trigger.end(), date.plusDays(1), random);
 			}
 		}
@@ -116,13 +117,22 @@ final class DayPlanner {
 				.orElseThrow(() -> new NoSunEventException("No sunrise on " + date + "."));
 			case SUNSET -> sunTimes(date).sunset()
 				.orElseThrow(() -> new NoSunEventException("No sunset on " + date + "."));
+			case DURATION -> throw new IllegalArgumentException("A duration needs the start.");
 		};
-		Instant result = base.toInstant().plus(Duration.ofMinutes(point.offsetMinutes()));
+		return scatter(base.toInstant().plus(Duration.ofMinutes(point.offsetMinutes())), point, random);
+	}
+
+	/** The end of a window given as a duration: the drawn start plus the duration, scattered. */
+	private static Instant afterStart(Instant start, TimePoint duration, RandomGenerator random) {
+		return scatter(start.plus(Duration.ofMinutes(duration.offsetMinutes())), duration, random);
+	}
+
+	private static Instant scatter(Instant time, TimePoint point, RandomGenerator random) {
 		if (point.randomMinutes() > 0) {
 			long scatter = point.randomMinutes() * 60L;
-			result = result.plusSeconds(random.nextLong(-scatter, scatter + 1));
+			return time.plusSeconds(random.nextLong(-scatter, scatter + 1));
 		}
-		return result;
+		return time;
 	}
 
 	private SunTimes sunTimes(LocalDate date) {
