@@ -97,6 +97,8 @@ final class Html {
 			.tiles h3 .icon{width:1.1rem;height:1.1rem;padding:.4rem;box-sizing:content-box;border-radius:.6rem;color:var(--pico-primary);background:var(--vh-tint)}
 			.tiles .big{font-size:2rem;font-weight:700;line-height:1.15;letter-spacing:-.02em;display:block;margin-bottom:.2rem;font-variant-numeric:tabular-nums}
 			.tiles .big .dot{width:.7rem;height:.7rem;vertical-align:.2em}
+			.tiles .big .lbl{font-size:.8rem;font-weight:600;letter-spacing:0;color:var(--pico-muted-color);margin-right:.2rem}
+			.tiles .astro{margin-top:.45rem}.tiles .astro small{display:block}
 			.tiles svg.chart{display:block;width:100%;height:4.5rem;margin-top:.75rem;overflow:visible}
 			svg.chart .line{fill:none;stroke:var(--pico-primary);stroke-width:2.25;vector-effect:non-scaling-stroke;stroke-linejoin:round;stroke-linecap:round}
 			svg.chart .band{fill:var(--pico-primary);opacity:.16}

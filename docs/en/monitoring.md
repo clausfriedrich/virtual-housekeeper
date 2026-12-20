@@ -7,7 +7,11 @@ The overview (`/`) is readable without login, in the home network only. On top i
 - **Presence:** at home or away (variable `presence.home`, e.g. from a CCU switch) and the day
   status of today from the calendar, e.g. *Urlaub*.
 - **Simulation:** whether `presence.simulation` is on.
-- **Weather forecast:** rain, temperatures and weather of today from Open-Meteo.
+- **Weather forecast:** rain, minimum and maximum temperature and weather of today from Open-Meteo. Below
+  them sunrise and sunset, moonrise and moonset of today and the current moon phase with its
+  illuminated share, calculated by the housekeeper itself from `LOCATION_LATITUDE` and
+  `LOCATION_LONGITUDE` (without a location these lines are left out). A "–" means the moon does not
+  rise or set that day, which happens about once a month.
 - **Weather station:** today's measured rain, if a station variable is set.
 
 Below: the trend tiles, the calendar of yesterday, today and tomorrow, today's plan with the
