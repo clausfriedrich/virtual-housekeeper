@@ -48,12 +48,12 @@ class TriggersServlet extends HttpServlet {
 	record Form(String id, String name, boolean active, boolean aiMayEdit, boolean onlyDuringSimulation,
 			Set<DayOfWeek> weekdays, String variable, String value, String endValue, String startKind,
 			String startTime, String startOffset, String startRandom, String endKind, String endTime, String endOffset,
-			String endRandom, boolean pauses, String minOn, String maxOn, String minPause, String maxPause,
-			String conditions, boolean calendar, boolean onOverview) {
+			String endDuration, String endRandom, boolean pauses, String minOn, String maxOn, String minPause, String maxPause,
+			String conditions, boolean calendar) {
 
 		static Form empty() {
 			return new Form("", "", true, false, true, EnumSet.allOf(DayOfWeek.class), "", "true", "", "sunset",
-					"", "0", "0", "time", "22:30", "0", "0", false, "20", "60", "5", "15", "", false, false);
+					"", "0", "0", "time", "22:30", "0", "60", "0", false, "20", "60", "5", "15", "", false);
 		}
 
 		static Form of(Trigger t) {
@@ -61,8 +61,8 @@ class TriggersServlet extends HttpServlet {
 			return new Form(t.id(), t.name(), t.active(), t.aiMayEdit(), t.onlyDuringSimulation(), t.weekdays(),
 					t.variable(), t.value(), t.endValue(), kind(t.start()), time(t.start()),
 					Integer.toString(t.start().offsetMinutes()), Integer.toString(t.start().randomMinutes()),
-					kind(t.end()), time(t.end()), Integer.toString(t.end().offsetMinutes()),
-					Integer.toString(t.end().randomMinutes()), p != null, p == null ? "20" : text(p.minOnMinutes()),
+					kind(t.end()), time(t.end()), t.end().duration() ? "0" : text(t.end().offsetMinutes()),
+					t.end().duration() ? text(t.end().offsetMinutes()) : "60", text(t.end().randomMinutes()), p != null, p == null ? "20" : text(p.minOnMinutes()),
 					p == null ? "60" : text(p.maxOnMinutes()), p == null ? "5" : text(p.minPauseMinutes()),
 					p == null ? "15" : text(p.maxPauseMinutes()),
 					String.join("\n", t.conditions().stream().map(Condition::toString).toList()), t.calendar(),
@@ -80,7 +80,7 @@ class TriggersServlet extends HttpServlet {
 					r.getParameter("aiMayEdit") != null, r.getParameter("onlyDuringSimulation") != null, days,
 					p(r, "variable"), p(r, "value"), p(r, "endValue"), p(r, "startKind"), p(r, "startTime"),
 					p(r, "startOffset"), p(r, "startRandom"), p(r, "endKind"), p(r, "endTime"), p(r, "endOffset"),
-					p(r, "endRandom"), r.getParameter("pauses") != null, p(r, "minOn"), p(r, "maxOn"),
+					p(r, "endDuration"), p(r, "endRandom"), r.getParameter("pauses") != null, p(r, "minOn"), p(r, "maxOn"),
 					p(r, "minPause"), p(r, "maxPause"), withHistorianCondition(p(r, "conditions"), p(r, "hcPoint"),
 							p(r, "hcStatistic"), p(r, "hcHours"), p(r, "hcOperator"), p(r, "hcValue")),
 					r.getParameter("calendar") != null, r.getParameter("onOverview") != null);
@@ -113,12 +113,13 @@ class TriggersServlet extends HttpServlet {
 		Trigger toTrigger(String newId) {
 			return new Trigger(id.isBlank() ? newId : id, name, active, aiMayEdit, onlyDuringSimulation, weekdays,
 					variable, value, endValue, timePoint("start", startKind, startTime, startOffset, startRandom),
-					timePoint("end", endKind, endTime, endOffset, endRandom),
+					timePoint("end", endKind, endTime, "duration".equals(endKind) ? endDuration : endOffset, endRandom),
 					pauses ? new Pauses(number("shortest on phase", minOn), number("longest on phase", maxOn),
 							number("shortest pause", minPause), number("longest pause", maxPause)) : null,
 					Condition.parseLines(conditions), calendar, onOverview);
 		}
 
+		/** For the end with kind {@code duration}, {@code offset} is the duration. */
 		private static TimePoint timePoint(String what, String kind, String time, String offset, String random) {
 			TimePoint.Kind k;
 			try {
@@ -126,6 +127,9 @@ class TriggersServlet extends HttpServlet {
 			}
 			catch (IllegalArgumentException e) {
 				throw new IllegalArgumentException("Unknown kind of " + what + " '" + kind + "'.");
+			}
+			if (k == TimePoint.Kind.DURATION && !"end".equals(what)) {
+				throw new IllegalArgumentException("Only the end can be a duration.");
 			}
 			LocalTime t = null;
 			if (k == TimePoint.Kind.TIME) {
@@ -137,7 +141,8 @@ class TriggersServlet extends HttpServlet {
 				}
 			}
 			try {
-				return new TimePoint(k, t, number(what + " offset", offset), number(what + " random scatter", random));
+				return new TimePoint(k, t, number(what + (k == TimePoint.Kind.DURATION ? " duration" : " offset"), offset),
+						number(what + " random scatter", random));
 			}
 			catch (IllegalArgumentException e) {
 				throw new IllegalArgumentException("The " + what + ": " + e.getMessage());
@@ -369,8 +374,10 @@ class TriggersServlet extends HttpServlet {
 				<label>Conditions (one per line, all must be fulfilled)<textarea name="conditions" rows="3" 				placeholder="rain.enough off&#10;temperature.outside &lt; 5&#10;historian:32 min 24h &lt; 5&#10;weather:temp_max &gt; 28">%s</textarea>				</label>
 				<p class="muted">Conditions are checked before switching on and while the window runs: if one is 				not fulfilled, the trigger does not switch on, or ends early and stays off for the rest of the 				window. Boolean variables take <code>on</code> or <code>off</code>, number variables 				<code>&lt;</code> or <code>&gt;</code> and a number. <code>historian:ID min|max|mean Nh</code> uses 				a data point of the CCU-Historian over the last N hours. <code>weather:temp_max</code>, 				<code>temp_min</code> (today), <code>wind</code> and <code>gusts</code> (this hour, km/h) use the 				Open-Meteo forecast, see Weather. A value that is not known (no value, CCU-Historian or Open-Meteo 				not reachable) counts as fulfilled, so the trigger runs as planned.</p>
 				%s
-				<p class="muted">If the end lies before the start, the window ends on the next day. The random \
-				scatter shifts a time by up to ± the given minutes.</p>
+				<p class="muted">The end is either a time or a duration: with <em>duration</em> the window ends \
+				the given minutes after the start (after its random scatter). If an end time lies before the \
+				start, the window ends on the next day. The random scatter shifts a time by up to ± the given \
+				minutes.</p>
 				<button type="submit">Save trigger</button>
 				</form>
 				%s""".formatted(existing ? "Edit trigger " + Html.escape(f.name()) : "New trigger", PATH,
@@ -379,8 +386,8 @@ class TriggersServlet extends HttpServlet {
 				Html.checked(f.aiMayEdit()), days,
 				variables,
 				Html.escape(f.value()), Html.escape(f.endValue()),
-				timeFields("start", "Start", f.startKind(), f.startTime(), f.startOffset(), f.startRandom()),
-				timeFields("end", "End", f.endKind(), f.endTime(), f.endOffset(), f.endRandom()),
+				timeFields("start", "Start", f.startKind(), f.startTime(), f.startOffset(), null, f.startRandom()),
+				timeFields("end", "End", f.endKind(), f.endTime(), f.endOffset(), f.endDuration(), f.endRandom()),
 				Html.checked(f.pauses()), Html.escape(f.minOn()), Html.escape(f.maxOn()), Html.escape(f.minPause()),
 				Html.escape(f.maxPause()), Html.escape(f.conditions()), historianCondition(f.conditions()), delete);
 	}
@@ -428,10 +435,14 @@ class TriggersServlet extends HttpServlet {
 				HistorianDataPoints.LIST, HistorianDataPoints.dataList(points));
 	}
 
+	/** Fields of start or end; {@code duration} is {@code null} for the start, which has none. */
 	private static String timeFields(String prefix, String legend, String kind, String time, String offset,
-			String random) {
+			String duration, String random) {
 		StringBuilder options = new StringBuilder();
 		for (TimePoint.Kind k : TimePoint.Kind.values()) {
+			if (k == TimePoint.Kind.DURATION && duration == null) {
+				continue;
+			}
 			String name = k.name().toLowerCase(Locale.ROOT);
 			options.append("<option value=\"").append(name).append('"').append(name.equals(kind) ? " selected" : "")
 				.append('>').append(name).append("</option>");
@@ -441,9 +452,12 @@ class TriggersServlet extends HttpServlet {
 				<label>Based on<select name="%sKind">%s</select></label>
 				<label>Clock time (for time)<input name="%sTime" value="%s" placeholder="22:30"></label>
 				<label>Offset (min)<input name="%sOffset" value="%s" inputmode="numeric"></label>
-				<label>Random ± (min)<input name="%sRandom" value="%s" inputmode="numeric"></label>
+				%s<label>Random ± (min)<input name="%sRandom" value="%s" inputmode="numeric"></label>
 				</div></fieldset>""".formatted(legend, prefix, options, prefix, Html.escape(time), prefix,
-				Html.escape(offset), prefix, Html.escape(random));
+				Html.escape(offset), duration == null ? "" : """
+						<label>Duration (min, for duration)<input name="%sDuration" value="%s" inputmode="numeric">\
+						</label>
+						""".formatted(prefix, Html.escape(duration)), prefix, Html.escape(random));
 	}
 
 }

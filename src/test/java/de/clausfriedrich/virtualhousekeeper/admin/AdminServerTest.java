@@ -620,6 +620,19 @@ class AdminServerTest {
 		assertEquals(303, withHistorian.statusCode(), withHistorian.body());
 		assertTrue(get(client, httpsBase + "/triggers?edit=terrace-evening").body().contains("historian:30 min 24h &lt; 5"));
 
+		HttpResponse<String> withDuration = post(client, httpsBase + "/triggers", form.replace("id=&", "id=terrace-evening&")
+				.replace("endKind=time", "endKind=duration&endDuration=45"));
+		assertEquals(303, withDuration.statusCode(), withDuration.body());
+		assertTrue(get(client, httpsBase + "/triggers").body().contains("45 min after start \u00b110 min"));
+		String edit = get(client, httpsBase + "/triggers?edit=terrace-evening").body();
+		assertTrue(edit.contains("<option value=\"duration\" selected>"), edit);
+		assertTrue(edit.contains("name=\"endDuration\" value=\"45\""), edit);
+		assertFalse(edit.contains("name=\"startDuration\""), edit);
+		HttpResponse<String> noDuration = post(client, httpsBase + "/triggers",
+				form.replace("endKind=time", "endKind=duration&endDuration=0"));
+		assertEquals(400, noDuration.statusCode());
+		assertTrue(noDuration.body().contains("duration must be between 1 and 1440"), noDuration.body());
+
 		HttpResponse<String> invalid = post(client, httpsBase + "/triggers",
 				form.replace("startTime=18%3A00", "startTime=six"));
 		assertEquals(400, invalid.statusCode());

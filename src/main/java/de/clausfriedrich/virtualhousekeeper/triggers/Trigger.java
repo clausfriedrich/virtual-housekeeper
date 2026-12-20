@@ -22,7 +22,8 @@ import java.util.stream.Collectors;
  * @param value                value at the start of the window and of every on phase
  * @param endValue             value at the end of the window and during pauses
  * @param start                start of the window
- * @param end                  end of the window; if it lies before the start, it is on the next day
+ * @param end                  end of the window; if it lies before the start, it is on the next day;
+ *                             or a duration after the start
  * @param pauses               random pauses within the window, {@code null} for none
  * @param conditions           all must be fulfilled for the trigger to switch on; checked at every
  *                             start and while the window runs; empty for none
@@ -64,6 +65,9 @@ public record Trigger(String id, String name, boolean active, boolean aiMayEdit,
 		Objects.requireNonNull(endValue, "endValue");
 		Objects.requireNonNull(start, "start");
 		Objects.requireNonNull(end, "end");
+		if (start.duration()) {
+			throw new IllegalArgumentException("Only the end can be a duration.");
+		}
 		conditions = conditions == null ? List.of() : List.copyOf(conditions);
 	}
 
