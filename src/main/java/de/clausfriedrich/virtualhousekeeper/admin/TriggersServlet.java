@@ -49,11 +49,11 @@ class TriggersServlet extends HttpServlet {
 			Set<DayOfWeek> weekdays, String variable, String value, String endValue, String startKind,
 			String startTime, String startOffset, String startRandom, String endKind, String endTime, String endOffset,
 			String endDuration, String endRandom, boolean pauses, String minOn, String maxOn, String minPause, String maxPause,
-			String conditions, boolean calendar) {
+			String conditions, boolean calendar, boolean onOverview) {
 
 		static Form empty() {
 			return new Form("", "", true, false, true, EnumSet.allOf(DayOfWeek.class), "", "true", "", "sunset",
-					"", "0", "0", "time", "22:30", "0", "60", "0", false, "20", "60", "5", "15", "", false);
+					"", "0", "0", "time", "22:30", "0", "60", "0", false, "20", "60", "5", "15", "", false, false);
 		}
 
 		static Form of(Trigger t) {
