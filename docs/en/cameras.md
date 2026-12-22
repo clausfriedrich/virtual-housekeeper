@@ -16,6 +16,10 @@ Set it up on **Cameras**:
 - **Assignments:** a camera and a category set an on/off variable for a hold time (default 60 s).
   Every further event starts the hold time again; after it the variable falls back to off.
   Optionally a number variable counts the visits.
+- **Switches** (per assignment): *Always*, *Only in the dark* (sunset to sunrise) or *Only in
+  daylight* (sunrise to sunset). Outside the chosen time a detection neither switches nor counts; a
+  hold time already running ends normally. You can change it directly in the table. It needs the
+  location (`LOCATION_LATITUDE`, `LOCATION_LONGITUDE`); without it the assignment switches at any time.
 
 The cameras repeat their message every 20 to 40 seconds while a detection lasts, so keep the hold
 time at 60 seconds or more. `presence.simulation` cannot be assigned.

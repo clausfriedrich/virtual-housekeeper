@@ -19,6 +19,7 @@ import de.clausfriedrich.virtualhousekeeper.cameras.CameraCategory;
 import de.clausfriedrich.virtualhousekeeper.cameras.CameraEvent;
 import de.clausfriedrich.virtualhousekeeper.cameras.CameraPipeline;
 import de.clausfriedrich.virtualhousekeeper.cameras.CameraSettings;
+import de.clausfriedrich.virtualhousekeeper.cameras.SwitchTime;
 import de.clausfriedrich.virtualhousekeeper.variables.Variable;
 import de.clausfriedrich.virtualhousekeeper.variables.VariableType;
 import jakarta.servlet.http.HttpServlet;
@@ -120,7 +121,7 @@ class CamerasServlet extends HttpServlet {
 					throw new IllegalArgumentException("The hold time must be a whole number of seconds.");
 				}
 				CameraSettings.Assignment assignment = new CameraSettings.Assignment(camera, category,
-						p(r, "variable"), hold, p(r, "counterVariable"));
+						p(r, "variable"), hold, p(r, "counterVariable"), switchTime(p(r, "switchTime")));
 				int index = indexOf(assignments, camera, category);
 				if (index >= 0) {
 					assignments.set(index, assignment);
@@ -128,6 +129,13 @@ class CamerasServlet extends HttpServlet {
 				else {
 					assignments.add(assignment);
 				}
+			}
+			case "setSwitchTime" -> {
+				int index = indexOf(assignments, p(r, "camera"), category(p(r, "category")));
+				if (index < 0) {
+					throw new IllegalArgumentException("This assignment no longer exists.");
+				}
+				assignments.set(index, assignments.get(index).withSwitchTime(switchTime(p(r, "switchTime"))));
 			}
 			case "deleteAssignment" -> {
 				int index = indexOf(assignments, p(r, "camera"), category(p(r, "category")));
@@ -163,6 +171,15 @@ class CamerasServlet extends HttpServlet {
 		}
 		catch (IllegalArgumentException e) {
 			throw new IllegalArgumentException("Unknown category '" + name + "'.");
+		}
+	}
+
+	private static SwitchTime switchTime(String name) {
+		try {
+			return SwitchTime.valueOf(name.strip().toUpperCase(Locale.ROOT));
+		}
+		catch (IllegalArgumentException e) {
+			throw new IllegalArgumentException("Unknown switch time '" + name + "'.");
 		}
 	}
 
@@ -293,31 +310,41 @@ class CamerasServlet extends HttpServlet {
 	private String assignmentsSection(CameraSettings s) {
 		StringBuilder rows = new StringBuilder();
 		boolean shortHold = false;
+		boolean needsSun = false;
 		for (CameraSettings.Assignment a : s.assignments()) {
 			Variable v = housekeeper.registry().get(a.variable()).orElse(null);
 			String note = v == null ? " <span class=\"error\">(unknown variable)</span>"
 					: v.settings().sendToCcu() ? "" : " <span class=\"muted\">(not sent to the CCU)</span>";
 			shortHold |= a.holdSeconds() < CameraSettings.DEFAULT_HOLD_SECONDS;
+			needsSun |= a.switchTime() != SwitchTime.ALWAYS;
+			String pair = "<input type=\"hidden\" name=\"camera\" value=\"" + Html.escape(a.camera())
+					+ "\"><input type=\"hidden\" name=\"category\" value=\"" + a.category() + "\">";
 			rows.append("<tr><td>").append(Html.escape(a.camera())).append("</td><td>").append(a.category())
 				.append("</td><td>").append(Html.escape(a.variable())).append(note).append("</td><td>")
 				.append(a.holdSeconds()).append(" s</td><td>")
 				.append(a.counterVariable() == null ? "<span class=\"muted\">none</span>"
 						: Html.escape(a.counterVariable()))
 				.append("</td><td>")
-				.append(hidden("deleteAssignment", "<input type=\"hidden\" name=\"camera\" value=\""
-						+ Html.escape(a.camera()) + "\"><input type=\"hidden\" name=\"category\" value=\""
-						+ a.category() + "\">", "Delete"))
+				.append(hidden("setSwitchTime", pair + "<select name=\"switchTime\" aria-label=\"Switches\">"
+						+ switchTimeOptions(a.switchTime()) + "</select>", "Save"))
+				.append("</td><td>")
+				.append(hidden("deleteAssignment", pair, "Delete"))
 				.append("</td></tr>\n");
 		}
 		StringBuilder sb = new StringBuilder();
 		sb.append(rows.isEmpty() ? "<p class=\"muted\">No assignments yet.</p>" : """
 				<table>
-				<tr><th>Camera</th><th>Category</th><th>Variable</th><th>Hold time</th><th>Counter</th><th></th></tr>
+				<tr><th>Camera</th><th>Category</th><th>Variable</th><th>Hold time</th><th>Counter</th><th>Switches</th>\
+				<th></th></tr>
 				%s</table>""".formatted(rows));
 		if (shortHold) {
 			sb.append(Html.message("warning", "A hold time below " + CameraSettings.DEFAULT_HOLD_SECONDS
 					+ " s may be shorter than the CCU-Historian's cycle for system variables "
 					+ "(sysVarDataCycle, default 30 s): short pulses can then be missing in the history."));
+		}
+		if (needsSun && housekeeper.location() == null) {
+			sb.append(Html.message("warning", "Sunrise and sunset are unknown because no location is configured: "
+					+ "\"Only in the dark\" and \"Only in daylight\" switch at any time."));
 		}
 		if (s.cameras().isEmpty()) {
 			sb.append("<p class=\"muted\">Add a camera first.</p>");
@@ -359,13 +386,15 @@ class CamerasServlet extends HttpServlet {
 				<label>Variable (boolean)<select name="variable">%s</select></label>
 				<label>Hold time (s)<input name="holdSeconds" value="%d" inputmode="numeric"></label>
 				<label>Counter (number, optional)<select name="counterVariable">%s</select></label>
+				<label>Switches<select name="switchTime">%s</select></label>
 				</div>
 				<p class="muted">The variable is set to true on a detection and falls back to false after the hold \
 				time without a further detection of the same camera and category. The counter goes up by one every time \
-				the variable turns true (per visit, not per message) and is never reset. An existing assignment of the \
+				the variable turns true (per visit, not per message) and is never reset. "Only in the dark" is from sunset to \
+				sunrise; outside the chosen time a detection neither switches nor counts. An existing assignment of the \
 				same camera and category is replaced.</p>
 				<button type="submit">Save assignment</button></form>""".formatted(PATH, cameras, categories,
-				variables, CameraSettings.DEFAULT_HOLD_SECONDS, counters));
+				variables, CameraSettings.DEFAULT_HOLD_SECONDS, counters, switchTimeOptions(SwitchTime.ALWAYS)));
 		return sb.toString();
 	}
 
@@ -409,6 +438,15 @@ class CamerasServlet extends HttpServlet {
 		return "<form class=\"inline\" method=\"post\" action=\"" + PATH + "\"><input type=\"hidden\" name=\"action\" "
 				+ "value=\"" + action + "\">" + fields + "<button type=\"submit\">" + Html.escape(label)
 				+ "</button></form>";
+	}
+
+	private static String switchTimeOptions(SwitchTime selected) {
+		StringBuilder sb = new StringBuilder();
+		for (SwitchTime t : SwitchTime.values()) {
+			sb.append("<option value=\"").append(t.name()).append(t == selected ? "\" selected>" : "\">")
+				.append(Html.escape(t.label())).append("</option>");
+		}
+		return sb.toString();
 	}
 
 	private static String option(String value, String label) {

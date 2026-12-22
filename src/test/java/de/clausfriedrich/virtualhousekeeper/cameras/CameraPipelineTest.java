@@ -15,11 +15,14 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import de.clausfriedrich.virtualhousekeeper.astro.Location;
+import de.clausfriedrich.virtualhousekeeper.triggers.SunTimesSource;
 import de.clausfriedrich.virtualhousekeeper.variables.ChangeSource;
 import de.clausfriedrich.virtualhousekeeper.variables.VariableDefinition;
 import de.clausfriedrich.virtualhousekeeper.variables.VariableRegistry;
@@ -59,6 +62,8 @@ class CameraPipelineTest {
 
 	}
 
+	private static final ZoneId BERLIN = ZoneId.of("Europe/Berlin");
+
 	@TempDir
 	Path dataDir;
 
@@ -90,8 +95,13 @@ class CameraPipelineTest {
 				List.of(new CameraSettings.Assignment("keller", CameraCategory.PERSON, "camera.keller_person", 60),
 						new CameraSettings.Assignment("keller", CameraCategory.FAHRZEUG, "camera.keller_vehicle", 60)),
 				true));
-		pipeline = new CameraPipeline(repository, registry, clock, Runnable::run);
+		pipeline = pipeline(Optional.of(new Location(52.52, 13.405)));
 		changes.clear();
+	}
+
+	private CameraPipeline pipeline(Optional<Location> location) {
+		return new CameraPipeline(repository, registry, SunTimesSource.calculated(location, BERLIN), BERLIN, clock,
+				Runnable::run);
 	}
 
 	private void detect(String camera, String type) {
@@ -302,6 +312,78 @@ class CameraPipelineTest {
 		assertThrows(IllegalArgumentException.class, () -> repository.save(new CameraSettings(base.cameras(),
 				base.types(), List.of(new CameraSettings.Assignment("keller", CameraCategory.PERSON,
 						"camera.keller_person", 60, "camera.keller_person")), true)));
+	}
+
+	// --- switch time -------------------------------------------------------------------------------
+
+	/** In Berlin on 2026-12-22 the sun rises about 08:15 and sets about 15:54 local time (UTC+1). */
+	private void saveWithSwitchTime(SwitchTime time) {
+		repository.save(new CameraSettings(List.of("keller"), repository.settings().types(),
+				List.of(new CameraSettings.Assignment("keller", CameraCategory.PERSON, "camera.keller_person", 60,
+						"camera.count", time)),
+				true));
+	}
+
+	private boolean switchesAt(String utc) {
+		clock.now = Instant.parse(utc);
+		detect("keller", "PEOPLE");
+		boolean on = "true".equals(value("camera.keller_person"));
+		clock.advance(60);
+		pipeline.tick();
+		return on;
+	}
+
+	@Test
+	void onlyInTheDarkSwitchesFromSunsetToSunrise() {
+		saveWithSwitchTime(SwitchTime.DARK);
+		assertTrue(switchesAt("2026-12-21T23:30:00Z"), "after midnight");
+		assertTrue(switchesAt("2026-12-22T07:05:00Z"), "before sunrise");
+		assertFalse(switchesAt("2026-12-22T07:25:00Z"), "after sunrise");
+		assertFalse(switchesAt("2026-12-22T14:41:00Z"), "before sunset");
+		assertTrue(switchesAt("2026-12-22T15:05:00Z"), "after sunset");
+		assertEquals("3", value("camera.count"), "counts only what switches");
+		assertEquals(5, pipeline.recentEvents().size(), "all are remembered");
+	}
+
+	@Test
+	void onlyInDaylightIsTheOpposite() {
+		saveWithSwitchTime(SwitchTime.DAYLIGHT);
+		assertFalse(switchesAt("2026-12-22T07:05:00Z"));
+		assertTrue(switchesAt("2026-12-22T07:25:00Z"));
+		assertTrue(switchesAt("2026-12-22T14:41:00Z"));
+		assertFalse(switchesAt("2026-12-22T15:05:00Z"));
+	}
+
+	@Test
+	void aRunningHoldTimeIsNotExtendedOutsideTheSwitchTime() {
+		saveWithSwitchTime(SwitchTime.DARK);
+		Instant sunrise = SunTimesSource.calculated(Optional.of(new Location(52.52, 13.405)), BERLIN)
+			.sunTimes(java.time.LocalDate.of(2026, 12, 22)).orElseThrow().sunrise().orElseThrow().toInstant();
+		clock.now = sunrise.minusSeconds(10);
+		detect("keller", "PEOPLE");
+		clock.advance(30);
+		detect("keller", "PEOPLE");
+		assertEquals("true", value("camera.keller_person"), "the first hold time still runs");
+		clock.advance(30);
+		pipeline.tick();
+		assertEquals("false", value("camera.keller_person"));
+	}
+
+	@Test
+	void withoutLocationItSwitchesAtAnyTime() {
+		saveWithSwitchTime(SwitchTime.DARK);
+		pipeline = pipeline(Optional.empty());
+		assertTrue(switchesAt("2026-12-22T11:00:00Z"));
+	}
+
+	@Test
+	void switchTimeSurvivesARestartAndIsAlwaysInOldFiles() throws Exception {
+		assertEquals(SwitchTime.ALWAYS, repository.settings().assignments().get(0).switchTime());
+		assertFalse(java.nio.file.Files.readString(dataDir.resolve(CameraStore.FILE)).contains("switchTime"));
+		assertEquals(SwitchTime.ALWAYS,
+				CameraRepository.open(dataDir, registry).settings().assignments().get(0).switchTime());
+		saveWithSwitchTime(SwitchTime.DARK);
+		assertEquals(repository.settings(), CameraRepository.open(dataDir, registry).settings());
 	}
 
 	// --- catch-all row -------------------------------------------------------------------------------

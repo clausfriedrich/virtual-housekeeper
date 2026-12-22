@@ -55,7 +55,8 @@ final class CameraStore {
 				assignments.add(new CameraSettings.Assignment(JsonFiles.string(a, "camera", file),
 						category(JsonFiles.string(a, "category", file)), JsonFiles.string(a, "variable", file),
 						hold == null ? CameraSettings.DEFAULT_HOLD_SECONDS : hold,
-						JsonFiles.string(a, "counterVariable", file)));
+						JsonFiles.string(a, "counterVariable", file),
+						switchTime(JsonFiles.string(a, "switchTime", file))));
 			}
 			Map<String, String> keys = new LinkedHashMap<>();
 			JsonFiles.object(root, "keys", file).forEach((camera, key) -> keys.put(camera, String.valueOf(key)));
@@ -82,6 +83,9 @@ final class CameraStore {
 			if (a.counterVariable() != null) {
 				m.put("counterVariable", a.counterVariable());
 			}
+			if (a.switchTime() != SwitchTime.ALWAYS) {
+				m.put("switchTime", a.switchTime().name());
+			}
 			assignments.add(m);
 		}
 		Map<String, Object> root = new LinkedHashMap<>();
@@ -103,6 +107,19 @@ final class CameraStore {
 			throw new IllegalArgumentException("'" + name + "' must be a JSON array.");
 		}
 		return list;
+	}
+
+	/** Files from before the switch time have none: always. */
+	private static SwitchTime switchTime(String name) {
+		if (name == null) {
+			return SwitchTime.ALWAYS;
+		}
+		try {
+			return SwitchTime.valueOf(name.strip().toUpperCase(Locale.ROOT));
+		}
+		catch (IllegalArgumentException e) {
+			throw new IllegalArgumentException("unknown switch time '" + name + "'.");
+		}
 	}
 
 	private static CameraCategory category(String name) {

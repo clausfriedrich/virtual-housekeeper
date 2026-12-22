@@ -4,6 +4,7 @@ import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.ZoneId;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
@@ -23,6 +24,7 @@ import java.util.function.Consumer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import de.clausfriedrich.virtualhousekeeper.triggers.SunTimesSource;
 import de.clausfriedrich.virtualhousekeeper.variables.ChangeSource;
 import de.clausfriedrich.virtualhousekeeper.variables.VariableRegistry;
 import de.clausfriedrich.virtualhousekeeper.variables.Variables;
@@ -34,6 +36,8 @@ import de.clausfriedrich.virtualhousekeeper.variables.Variables;
  * settings. Unknown types become {@link CameraCategory#SONSTIGES} and are logged, not dropped
  * silently. The time of receipt counts; the camera's own time is only carried along.</li>
  * <li><b>Filter</b>: only PERSON, FAHRZEUG and TIER go on.</li>
+ * <li><b>Switch time</b>: an assignment may be limited to darkness or daylight ({@link SwitchTime}).
+ * Outside of it a detection is only remembered; a running hold time ends normally.</li>
  * <li><b>Hold</b>: the assigned boolean variable is set to true. After the hold time without a
  * further event of the same camera and category it is set back to false; every event starts the
  * hold time again. If several assignments or triggers share one variable, it falls back only when
@@ -64,6 +68,10 @@ public final class CameraPipeline implements Consumer<CameraDetection>, AutoClos
 
 	private final VariableRegistry registry;
 
+	private final SunTimesSource sun;
+
+	private final ZoneId zone;
+
 	private final Clock clock;
 
 	private final Executor executor;
@@ -78,9 +86,12 @@ public final class CameraPipeline implements Consumer<CameraDetection>, AutoClos
 
 	private final Deque<CameraEvent> recent = new ArrayDeque<>();
 
-	CameraPipeline(CameraRepository repository, VariableRegistry registry, Clock clock, Executor executor) {
+	CameraPipeline(CameraRepository repository, VariableRegistry registry, SunTimesSource sun, ZoneId zone, Clock clock,
+			Executor executor) {
 		this.repository = repository;
 		this.registry = registry;
+		this.sun = sun;
+		this.zone = zone;
 		this.clock = clock;
 		this.executor = executor;
 		repository.addListener(settings -> run(() -> settingsChanged(settings)));
@@ -89,14 +100,17 @@ public final class CameraPipeline implements Consumer<CameraDetection>, AutoClos
 	/**
 	 * Starts the pipeline: sets all assigned variables to false (also in the CCU, even if the
 	 * housekeeper already has false), then checks the hold times every {@link #TICK}.
+	 *
+	 * @param sun sunrise and sunset for assignments limited to darkness or daylight
 	 */
-	public static CameraPipeline start(CameraRepository repository, VariableRegistry registry) {
+	public static CameraPipeline start(CameraRepository repository, VariableRegistry registry, SunTimesSource sun,
+			ZoneId zone) {
 		ScheduledExecutorService executor = Executors.newSingleThreadScheduledExecutor(r -> {
 			Thread thread = new Thread(r, "camera-events");
 			thread.setDaemon(true);
 			return thread;
 		});
-		CameraPipeline pipeline = new CameraPipeline(repository, registry, Clock.systemUTC(), executor);
+		CameraPipeline pipeline = new CameraPipeline(repository, registry, sun, zone, Clock.systemUTC(), executor);
 		pipeline.scheduler = executor;
 		executor.execute(pipeline::resetAll);
 		executor.scheduleWithFixedDelay(pipeline::tickSafely, TICK.toMillis(), TICK.toMillis(),
@@ -179,6 +193,16 @@ public final class CameraPipeline implements Consumer<CameraDetection>, AutoClos
 		String blocked = Variables.blockedTarget(a.variable());
 		if (blocked != null) {
 			log.warn("Camera '{}': {} detected, nothing is set: {}", event.camera(), event.category(), blocked);
+			return;
+		}
+		Optional<Boolean> allowed = a.switchTime().allows(event.receivedAt(), zone, sun);
+		if (allowed.isEmpty()) {
+			log.warn("Camera '{}': sunrise and sunset are unknown, '{}' is ignored for {}.", event.camera(),
+					a.switchTime().label(), event.category());
+		}
+		else if (!allowed.get()) {
+			log.info("Camera '{}': {} detected, nothing is set: {}.", event.camera(), event.category(),
+					a.switchTime().label());
 			return;
 		}
 		String previous = activeVariables.put(key, a.variable());
