@@ -314,7 +314,8 @@ public final class VirtualHousekeeperServer {
 			CameraRepository cameras = CameraRepository.open(adminConfig.dataDir(), registry);
 			CcuStatus ccu = startCcuSync(ccuConfig, registry, shutdown);
 			// After the CCU sync, so that resetting the camera variables reaches the CCU.
-			CameraPipeline cameraPipeline = CameraPipeline.start(cameras, registry);
+			CameraPipeline cameraPipeline = CameraPipeline.start(cameras, registry,
+					SunTimesSource.calculated(location, zone.zone()), zone.zone());
 			shutdown.add("camera events", cameraPipeline::close);
 			housekeeper = new Housekeeper(registry, triggers, scheduler, zone.zone(), ccu,
 					adminConfig.dataDir().resolve(LOG_DIRECTORY), cameras, cameraPipeline, webhookConfig.enabled(),

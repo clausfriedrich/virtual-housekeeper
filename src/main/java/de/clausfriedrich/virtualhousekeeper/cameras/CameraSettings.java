@@ -60,15 +60,29 @@ public record CameraSettings(List<String> cameras, Map<String, CameraCategory> t
 	 *
 	 * @param counterVariable optional number variable, raised by one every time the pair becomes
 	 *                        active (not on every message); {@code null} for none
+	 * @param switchTime      when detections count; outside of it they neither switch nor count nor
+	 *                        extend the hold time. {@code null} means {@link SwitchTime#ALWAYS}
 	 */
 	public record Assignment(String camera, CameraCategory category, String variable, int holdSeconds,
-			String counterVariable) {
+			String counterVariable, SwitchTime switchTime) {
 
 		public Assignment {
 			counterVariable = counterVariable == null || counterVariable.isBlank() ? null : counterVariable;
+			switchTime = switchTime == null ? SwitchTime.ALWAYS : switchTime;
 		}
 
-		/** Without counter. */
+		/** At any time. */
+		public Assignment(String camera, CameraCategory category, String variable, int holdSeconds,
+				String counterVariable) {
+			this(camera, category, variable, holdSeconds, counterVariable, SwitchTime.ALWAYS);
+		}
+
+		/** The same assignment with another switch time. */
+		public Assignment withSwitchTime(SwitchTime time) {
+			return new Assignment(camera, category, variable, holdSeconds, counterVariable, time);
+		}
+
+		/** Without counter, at any time. */
 		public Assignment(String camera, CameraCategory category, String variable, int holdSeconds) {
 			this(camera, category, variable, holdSeconds, null);
 		}

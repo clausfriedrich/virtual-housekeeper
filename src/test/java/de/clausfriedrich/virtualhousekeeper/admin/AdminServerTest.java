@@ -49,6 +49,7 @@ import de.clausfriedrich.virtualhousekeeper.ccu.CcuStatus;
 import de.clausfriedrich.virtualhousekeeper.ccu.CcuSync;
 import de.clausfriedrich.virtualhousekeeper.triggers.TriggerRepository;
 import de.clausfriedrich.virtualhousekeeper.triggers.TriggerScheduler;
+import de.clausfriedrich.virtualhousekeeper.cameras.CameraRepository;
 import de.clausfriedrich.virtualhousekeeper.variables.ChangeSource;
 import de.clausfriedrich.virtualhousekeeper.variables.VariableDefinition;
 import de.clausfriedrich.virtualhousekeeper.variables.VariableRegistry;
@@ -141,7 +142,7 @@ class AdminServerTest {
 		server = AdminServer.start(config, "virtual-housekeeper", "1.2.3", new Housekeeper(registry, triggers,
 				new TriggerScheduler(registry, triggers, date -> Optional.empty(), Clock.systemUTC(), zone,
 						new Random(1)),
-				zone, CCU, dataDir.resolve("logs"), null, null, false, null, null, null, null, null, null, null, null,
+				zone, CCU, dataDir.resolve("logs"), CameraRepository.open(dataDir, registry), null, false, null, null, null, null, null, null, null, null,
 				null, new Location(52.52, 13.405)));
 		httpsBase = "https://127.0.0.1:" + server.httpsPort();
 
@@ -766,6 +767,29 @@ class AdminServerTest {
 		assertTrue(body.contains("<a href=\"/admin\">Admin</a>"), body);
 		assertFalse(body.contains("Sign in"), body);
 		assertEquals(303, get(client, httpsBase + "/login").statusCode(), "already logged in");
+	}
+
+	@Test
+	void switchTimeOfACameraAssignmentCanBeChangedInTheTable() throws Exception {
+		registry.addCustom(VariableDefinition.custom("light.camera_test", "Lights", VariableType.BOOLEAN,
+				Visibility.PUBLIC, null));
+		HttpClient client = browser();
+		login(client, USER, PASSWORD);
+		String url = httpsBase + "/cameras";
+		assertEquals(303, post(client, url, "action=addCamera&camera=terrasse").statusCode());
+		assertEquals(303, post(client, url, "action=saveAssignment&camera=terrasse&category=PERSON"
+				+ "&variable=light.camera_test&holdSeconds=90&counterVariable=&switchTime=ALWAYS").statusCode());
+		assertTrue(get(client, url).body().contains("<option value=\"ALWAYS\" selected>Always</option>"));
+
+		String change = "action=setSwitchTime&camera=terrasse&category=PERSON&switchTime=";
+		assertEquals(303, post(client, url, change + "DARK").statusCode());
+		assertEquals(400, post(client, url, change + "NIGHT").statusCode());
+
+		String body = get(client, url).body();
+		assertTrue(body.contains("<option value=\"DARK\" selected>Only in the dark</option>"), body);
+		assertTrue(body.contains("<td>90 s</td>"), "the rest of the assignment stays");
+		assertEquals(303, post(client, url, "action=deleteCamera&camera=terrasse").statusCode());
+		registry.removeCustom("light.camera_test");
 	}
 
 }
