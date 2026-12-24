@@ -43,6 +43,9 @@ final class Html {
 			.inline{display:inline}
 			label.check{display:flex;gap:.5rem;align-items:center}
 			td input,td select{margin-bottom:0;padding:.25rem .5rem;min-width:4rem;height:auto}
+			/* Pico's arrow is a data: image, which the Content-Security-Policy blocks: draw it with gradients. */
+			select:not([multiple],[size]){background-image:linear-gradient(45deg,transparent 50%,currentColor 50%),linear-gradient(-45deg,transparent 50%,currentColor 50%);background-position:right 1rem center,right .65rem center;background-size:.35rem .35rem;background-repeat:no-repeat}
+			td select[name^="ccuName:"]{min-width:12rem;padding-right:2rem}
 			table{font-size:.95rem;background:var(--vh-surface);border-radius:var(--pico-border-radius);box-shadow:var(--vh-shadow);border-collapse:separate;border-spacing:0;overflow:hidden}
 			th,td{background:transparent!important}
 			thead th,table tr:first-child th{font-size:.75rem;text-transform:uppercase;letter-spacing:.06em;color:var(--pico-muted-color);font-weight:600}

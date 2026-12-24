@@ -59,6 +59,17 @@ class CcuSyncTest {
 		sync = new CcuSync(registry, ccu, clock, tasks::add);
 	}
 
+	@Test
+	void keepsTheSystemVariablesForTheAdmin() {
+		ccu.put("alarm", "ALARM", "false");
+		sync.poll();
+		List<String> names = List.of("alarm", "EG Wohnen", LEVEL);
+		assertEquals(names, sync.systemVariables().stream().map(CcuSystemVariable::name).toList());
+		ccu.down = true;
+		sync.poll();
+		assertEquals(names, sync.systemVariables().stream().map(CcuSystemVariable::name).toList());
+	}
+
 	private void runTasks() {
 		while (!tasks.isEmpty()) {
 			tasks.poll().run();

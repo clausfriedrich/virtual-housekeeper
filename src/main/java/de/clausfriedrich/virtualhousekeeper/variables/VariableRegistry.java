@@ -164,11 +164,21 @@ public final class VariableRegistry {
 	}
 
 	/**
-	 * Adds a variable created by the admin.
+	 * Adds a variable created by the admin, with the default settings.
 	 *
 	 * @throws IllegalArgumentException with a message for the admin if the key is taken
 	 */
-	public synchronized void addCustom(VariableDefinition definition) {
+	public void addCustom(VariableDefinition definition) {
+		addCustom(definition, VariableSettings.DEFAULT);
+	}
+
+	/**
+	 * Adds a variable created by the admin together with its settings.
+	 *
+	 * @throws IllegalArgumentException with a message for the admin if the key is taken or the
+	 *                                  settings do not fit
+	 */
+	public synchronized void addCustom(VariableDefinition definition, VariableSettings initial) {
 		Objects.requireNonNull(definition, "definition");
 		if (!definition.writable()) {
 			throw new IllegalArgumentException("A custom variable must be writable.");
@@ -176,13 +186,18 @@ public final class VariableRegistry {
 		if (definitions.containsKey(definition.key())) {
 			throw new IllegalArgumentException("A variable with the key '" + definition.key() + "' already exists.");
 		}
+		VariableSettings checked = initial.validate(definition);
 		definitions.put(definition.key(), definition);
 		customKeys.add(definition.key());
 		custom.add(definition);
+		if (!checked.equals(VariableSettings.DEFAULT)) {
+			settings.put(definition.key(), checked);
+		}
 		try {
 			saveConfig();
 		}
 		catch (RuntimeException e) {
+			settings.remove(definition.key());
 			definitions.remove(definition.key());
 			customKeys.remove(definition.key());
 			custom.remove(definition);

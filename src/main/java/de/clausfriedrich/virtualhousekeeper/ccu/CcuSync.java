@@ -6,6 +6,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.List;
@@ -111,6 +112,8 @@ public final class CcuSync implements CcuStatus, AutoCloseable {
 
 	private volatile Instant lastContact;
 
+	private volatile List<CcuSystemVariable> systemVariables = List.of();
+
 	CcuSync(VariableRegistry registry, CcuSystemVariables ccu, Clock clock, Executor executor) {
 		this.registry = registry;
 		this.ccu = ccu;
@@ -158,6 +161,11 @@ public final class CcuSync implements CcuStatus, AutoCloseable {
 		synchronized (warnings) {
 			return new ArrayList<>(warnings);
 		}
+	}
+
+	@Override
+	public List<CcuSystemVariable> systemVariables() {
+		return systemVariables;
 	}
 
 	@Override
@@ -256,6 +264,9 @@ public final class CcuSync implements CcuStatus, AutoCloseable {
 		}
 		reachable = true;
 		lastContact = clock.instant();
+		systemVariables = all.values().stream()
+			.sorted(Comparator.comparing(CcuSystemVariable::name, String.CASE_INSENSITIVE_ORDER))
+			.toList();
 		for (Variable variable : registry.list()) {
 			String key = variable.definition().key();
 			if (!variable.settings().sendToCcu()) {

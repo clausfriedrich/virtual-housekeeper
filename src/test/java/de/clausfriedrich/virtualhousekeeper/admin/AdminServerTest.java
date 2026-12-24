@@ -47,6 +47,7 @@ import de.clausfriedrich.virtualhousekeeper.events.EventLog;
 import de.clausfriedrich.virtualhousekeeper.events.EventLogReader;
 import de.clausfriedrich.virtualhousekeeper.ccu.CcuStatus;
 import de.clausfriedrich.virtualhousekeeper.ccu.CcuSync;
+import de.clausfriedrich.virtualhousekeeper.ccu.CcuSystemVariable;
 import de.clausfriedrich.virtualhousekeeper.triggers.TriggerRepository;
 import de.clausfriedrich.virtualhousekeeper.triggers.TriggerScheduler;
 import de.clausfriedrich.virtualhousekeeper.cameras.CameraRepository;
@@ -78,6 +79,9 @@ class AdminServerTest {
 
 	private static String httpsBase;
 
+	/** What {@link #CCU} reports as system variables. */
+	private static volatile List<CcuSystemVariable> ccuVariables = List.of();
+
 	/** A CCU that cannot be reached, with one variable in error and one warning. */
 	private static final CcuStatus CCU = new CcuStatus() {
 
@@ -107,6 +111,11 @@ class AdminServerTest {
 		@Override
 		public List<CcuSync.Warning> warnings() {
 			return List.of(new CcuSync.Warning(Instant.now(), "presence.away", "Change to true dropped <late>."));
+		}
+
+		@Override
+		public List<CcuSystemVariable> systemVariables() {
+			return ccuVariables;
 		}
 
 	};
@@ -487,6 +496,55 @@ class AdminServerTest {
 		assertEquals(400, invalid.statusCode());
 		assertTrue(invalid.body().contains("whole number of minutes"), invalid.body());
 		assertTrue(registry.get("presence.away").orElseThrow().settings().aiMaySet(), "nothing saved");
+	}
+
+	@Test
+	void ccuSystemVariablesCanBeChosen() throws Exception {
+		HttpClient client = browser();
+		login(client, USER, PASSWORD);
+		assertTrue(get(client, httpsBase + "/variables").body().contains("<input name=\"newCcuName\""),
+				"a text field while the CCU has reported nothing");
+
+		ccuVariables = List.of(new CcuSystemVariable("Alarm <1>", "ALARM", "false"),
+				new CcuSystemVariable("Licht <1>", "LOGIC", "true"),
+				new CcuSystemVariable("svHmIPRainCounterToday_1", "NUMBER", "1.200000"));
+		try {
+			HttpResponse<String> created = post(client, httpsBase + "/variables",
+					"action=create&key=rain.today&type=boolean&visibility=public&newCcuName=svHmIPRainCounterToday_1");
+			assertEquals(303, created.statusCode(), created.body());
+			var rain = registry.get("rain.today").orElseThrow();
+			assertEquals(VariableType.NUMBER, rain.definition().type(), "the type comes from the CCU");
+			assertTrue(rain.settings().sendToCcu());
+			assertEquals("svHmIPRainCounterToday_1", rain.settings().ccuName());
+
+			HttpResponse<String> alarm = post(client, httpsBase + "/variables",
+					"action=create&key=alarm.one&type=boolean&visibility=public&newCcuName=Alarm+%3C1%3E");
+			assertEquals(400, alarm.statusCode());
+			assertTrue(registry.get("alarm.one").isEmpty());
+
+			registry.updateSettings(Map.of("presence.away", new VariableSettings(false, true, "Gone", null, null, null)));
+			String body = get(client, httpsBase + "/variables").body();
+			String away = select(body, "ccuName:presence.away");
+			assertTrue(away.contains("<option value=\"Licht &lt;1&gt;\">"), away);
+			assertFalse(away.contains("svHmIPRainCounterToday_1"), "only system variables of the same type: " + away);
+			assertTrue(away.contains("<option value=\"Gone\" selected>"), "a missing name is kept: " + away);
+			assertTrue(select(body, "ccuName:rain.today").contains("<option value=\"svHmIPRainCounterToday_1\" selected>"));
+			String create = select(body, "newCcuName");
+			assertTrue(create.contains("svHmIPRainCounterToday_1") && create.contains("Licht &lt;1&gt;"), create);
+			assertFalse(create.contains("Alarm"), create);
+		}
+		finally {
+			ccuVariables = List.of();
+			if (registry.isCustom("rain.today")) {
+				registry.removeCustom("rain.today");
+			}
+		}
+	}
+
+	private static String select(String body, String name) {
+		int start = body.indexOf("<select name=\"" + name + "\"");
+		assertTrue(start >= 0, "no selection " + name);
+		return body.substring(start, body.indexOf("</select>", start));
 	}
 
 	@Test

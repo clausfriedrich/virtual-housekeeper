@@ -52,4 +52,12 @@ public interface CcuStatus {
 	/** The newest warnings, newest first. */
 	List<CcuSync.Warning> warnings();
 
+	/**
+	 * The system variables of the CCU as last read, sorted by name; empty if the CCU was not read
+	 * yet. While the CCU cannot be reached, the last known list stays.
+	 */
+	default List<CcuSystemVariable> systemVariables() {
+		return List.of();
+	}
+
 }
