@@ -11,6 +11,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import de.clausfriedrich.virtualhousekeeper.ccu.CcuStatus;
+import de.clausfriedrich.virtualhousekeeper.ccu.CcuSystemVariable;
 import de.clausfriedrich.virtualhousekeeper.variables.Variable;
 import de.clausfriedrich.virtualhousekeeper.variables.VariableDefinition;
 import de.clausfriedrich.virtualhousekeeper.variables.VariableRegistry;
@@ -26,6 +27,7 @@ import jakarta.servlet.http.HttpServletResponse;
  * ("AI may set", "Send to CCU", CCU name, fallback time and value, expiry time). Saved as one
  * normal form; if one row is invalid, nothing is saved and the form is shown again as entered.
  * Below the table, the admin creates own variables (e.g. the targets of triggers) and deletes them.
+ * The CCU system variable is chosen from the list the CCU reports; without that list its name is typed.
  */
 class VariablesServlet extends HttpServlet {
 
@@ -38,6 +40,9 @@ class VariablesServlet extends HttpServlet {
 	/** Prefixes of the form fields; the variable key follows the prefix. */
 	static final String AI = "ai:", CCU = "ccu:", CCU_NAME = "ccuName:", FALLBACK_MINUTES = "fallbackMinutes:",
 			FALLBACK_VALUE = "fallbackValue:", EXPIRY = "expiry:";
+
+	/** Field of the form for a new variable: name of the CCU system variable, empty for none. */
+	static final String NEW_CCU_NAME = "newCcuName";
 
 	/** One row of the form as text, either from the stored settings or as entered. */
 	private record Row(boolean aiMaySet, boolean sendToCcu, String ccuName, String fallbackMinutes,
@@ -107,10 +112,7 @@ class VariablesServlet extends HttpServlet {
 		if ("create".equals(action) || "delete".equals(action)) {
 			try {
 				if ("create".equals(action)) {
-					registry.addCustom(VariableDefinition.custom(request.getParameter("key"),
-							request.getParameter("group"), enumValue(VariableType.class, request.getParameter("type")),
-							enumValue(Visibility.class, request.getParameter("visibility")),
-							request.getParameter("description")));
+					create(request);
 				}
 				else {
 					registry.removeCustom(request.getParameter("key"));
@@ -154,6 +156,26 @@ class VariablesServlet extends HttpServlet {
 		}
 		log.info("Variable settings changed by '{}'", AdminFilter.loggedInUser(request));
 		response.sendRedirect(PATH + "?saved", HttpServletResponse.SC_SEE_OTHER);
+	}
+
+	/** Creates an own variable; with a CCU system variable it is sent to the CCU and gets the type from there. */
+	private void create(HttpServletRequest request) {
+		VariableType type = enumValue(VariableType.class, request.getParameter("type"));
+		String name = request.getParameter(NEW_CCU_NAME);
+		VariableSettings settings = VariableSettings.DEFAULT;
+		if (name != null && !name.isBlank()) {
+			String ccuName = name.strip();
+			CcuSystemVariable known = ccu.systemVariables().stream().filter(s -> s.name().equals(ccuName)).findFirst()
+				.orElse(null);
+			if (known != null) {
+				type = known.variableType().orElseThrow(() -> new IllegalArgumentException("The system variable '"
+						+ ccuName + "' has the CCU type " + known.type() + "; only LOGIC and NUMBER are supported."));
+			}
+			settings = new VariableSettings(false, true, ccuName, null, null, null);
+		}
+		registry.addCustom(VariableDefinition.custom(request.getParameter("key"), request.getParameter("group"), type,
+				enumValue(Visibility.class, request.getParameter("visibility")), request.getParameter("description")),
+				settings);
 	}
 
 	private void send(HttpServletRequest request, HttpServletResponse response, int status, String ok, String error,
@@ -214,8 +236,10 @@ class VariablesServlet extends HttpServlet {
 				<label>Type<select name="type">%s</select></label>
 				<label>Visibility<select name="visibility">%s</select></label>
 				</div>
+				<label>CCU system variable%s</label>
 				<label>Description<input name="description" value="%s"></label>
-				<p class="muted">Key: lower case letters, digits and _, parts separated by a dot. The CCU can be \
+				<p class="muted">With a CCU system variable, "Send to CCU" is switched on and the type is taken from \
+				the CCU. Key: lower case letters, digits and _, parts separated by a dot. The CCU can be \
 				written only with the types boolean and number. Deleting keeps the last value in values.json; \
 				triggers that use a deleted variable report an error.</p>
 				<button type="submit">Create variable</button>
@@ -224,7 +248,53 @@ class VariablesServlet extends HttpServlet {
 				failedCreate ? Html.escape(request.getParameter("group")) : "",
 				options(VariableType.values(), failedCreate ? request.getParameter("type") : "boolean"),
 				options(Visibility.values(), failedCreate ? request.getParameter("visibility") : "public"),
+				ccuField(NEW_CCU_NAME, failedCreate ? request.getParameter(NEW_CCU_NAME) : "", "none",
+						"CCU system variable", null),
 				failedCreate ? Html.escape(request.getParameter("description")) : "");
+	}
+
+	/**
+	 * Field for the name of a CCU system variable: a selection of the system variables that fit, or a
+	 * text field as long as the CCU has not reported any. A stored name the CCU does not report stays
+	 * selectable, so that saving the form never loses it.
+	 *
+	 * @param empty what an empty name means
+	 * @param type  only system variables for this type; {@code null} for all supported types
+	 */
+	private String ccuField(String field, String selected, String empty, String label, VariableType type) {
+		String current = selected == null ? "" : selected.strip();
+		List<CcuSystemVariable> known = ccu.systemVariables();
+		if (known.isEmpty() || type == VariableType.STRING) {
+			return "<input name=\"%s\" value=\"%s\" placeholder=\"%s\" aria-label=\"%s\">".formatted(field,
+					Html.escape(current), Html.escape(empty), label);
+		}
+		StringBuilder options = new StringBuilder(option("", "(" + empty + ")", current));
+		boolean found = current.isEmpty();
+		for (VariableType group : List.of(VariableType.BOOLEAN, VariableType.NUMBER)) {
+			if (type != null && type != group) {
+				continue;
+			}
+			StringBuilder entries = new StringBuilder();
+			for (CcuSystemVariable s : known) {
+				if (s.variableType().orElse(null) == group) {
+					entries.append(option(s.name(), s.name(), current));
+					found |= s.name().equals(current);
+				}
+			}
+			if (!entries.isEmpty()) {
+				options.append("<optgroup label=\"").append(group.name().toLowerCase(Locale.ROOT)).append("\">")
+					.append(entries).append("</optgroup>");
+			}
+		}
+		if (!found) {
+			options.append(option(current, current + " (missing or wrong type in the CCU)", current));
+		}
+		return "<select name=\"%s\" aria-label=\"%s\">%s</select>".formatted(field, label, options);
+	}
+
+	private static String option(String value, String text, String selected) {
+		return "<option value=\"" + Html.escape(value) + "\"" + (value.equals(selected) ? " selected" : "") + ">"
+				+ Html.escape(text) + "</option>";
 	}
 
 	private static String options(Enum<?>[] values, String selected) {
@@ -291,7 +361,7 @@ class VariablesServlet extends HttpServlet {
 				<tr><td><strong>%s</strong><br><span class="muted">%s · %s</span></td><td>%s</td><td>%s</td><td>%s</td>\
 				<td><input type="checkbox" name="%s%s" aria-label="AI may set %s"%s%s></td>\
 				<td><input type="checkbox" name="%s%s" aria-label="Send %s to CCU"%s%s></td>\
-				<td><input name="%s%s" value="%s" placeholder="%s" aria-label="CCU name of %s"></td>\
+				<td>%s</td>\
 				<td><input name="%s%s" value="%s" inputmode="numeric" aria-label="Fallback minutes of %s"></td>\
 				<td><input name="%s%s" value="%s" aria-label="Fallback value of %s"></td>\
 				<td><input name="%s%s" value="%s" inputmode="numeric" aria-label="Expiry minutes of %s"></td></tr>
@@ -299,7 +369,7 @@ class VariablesServlet extends HttpServlet {
 				Html.escape(v.displayValue()), ccuDot(v) + Html.escape(ccuState(v)),
 				AI, key, key, Html.checked(row.aiMaySet()), d.aiMaySetAllowed() ? "" : " disabled",
 				CCU, key, key, Html.checked(row.sendToCcu()), d.writable() ? "" : " disabled",
-				CCU_NAME, key, Html.escape(row.ccuName()), key, key,
+				ccuField(CCU_NAME + key, row.ccuName(), d.key(), "CCU name of " + key, d.type()),
 				FALLBACK_MINUTES, key, Html.escape(row.fallbackMinutes()), key,
 				FALLBACK_VALUE, key, Html.escape(row.fallbackValue()), key,
 				EXPIRY, key, Html.escape(row.expiry()), key);

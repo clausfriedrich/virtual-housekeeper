@@ -37,8 +37,10 @@ To let the CCU switch devices with a variable:
 
 1. Create a system variable in the CCU first (type *logic* for on/off, *number* for numbers). The
    housekeeper never creates system variables.
-2. On **Variables**, tick **Send to CCU** and enter the name of the CCU system variable (empty =
-   the key).
+2. On **Variables**, choose the **CCU system variable** when you create the variable; this also
+   switches on **Send to CCU** and sets the type. For an existing variable, tick **Send to CCU**
+   and choose the **CCU name** in the table (empty = the key). A system variable just created in
+   the CCU appears in the list within about 10 seconds, after reloading the page.
 3. Write a CCU program: *if system variable `eg.wohnen` is true, switch the light on*, and the
    same for false.
 

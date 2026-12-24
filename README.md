@@ -176,7 +176,9 @@ Cloudflare Tunnel or any other way to the internet (see
   Secret and read-only variables cannot be released to the AI. Fallback time and value are
   stored but not used yet (see [CCU](#ccu)).
   Below the table, **own variables** are created (key, group, type, visibility, description),
-  e.g. as targets of triggers, and deleted again.
+  e.g. as targets of triggers, and deleted again. The CCU system variable is chosen from the list
+  the CCU reports (types logic and number), in the table and for a new variable; there it also
+  switches on "Send to CCU" and sets the type. Until the CCU was read once, the name is typed.
 - **Triggers** (`/triggers`): the triggers, today's planned switching times and the last actions,
   plus the form to create, change and delete a trigger (see [Triggers](#triggers-and-presence-simulation)).
 - **Settings** (`/settings`): "The AI may use the variable tools over MCP" and "The AI may change
