@@ -439,7 +439,8 @@ creates entries from presets. Every entry is one of:
   is chosen for each trigger on the Triggers page; the name alone never plays a trigger. Offset,
   random scatter, pauses and conditions of the trigger still apply; its weekdays do not. Entries may
   overlap (shared hold rule). All-day trigger entries and unknown names are ignored and shown as a
-  warning.
+  warning. Afterwards the title ends with ✅ (ran) or ⏭️ (did not start); an entry that stopped
+  early is shortened to its actual end, and the reason is in its notes.
 - **Planned marker:** an all-day entry `Geplant` (name in the settings) says the day is planned.
 - Anything else is information only.
 

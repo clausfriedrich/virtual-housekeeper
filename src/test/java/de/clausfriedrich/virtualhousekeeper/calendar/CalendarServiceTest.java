@@ -25,6 +25,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import de.clausfriedrich.virtualhousekeeper.triggers.CalendarMark;
+import de.clausfriedrich.virtualhousekeeper.triggers.CalendarSlots;
 import de.clausfriedrich.virtualhousekeeper.triggers.CalendarSymbol;
 import de.clausfriedrich.virtualhousekeeper.triggers.Condition;
 import de.clausfriedrich.virtualhousekeeper.triggers.TimePoint;
@@ -398,8 +400,8 @@ class CalendarServiceTest {
 				at(DAY, 21, 0)).withLocation("/cal/1.ics", "\"1\"");
 		fake.entries.add(entry);
 		service.refresh();
-		service.note("1", "19:00 started – presence.simulation on: true");
-		service.note("1", "21:00 ended");
+		note("19:00 started – presence.simulation on: true");
+		note("21:00 ended");
 		service.writeNotes();
 		CalendarEntry saved = fake.entries.getFirst();
 		assertEquals("Planned by the AI\n19:00 started – presence.simulation on: true\n21:00 ended",
@@ -414,7 +416,7 @@ class CalendarServiceTest {
 			.withLocation("/cal/1.ics", "\"1\""));
 		service.refresh();
 		fake.down = true;
-		service.note("1", "19:00 started");
+		note("19:00 started");
 		service.writeNotes();
 		assertEquals("", fake.entries.getFirst().description());
 		fake.down = false;
@@ -469,12 +471,140 @@ class CalendarServiceTest {
 		CalendarService s = new CalendarService(server, "Family", dataDir, triggers, registry, date -> Optional.empty(),
 				clock, BERLIN);
 		s.refresh();
-		s.note("1", "19:00 started");
+		s.note(s.slots(LocalDate.of(2026, 12, 15)).getFirst(), "19:00 started",
+				CalendarSlots.Outcome.of(CalendarMark.SKIPPED));
 		s.writeNotes();
 		CalendarEntry saved = ICal.parse(stored[0], "/cal/1.ics", null, BERLIN).getFirst();
 		assertEquals("Planned by Claus\n19:00 started", saved.description());
 		assertEquals(Instant.parse("2026-12-15T18:00:00Z"), saved.start());
+		assertEquals("TR: Erdgeschoss Wohnen ⏭\uFE0F", saved.title());
 		assertTrue(stored[0].contains("BEGIN:VALARM"));
+
+		s.note(s.slots(LocalDate.of(2026, 12, 15)).getFirst(), "19:40 ended early",
+				new CalendarSlots.Outcome(CalendarMark.RAN, Instant.parse("2026-12-15T18:40:20Z"), true));
+		clock.now = Instant.parse("2026-12-15T18:40:20Z");
+		s.writeNotes();
+		saved = ICal.parse(stored[0], "/cal/1.ics", null, BERLIN).getFirst();
+		assertEquals("TR: Erdgeschoss Wohnen ✅", saved.title());
+		assertEquals(Instant.parse("2026-12-15T18:00:00Z"), saved.start());
+		assertEquals(Instant.parse("2026-12-15T18:40:00Z"), saved.end());
+		assertTrue(stored[0].contains("BEGIN:VALARM"));
+	}
+
+	private void note(String line) {
+		note(line, null);
+	}
+
+	private void note(String line, CalendarSlots.Outcome outcome) {
+		service.note(service.slots(DAY).getFirst(), line, outcome);
+	}
+
+	private void addEntry() {
+		useSymbol(CalendarSymbol.WATER);
+		fake.entries.add(CalendarEntry.timed("1", "💧 Erdgeschoss Wohnen", "", at(DAY, 19, 0), at(DAY, 21, 0))
+			.withLocation("/cal/1.ics", "\"1\""));
+		service.refresh();
+	}
+
+	private static CalendarSlots.Outcome stopped(int hour, int minute, boolean settled) {
+		return new CalendarSlots.Outcome(CalendarMark.RAN, at(DAY, hour, minute).plusSeconds(20), settled);
+	}
+
+	@Test
+	void theSignIsNoPartOfTheTriggersName() {
+		useSymbol(CalendarSymbol.WATER);
+		for (String title : List.of("💧 Erdgeschoss Wohnen ✅", "💧 Erdgeschoss Wohnen ⏭\uFE0F",
+				"💧 Erdgeschoss Wohnen ⏭", "TR: Erdgeschoss Wohnen ✅", "💧 erdgeschoss wohnen✅")) {
+			assertEquals("wohnen", classify(title).target(), title);
+		}
+		assertEquals(CalendarService.Kind.INFO, classify("Erdgeschoss Wohnen ✅").kind());
+		assertEquals("💧 Erdgeschoss Wohnen", service.create("💧 Erdgeschoss Wohnen ✅",
+				LocalDateTime.of(DAY, LocalTime.of(19, 0)), LocalDateTime.of(DAY, LocalTime.of(20, 0)), null, null, "")
+			.title());
+	}
+
+	@Test
+	void theSignFollowsTheLastOutcome() {
+		addEntry();
+		String key = service.slots(DAY).getFirst().key();
+		note("19:00 not started", CalendarSlots.Outcome.of(CalendarMark.SKIPPED));
+		service.writeNotes();
+		assertEquals("💧 Erdgeschoss Wohnen ⏭\uFE0F", fake.entries.getFirst().title());
+		assertFalse(service.slots(DAY).getFirst().ran());
+		note("19:30 started", CalendarSlots.Outcome.of(CalendarMark.NONE));
+		service.writeNotes();
+		assertEquals("💧 Erdgeschoss Wohnen", fake.entries.getFirst().title());
+		note("21:00 ended", CalendarSlots.Outcome.of(CalendarMark.RAN));
+		service.writeNotes();
+		assertEquals("💧 Erdgeschoss Wohnen ✅", fake.entries.getFirst().title());
+		assertEquals(at(DAY, 21, 0), fake.entries.getFirst().end());
+		assertEquals(key, service.slots(DAY).getFirst().key(), "a sign is no change of the entry");
+		assertTrue(service.slots(DAY).getFirst().ran());
+	}
+
+	@Test
+	void anEntryThatCertainlyStoppedIsShortenedAtOnce() {
+		addEntry();
+		clock.now = at(DAY, 19, 40).plusSeconds(20);
+		note("19:40 ended early", stopped(19, 40, true));
+		service.writeNotes();
+		assertEquals(at(DAY, 19, 0), fake.entries.getFirst().start());
+		assertEquals(at(DAY, 19, 40), fake.entries.getFirst().end());
+		assertEquals("💧 Erdgeschoss Wohnen ✅", fake.entries.getFirst().title());
+	}
+
+	@Test
+	void anEntryStoppedWithinItsFirstMinuteKeepsOneMinute() {
+		addEntry();
+		clock.now = at(DAY, 19, 0).plusSeconds(20);
+		note("19:00 ended early", stopped(19, 0, true));
+		service.writeNotes();
+		assertEquals(at(DAY, 21, 0), fake.entries.getFirst().end(), "the new end is still to come");
+		clock.now = at(DAY, 19, 1);
+		service.writeNotes();
+		assertEquals(at(DAY, 19, 1), fake.entries.getFirst().end());
+		assertEquals("19:00 ended early", fake.entries.getFirst().description(), "written only once");
+	}
+
+	@Test
+	void anEntryThatMayStartAgainIsShortenedAfterItsPlannedEnd() {
+		addEntry();
+		clock.now = at(DAY, 19, 41);
+		note("19:40 ended early", stopped(19, 40, false));
+		service.writeNotes();
+		assertEquals("💧 Erdgeschoss Wohnen ✅", fake.entries.getFirst().title());
+		assertEquals(at(DAY, 21, 0), fake.entries.getFirst().end());
+		clock.now = at(DAY, 21, 0);
+		service.writeNotes();
+		assertEquals(at(DAY, 19, 40), fake.entries.getFirst().end());
+	}
+
+	@Test
+	void anEntryThatStartedAgainIsNotShortened() {
+		addEntry();
+		clock.now = at(DAY, 19, 41);
+		note("19:40 ended early", stopped(19, 40, false));
+		service.writeNotes();
+		note("19:50 started", CalendarSlots.Outcome.of(CalendarMark.NONE));
+		service.writeNotes();
+		clock.now = at(DAY, 21, 1);
+		note("21:00 ended", CalendarSlots.Outcome.of(CalendarMark.RAN));
+		service.writeNotes();
+		assertEquals(at(DAY, 21, 0), fake.entries.getFirst().end());
+		assertEquals("💧 Erdgeschoss Wohnen ✅", fake.entries.getFirst().title());
+	}
+
+	@Test
+	void timesChangedMeanwhileStay() {
+		addEntry();
+		clock.now = at(DAY, 19, 41);
+		note("19:40 ended early", stopped(19, 40, true));
+		fake.entries.set(0, CalendarEntry.timed("1", "💧 Erdgeschoss Wohnen", "", at(DAY, 20, 0), at(DAY, 22, 0))
+			.withLocation("/cal/1.ics", "\"1\""));
+		service.refresh();
+		service.writeNotes();
+		assertEquals(at(DAY, 20, 0), fake.entries.getFirst().start());
+		assertEquals(at(DAY, 22, 0), fake.entries.getFirst().end());
 	}
 
 }

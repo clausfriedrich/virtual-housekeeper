@@ -22,6 +22,8 @@ import java.util.Optional;
 import java.util.Random;
 
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.RepeatedTest;
+import org.junit.jupiter.api.RepetitionInfo;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -510,9 +512,16 @@ class TriggerSchedulerTest {
 
 		final List<String> notes = new java.util.ArrayList<>();
 
+		final List<Outcome> outcomes = new java.util.ArrayList<>();
+
+		List<CalendarMark> marks() {
+			return outcomes.stream().map(Outcome::mark).toList();
+		}
+
 		@Override
-		public void note(String uid, String line) {
-			notes.add(uid + " " + line);
+		public void note(Slot slot, String line, Outcome outcome) {
+			notes.add(slot.uid() + " " + line);
+			outcomes.add(outcome);
 		}
 
 		@Override
@@ -589,7 +598,7 @@ class TriggerSchedulerTest {
 		at(18, 40);
 		at(20, 0);
 		assertEquals(List.of("uid-1 18:00 started – away on: true",
-				"uid-1 18:40 ended early: condition no longer met (away on) – away on: false"), slots.notes);
+				"uid-1 18:40 ended early (planned until 20:00): condition no longer met (away on) – away on: false"), slots.notes);
 	}
 
 	@Test
@@ -662,5 +671,111 @@ class TriggerSchedulerTest {
 		clock.now = local(DAY, 19, 0);
 		slots.set();
 		assertEquals("false", light());
+	}
+
+	private static CalendarSlots.Slot ran(CalendarSlots.Slot s) {
+		return new CalendarSlots.Slot(s.triggerId(), s.uid(), s.key(), s.start(), s.end(), true);
+	}
+
+	/** The calendar trigger, only during simulation or with random scatter. */
+	private Trigger calendarTrigger(boolean onlyDuringSimulation, int randomMinutes) {
+		Trigger t = calendarTrigger(0);
+		return new Trigger(t.id(), t.name(), true, false, onlyDuringSimulation, t.weekdays(), t.variable(), t.value(),
+				t.endValue(), new TimePoint(TimePoint.Kind.TIME, LocalTime.of(7, 0), 0, randomMinutes),
+				new TimePoint(TimePoint.Kind.TIME, LocalTime.of(8, 0), 0, randomMinutes), null, t.conditions(), true);
+	}
+
+	@Test
+	void theOutcomeOfAnEntry() {
+		triggers.save(calendarTrigger(0));
+		TestSlots slots = useSlots(slot(18, 0, 19, 0));
+		at(18, 0);
+		at(19, 0);
+		assertEquals(List.of(CalendarMark.NONE, CalendarMark.RAN), slots.marks());
+		assertEquals(null, slots.outcomes.getLast().stopped());
+	}
+
+	@Test
+	void aBlockedEntryIsSkippedAndAStoppedOneGivesItsEnd() {
+		triggers.save(calendarTrigger(0));
+		CalendarSlots.Slot first = slot(18, 0, 18, 30);
+		TestSlots slots = useSlots(first, new CalendarSlots.Slot("light", "uid-2", "k2", local(DAY, 19, 0), local(DAY, 21, 0)));
+		registry.set("away", "false", ChangeSource.ADMIN);
+		at(18, 0);
+		registry.set("away", "true", ChangeSource.ADMIN);
+		at(19, 0);
+		registry.set("away", "false", ChangeSource.ADMIN);
+		at(19, 40);
+		assertEquals(List.of(CalendarMark.SKIPPED, CalendarMark.NONE, CalendarMark.RAN), slots.marks());
+		assertEquals(new CalendarSlots.Outcome(CalendarMark.RAN, local(DAY, 19, 40), true), slots.outcomes.getLast());
+	}
+
+	@Test
+	void anEntryThatStartsLateOrAgainWithTheSimulationEndsAsRan() {
+		triggers.save(calendarTrigger(true, 0));
+		TestSlots slots = useSlots(slot(18, 0, 20, 0));
+		at(18, 0);
+		registry.set(Variables.PRESENCE_SIMULATION, "true", ChangeSource.ADMIN);
+		at(18, 30);
+		registry.set(Variables.PRESENCE_SIMULATION, "false", ChangeSource.ADMIN);
+		at(19, 0);
+		assertFalse(slots.outcomes.getLast().settled());
+		registry.set(Variables.PRESENCE_SIMULATION, "true", ChangeSource.ADMIN);
+		at(19, 30);
+		assertEquals("true", light());
+		at(20, 0);
+		assertEquals(List.of(CalendarMark.SKIPPED, CalendarMark.NONE, CalendarMark.RAN, CalendarMark.NONE,
+				CalendarMark.RAN), slots.marks());
+		assertEquals("uid-1 20:00 ended", slots.notes.getLast());
+	}
+
+	private void newScheduler(long seed) {
+		scheduler = new TriggerScheduler(registry, triggers, date -> Optional.empty(), clock, BERLIN, new Random(seed));
+	}
+
+	@RepeatedTest(20)
+	void aShortenedEntryDoesNotStartAgainWithRandomScatter(RepetitionInfo info) {
+		newScheduler(info.getCurrentRepetition());
+		triggers.save(calendarTrigger(false, 30));
+		TestSlots slots = useSlots(slot(18, 0, 20, 0));
+		at(18, 31);
+		assertEquals("true", light());
+		registry.set("away", "false", ChangeSource.ADMIN);
+		at(18, 32);
+		registry.set("away", "true", ChangeSource.ADMIN);
+		slots.set(ran(slot(18, 0, 18, 32)));
+		at(18, 50);
+		assertEquals("false", light());
+		assertEquals(2, slots.notes.size(), slots.notes.toString());
+
+		// After a restart
+		newScheduler(info.getCurrentRepetition() + 100);
+		TestSlots again = useSlots(ran(slot(18, 0, 18, 32)));
+		at(18, 33);
+		at(18, 50);
+		assertEquals(List.of(), again.notes);
+		assertEquals("false", light());
+	}
+
+	@Test
+	void anEntryThatRanIsNotSkippedAfterAChangeOfItsTrigger() {
+		triggers.save(calendarTrigger(0));
+		TestSlots slots = useSlots(slot(18, 0, 20, 0));
+		at(18, 0);
+		clock.now = local(DAY, 18, 30);
+		registry.set("away", "false", ChangeSource.ADMIN);
+		triggers.save(calendarTrigger(5));
+		assertEquals(List.of(CalendarMark.NONE, CalendarMark.RAN, CalendarMark.RAN), slots.marks());
+	}
+
+	@Test
+	void shorteningARunningEntryByHandEndsItAsRan() {
+		triggers.save(calendarTrigger(0));
+		TestSlots slots = useSlots(slot(18, 0, 20, 0));
+		at(18, 0);
+		clock.now = local(DAY, 19, 0);
+		slots.set(slot(18, 0, 18, 50));
+		assertEquals("false", light());
+		assertEquals(List.of(CalendarMark.NONE, CalendarMark.RAN), slots.marks());
 	}
 }

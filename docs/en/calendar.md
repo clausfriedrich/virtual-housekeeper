@@ -69,14 +69,29 @@ overrides a change by hand: when an entry starts or ends, the trigger sets its v
 
 ### What actually happened
 
-The housekeeper never changes the times of a trigger entry: they stay the plan. What actually
-happened is added as lines below the entry's notes, which stay as they are. So the calendar shows
-plan and result in one place, e.g.
+The calendar itself shows what really ran. The housekeeper adds a sign at the end of the title:
+
+| Title | Meaning | Times of the entry |
+|---|---|---|
+| `💧 Irrigation 1` | still to come, or running | as planned |
+| `💧 Irrigation 1 ✅` | ran to the planned end | as planned |
+| `💧 Irrigation 1 ✅`, shorter | started, but stopped early, e.g. because of rain | shortened to the actual end |
+| `💧 Irrigation 1 ⏭️` | did not start, e.g. because it had rained | as planned |
+
+The sign is no part of the name: an entry with a sign still plays its trigger, e.g. when you copy
+it or move it to another day. If a trigger starts after all, the sign disappears until the end. An
+entry is never deleted, and its start is never changed.
+
+An entry is shortened at once when a condition stopped the trigger, because it then stays off. If
+it may start again (simulation stopped, trigger changed), the entry is shortened only after its
+planned end. If you change the times of the entry in the meantime, your times stay.
+
+The details are added as lines below the entry's notes, which stay as they are, e.g.
 
 ```
 Planned by the housekeeper on 2026-12-18 18:00.
 11:03 started – ga.bewaesserung on: true, garten.regen_ausreichend off: false
-11:40 ended early: condition no longer met (garten.regen_ausreichend off) – ga.bewaesserung on: true, garten.regen_ausreichend off: true
+11:40 ended early (planned until 12:30): condition no longer met (garten.regen_ausreichend off) – ga.bewaesserung on: true, garten.regen_ausreichend off: true
 ```
 
 The times are the actual ones, with the random scatter. Each condition is shown with the value it
@@ -85,11 +100,13 @@ was tested against (`unknown` if there was none; the condition then counts as fu
 - `started` with the conditions, or `start failed: ...` if the value could not be set
 - `not started: condition not met (...)` with the condition that blocked it, or
   `not started: simulation not running` for a trigger marked "only during simulation"
-- `ended early: condition no longer met (...)`, `ended early: simulation stopped` or
-  `ended early: trigger changed`
+- `ended early (planned until ...)` with the planned end and the reason: `condition no longer met (...)`,
+  `simulation stopped` or `trigger changed`
+- `ended: calendar entry changed` if you shortened the running entry yourself
 - `ended` at the planned end; `(skipped: still held by ...)` if another trigger or camera still holds the variable
 
-Pauses are not noted. After a restart during a running entry, `started` may appear a second time.
+Pauses are not noted. After a restart during a running entry, `started` may appear a second time,
+and an entry stopped shortly before by a stopped simulation or a changed trigger keeps its planned times.
 If the calendar cannot be written, the housekeeper tries again every minute as long as the
 entry is among the entries it reads (up to a week back); switching never waits for it.
 
