@@ -15,6 +15,8 @@ import java.util.regex.Pattern;
  * <li>{@code temperature.outside < 5}, {@code wind > 30.5}: a number variable</li>
  * <li>{@code historian:32 min 24h < 5}: a statistic of a CCU-Historian data point over the last hours,
  * {@code min}, {@code max} or {@code mean}</li>
+ * <li>{@code historian:1293 delta 7d < 10}: the increase of a counter over the last days or hours,
+ * e.g. the rain of the last 7 days from a rain counter</li>
  * <li>{@code weather:temp_max > 28}, {@code weather:wind > 30}: a value of the Open-Meteo forecast,
  * see {@link Weather}</li>
  * </ul>
@@ -43,9 +45,9 @@ public record Condition(String variable, Long historianId, Statistic statistic, 
 		this(null, null, null, null, operator, threshold, weather);
 	}
 
-	/** Statistic of a historian data point. */
+	/** Statistic of a historian data point; {@code DELTA} is the increase of a counter. */
 	public enum Statistic {
-		MIN, MAX, MEAN
+		MIN, MAX, MEAN, DELTA
 	}
 
 	public enum Operator {
@@ -104,7 +106,7 @@ public record Condition(String variable, Long historianId, Statistic statistic, 
 		.compile("([A-Za-z0-9_.\\-]+)\\s+(on|off|<|>)\\s*([-+]?\\d+(?:[.,]\\d+)?)?");
 
 	private static final Pattern HISTORIAN = Pattern.compile(
-			"historian:(\\d+)\\s+(min|max|mean)\\s+(\\d+)\\s*h\\s+(<|>)\\s*([-+]?\\d+(?:[.,]\\d+)?)",
+			"historian:(\\d+)\\s+(min|max|mean|delta)\\s+(\\d{1,4})\\s*(h|d)\\s+(<|>)\\s*([-+]?\\d+(?:[.,]\\d+)?)",
 			Pattern.CASE_INSENSITIVE);
 
 	private static final Pattern WEATHER = Pattern.compile("weather:([A-Za-z_]+)\\s*(<|>)\\s*([-+]?\\d+(?:[.,]\\d+)?)",
@@ -122,7 +124,8 @@ public record Condition(String variable, Long historianId, Statistic statistic, 
 		if (historianId != null) {
 			if (statistic == null || hours == null || hours < 1 || hours > MAX_HOURS) {
 				throw new IllegalArgumentException(
-						"A historian condition needs min, max or mean and 1 to " + MAX_HOURS + " hours.");
+						"A historian condition needs min, max, mean or delta and 1 to " + MAX_HOURS + " hours or "
+								+ MAX_HOURS / 24 + " days.");
 			}
 			if (!operator.numeric()) {
 				throw new IllegalArgumentException("A historian condition compares with < or >.");
@@ -158,8 +161,8 @@ public record Condition(String variable, Long historianId, Statistic statistic, 
 		Matcher h = HISTORIAN.matcher(s);
 		if (h.matches()) {
 			return new Condition(null, Long.parseLong(h.group(1)),
-					Statistic.valueOf(h.group(2).toUpperCase(Locale.ROOT)), Integer.parseInt(h.group(3)),
-					operator(h.group(4)), number(h.group(5)));
+					Statistic.valueOf(h.group(2).toUpperCase(Locale.ROOT)), hours(h.group(3), h.group(4)),
+					operator(h.group(5)), number(h.group(6)));
 		}
 		if (s.regionMatches(true, 0, "weather:", 0, 8)) {
 			Matcher w = WEATHER.matcher(s);
@@ -175,7 +178,8 @@ public record Condition(String variable, Long historianId, Statistic statistic, 
 					v.group(3) == null ? null : number(v.group(3)));
 		}
 		throw new IllegalArgumentException("Condition '" + s + "' not understood. Examples: 'rain.enough off', "
-				+ "'temperature.outside < 5', 'historian:32 min 24h < 5', 'weather:temp_max > 28'.");
+				+ "'temperature.outside < 5', 'historian:32 min 24h < 5', 'historian:1293 delta 7d < 10', "
+				+ "'weather:temp_max > 28'.");
 	}
 
 	/** One condition per line; empty lines are skipped. */
@@ -200,6 +204,15 @@ public record Condition(String variable, Long historianId, Statistic statistic, 
 		throw new IllegalArgumentException("Unknown operator '" + s + "'.");
 	}
 
+	private static int hours(String count, String unit) {
+		return Integer.parseInt(count) * (unit.equalsIgnoreCase("d") ? 24 : 1);
+	}
+
+	/** Whole days of a counter as {@code 7d}, everything else in hours. */
+	private String period() {
+		return statistic == Statistic.DELTA && hours % 24 == 0 ? hours / 24 + "d" : hours + "h";
+	}
+
 	private static BigDecimal number(String s) {
 		return new BigDecimal(s.replace(',', '.'));
 	}
@@ -207,7 +220,7 @@ public record Condition(String variable, Long historianId, Statistic statistic, 
 	@Override
 	public String toString() {
 		String left = historian() ? "historian:" + historianId + " " + statistic.name().toLowerCase(Locale.ROOT) + " "
-				+ hours + "h" : isWeather() ? "weather:" + weather.key : variable;
+				+ period() : isWeather() ? "weather:" + weather.key : variable;
 		return left + " " + operator.symbol + (threshold == null ? "" : " " + threshold.toPlainString());
 	}
 
