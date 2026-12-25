@@ -214,6 +214,18 @@ public final class WeatherService implements ConditionValues.Weather, AutoClosea
 		});
 	}
 
+	/**
+	 * The highest temperature forecast for the day in °C, e.g. for tomorrow; empty if not known.
+	 * Without a forecast that is recent enough (e.g. right after the start) it is fetched at once.
+	 */
+	public Optional<BigDecimal> maxTemperature(LocalDate date) {
+		if (fresh() == null) {
+			fetch();
+		}
+		Forecast f = fresh();
+		return Optional.ofNullable(f == null ? null : f.day(date)).map(Forecast.Day::maxC);
+	}
+
 	private Forecast.Day today(Forecast f, Instant now) {
 		return f.day(LocalDate.ofInstant(now, zone));
 	}

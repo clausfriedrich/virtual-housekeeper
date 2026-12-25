@@ -96,6 +96,26 @@ class TriggerRepositoryTest {
 	}
 
 	@Test
+	void savesAndLoadsTheDurationByTemperature() {
+		Trigger t = trigger("zone", "light.living", "true", "", null);
+		TemperatureDuration byTemperature = new TemperatureDuration(new java.math.BigDecimal("20.5"),
+				new java.math.BigDecimal("5"), 45, 150);
+		Trigger saved = triggers.save(withTemperature(t, byTemperature, true));
+		assertEquals(byTemperature, saved.temperatureDuration());
+		assertEquals(byTemperature, saved.withActive(false).temperatureDuration());
+		assertEquals(List.of(saved), TriggerRepository.open(dataDir, registry).list());
+
+		assertThrows(IllegalArgumentException.class, () -> triggers.save(withTemperature(t, byTemperature, false)),
+				"only calendar triggers");
+	}
+
+	private static Trigger withTemperature(Trigger t, TemperatureDuration byTemperature, boolean calendar) {
+		return new Trigger(t.id(), t.name(), t.active(), t.aiMayEdit(), t.onlyDuringSimulation(), t.weekdays(),
+				t.variable(), t.value(), t.endValue(), t.start(), t.end(), t.pauses(),
+				Condition.parseLines("light.living on"), calendar, false, null, byTemperature);
+	}
+
+	@Test
 	void replacesAndDeletes() {
 		triggers.save(trigger("light", "light.living", "true", "", null));
 		triggers.save(trigger("light", "light.living", "false", "", null));

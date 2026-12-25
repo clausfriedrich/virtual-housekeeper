@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.math.BigDecimal;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.DayOfWeek;
@@ -27,6 +28,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 import de.clausfriedrich.virtualhousekeeper.triggers.CalendarSymbol;
 import de.clausfriedrich.virtualhousekeeper.triggers.Condition;
+import de.clausfriedrich.virtualhousekeeper.triggers.TemperatureDuration;
 import de.clausfriedrich.virtualhousekeeper.triggers.TimePoint;
 import de.clausfriedrich.virtualhousekeeper.triggers.Trigger;
 import de.clausfriedrich.virtualhousekeeper.triggers.TriggerRepository;
@@ -298,6 +300,43 @@ class CalendarServiceTest {
 		clock.now = at(DAY, 18, 30);
 		service.tick();
 		assertEquals(1, fake.entries.size());
+	}
+
+	/** Plans the next day (standard: 19:00 to 21:00) with this forecast; returns the trigger entry. */
+	private CalendarEntry planned(String temperature) {
+		Trigger t = triggers.get("wohnen").orElseThrow();
+		triggers.save(new Trigger(t.id(), t.name(), t.active(), t.aiMayEdit(), t.onlyDuringSimulation(), t.weekdays(),
+				t.variable(), t.value(), t.endValue(), t.start(), t.end(), t.pauses(), t.conditions(), true, false, null,
+				new TemperatureDuration(new BigDecimal("20"), new BigDecimal("5"), 60, 180)));
+		service.useTemperatures(date -> date.equals(DAY.plusDays(1)) && temperature != null
+				? Optional.of(new BigDecimal(temperature)) : Optional.empty());
+		clock.now = at(DAY, 18, 0);
+		service.tick();
+		assertEquals(t.end(), triggers.get("wohnen").orElseThrow().end(), "the trigger itself stays as it is");
+		return fake.entries.stream().filter(e -> !e.allDay()).findFirst().orElseThrow();
+	}
+
+	@Test
+	void aHotDayGetsALongerEntry() {
+		CalendarEntry e = planned("24.0");
+		assertEquals(at(DAY.plusDays(1), 19, 0), e.start());
+		assertEquals(at(DAY.plusDays(1), 21, 24), e.end());
+		assertTrue(e.description().endsWith("\nDuration 144 min instead of 120 min: up to 24 °C forecast, +20 % "
+				+ "(5 % per degree from 20 °C)."), e.description());
+	}
+
+	@Test
+	void aColdDayStillGetsTheShortestDuration() {
+		CalendarEntry e = planned("-5");
+		assertEquals(at(DAY.plusDays(1), 20, 0), e.end());
+		assertTrue(e.description().contains("raised to the shortest duration"), e.description());
+	}
+
+	@Test
+	void withoutAForecastTheNormalDurationApplies() {
+		CalendarEntry e = planned(null);
+		assertEquals(at(DAY.plusDays(1), 21, 0), e.end());
+		assertTrue(e.description().contains("Normal duration of 120 min: no temperature forecast."), e.description());
 	}
 
 	@Test

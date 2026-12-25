@@ -273,7 +273,10 @@ creates system variables: create them in the CCU first.
   `list_variables` and `get_variable` carry the state as `ccu`, and `set_variable` answers with
   `warnings` when the CCU cannot be reached or the variable is in error.
 
-Not yet: fallback time and keep-alive, and device values pushed by the CCU over XML-RPC.
+While a trigger is switched on, it writes its value again every 10 minutes, so that a fallback time in
+the CCU does not end it early.
+
+Not yet: device values pushed by the CCU over XML-RPC.
 
 ## Camera webhook
 
@@ -450,6 +453,8 @@ housekeeper plans the next day from them (sunrise and sunset of that day, withou
 random scatter) and creates the trigger entries and the planned marker, unless the day already has
 the marker, e.g. because the AI planned it. The trigger entries are ordinary calendar entries:
 they can be moved or deleted in the calendar app.
+A calendar trigger can make its entry longer or shorter by the highest temperature forecast for that
+day, see `docs/en/calendar.md`.
 
 If the calendar cannot be read, the entries read last stay in use; a day status is only set after
 the calendar was read once since the start. Warnings (calendar not readable, ignored entries, a

@@ -89,6 +89,9 @@ public final class TriggerRepository {
 			throw new IllegalArgumentException("A calendar trigger needs a status variable that must be on, "
 					+ "as a condition like 'presence.simulation on'.");
 		}
+		if (trigger.temperatureDuration() != null && !trigger.calendar()) {
+			throw new IllegalArgumentException("Only a calendar trigger can adjust its duration to the temperature.");
+		}
 		String value = normalize(d, "value", trigger.value());
 		String endValue;
 		if (trigger.endValue().isBlank() && d.type() == VariableType.BOOLEAN) {
@@ -100,7 +103,7 @@ public final class TriggerRepository {
 		return new Trigger(trigger.id(), trigger.name(), trigger.active(), trigger.aiMayEdit(),
 				trigger.onlyDuringSimulation(), trigger.weekdays(), d.key(), value, endValue, trigger.start(),
 				trigger.end(), trigger.pauses(), checkConditions(trigger.conditions()), trigger.calendar(),
-				trigger.onOverview(), trigger.symbol());
+				trigger.onOverview(), trigger.symbol(), trigger.temperatureDuration());
 	}
 
 	/**

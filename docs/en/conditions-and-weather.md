@@ -109,4 +109,5 @@ stops when measured and still expected rain reach the threshold. Without Open-Me
 station it simply runs.
 
 Add `weather:wind < 20` so that it does not water in strong wind, and a second trigger with
-`weather:temp_max > 28` for extra water on hot days.
+`weather:temp_max > 28` for extra water on hot days. With calendar triggers, the duration can instead
+follow the temperature by itself, see [Duration by temperature](calendar.md#duration-by-temperature).

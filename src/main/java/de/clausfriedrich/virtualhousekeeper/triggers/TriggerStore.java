@@ -1,5 +1,6 @@
 package de.clausfriedrich.virtualhousekeeper.triggers;
 
+import java.math.BigDecimal;
 import java.nio.file.Path;
 import java.time.DayOfWeek;
 import java.time.LocalTime;
@@ -97,6 +98,14 @@ final class TriggerStore {
 				p.put("maxPauseMinutes", t.pauses().maxPauseMinutes());
 				m.put("pauses", p);
 			}
+			if (t.temperatureDuration() != null) {
+				Map<String, Object> d = new LinkedHashMap<>();
+				d.put("baseC", t.temperatureDuration().baseC().toPlainString());
+				d.put("percentPerDegree", t.temperatureDuration().percentPerDegree().toPlainString());
+				d.put("minMinutes", t.temperatureDuration().minMinutes());
+				d.put("maxMinutes", t.temperatureDuration().maxMinutes());
+				m.put("temperatureDuration", d);
+			}
 			if (!t.conditions().isEmpty()) {
 				m.put("conditions", t.conditions().stream().map(Condition::toString).toList());
 			}
@@ -127,7 +136,15 @@ final class TriggerStore {
 				JsonFiles.string(t, "value", file), JsonFiles.string(t, "endValue", file),
 				timePoint(JsonFiles.object(t, "start", file)), timePoint(JsonFiles.object(t, "end", file)), pauses,
 				conditions(t.get("conditions")), JsonFiles.bool(t, "calendar", false, file),
-				JsonFiles.bool(t, "onOverview", false, file), CalendarSymbol.parse(JsonFiles.string(t, "symbol", file)));
+				JsonFiles.bool(t, "onOverview", false, file), CalendarSymbol.parse(JsonFiles.string(t, "symbol", file)),
+				temperatureDuration(JsonFiles.object(t, "temperatureDuration", file)));
+	}
+
+	private TemperatureDuration temperatureDuration(Map<String, Object> d) {
+		return d.isEmpty() ? null
+				: new TemperatureDuration(new BigDecimal(JsonFiles.string(d, "baseC", file)),
+						new BigDecimal(JsonFiles.string(d, "percentPerDegree", file)), required(d, "minMinutes"),
+						required(d, "maxMinutes"));
 	}
 
 	private static List<Condition> conditions(Object value) {
