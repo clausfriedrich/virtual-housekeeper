@@ -746,6 +746,10 @@ class AdminServerTest {
 			.contains("duration by temperature: 2.5 % per degree from 20 °C, 45–150 min"));
 		edit = get(client, httpsBase + "/triggers?edit=terrace-evening").body();
 		assertTrue(edit.contains("name=\"byTemperature\" checked>"), edit);
+		assertFalse(edit.contains("name=\"notifyPhone\" checked>"), edit);
+		assertEquals(303, post(client, httpsBase + "/triggers", calendarForm + "&notifyPhone=on").statusCode());
+		assertTrue(get(client, httpsBase + "/triggers?edit=terrace-evening").body()
+			.contains("name=\"notifyPhone\" checked>"));
 		assertTrue(edit.contains("name=\"tempMax\" value=\"150\""), edit);
 
 		HttpResponse<String> noDuration = post(client, httpsBase + "/triggers",
@@ -762,6 +766,16 @@ class AdminServerTest {
 		HttpResponse<String> deleted = post(client, httpsBase + "/triggers", "action=delete&id=terrace-evening");
 		assertEquals(303, deleted.statusCode());
 		assertFalse(get(client, httpsBase + "/triggers").body().contains("Terrace evening"));
+	}
+
+	@Test
+	void settingsShowThatTheMessagesToThePhoneAreNotConfigured() throws Exception {
+		HttpClient client = browser();
+		login(client, USER, PASSWORD);
+		assertTrue(get(client, httpsBase + "/settings").body().contains("<code>PUSHOVER_TOKEN</code>"));
+		HttpResponse<String> test = post(client, httpsBase + "/settings", "phoneTest=1");
+		assertEquals(502, test.statusCode());
+		assertTrue(test.body().contains("Pushover is not configured."), test.body());
 	}
 
 	@Test

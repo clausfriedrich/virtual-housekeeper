@@ -778,4 +778,96 @@ class TriggerSchedulerTest {
 		assertEquals("false", light());
 		assertEquals(List.of(CalendarMark.NONE, CalendarMark.RAN), slots.marks());
 	}
+
+	// --- messages to the phone ----------------------------------------------------------------------
+
+	private final List<String> messages = new java.util.ArrayList<>();
+
+	private Trigger notifying(Trigger t) {
+		return new Trigger(t.id(), t.name(), t.active(), t.aiMayEdit(), t.onlyDuringSimulation(), t.weekdays(),
+				t.variable(), t.value(), t.endValue(), t.start(), t.end(), t.pauses(), t.conditions(), t.calendar(),
+				t.onOverview(), t.symbol(), t.temperatureDuration(), true);
+	}
+
+	private void usePhone() {
+		scheduler.usePhone((time, text) -> messages.add(LocalTime.ofInstant(time, BERLIN) + " " + text));
+	}
+
+	@Test
+	void reportsTheStartButNotThePlannedEnd() {
+		usePhone();
+		triggers.save(notifying(window(18, 22, false)));
+		at(18, 0);
+		at(19, 0);
+		at(22, 0);
+		assertEquals(List.of("18:00 Light living room gestartet"), messages);
+		assertTrue(TriggerRepository.open(dataDir, registry).get("light").orElseThrow().notifyPhone());
+	}
+
+	@Test
+	void reportsNothingWithoutTheCheckbox() {
+		usePhone();
+		triggers.save(window(18, 22, false));
+		at(18, 0);
+		assertEquals(List.of(), messages);
+	}
+
+	@Test
+	void reportsWhyATriggerStoppedEarlyOrDidNotStart() {
+		usePhone();
+		triggers.save(notifying(calendarTrigger(0)));
+		TestSlots slots = useSlots(slot(18, 0, 19, 0),
+				new CalendarSlots.Slot("light", "uid-2", "k2", local(DAY, 20, 0), local(DAY, 21, 0)));
+		at(18, 0);
+		registry.set("away", "false", ChangeSource.ADMIN);
+		at(18, 40);
+		at(19, 0);
+		at(20, 0);
+		at(21, 0);
+		assertEquals(List.of("18:00 Light living room gestartet",
+				"18:40 Light living room vorzeitig gestoppt: Bedingung nicht mehr erfüllt (away on)",
+				"20:00 Light living room ausgefallen: Bedingung nicht erfüllt (away on)"), messages);
+		assertEquals(3, slots.notes.size());
+	}
+
+	@Test
+	void reportsTheStoppedSimulationAndARemovedEntry() {
+		usePhone();
+		triggers.save(notifying(calendarTrigger(true, 0)));
+		TestSlots slots = useSlots(slot(18, 0, 22, 0));
+		at(18, 0);
+		registry.set(Variables.PRESENCE_SIMULATION, "true", ChangeSource.ADMIN);
+		at(18, 30);
+		registry.set(Variables.PRESENCE_SIMULATION, "false", ChangeSource.ADMIN);
+		at(19, 0);
+		registry.set(Variables.PRESENCE_SIMULATION, "true", ChangeSource.ADMIN);
+		at(19, 30);
+		slots.set();
+		assertEquals(List.of("18:00 Light living room ausgefallen: Simulation läuft nicht",
+				"18:30 Light living room gestartet", "19:00 Light living room vorzeitig gestoppt: Simulation gestoppt",
+				"19:30 Light living room gestartet",
+				"19:30 Light living room vorzeitig gestoppt: Kalendertermin gelöscht"), messages);
+	}
+
+	@Test
+	void aRestartWithinAWindowIsNoNewStart() {
+		triggers.save(notifying(window(18, 22, false)));
+		at(18, 0);
+		newScheduler(2);
+		usePhone();
+		clock.now = local(DAY, 19, 0);
+		scheduler.start();
+		scheduler.close();
+		assertEquals("true", light());
+		assertEquals(List.of(), messages);
+
+		// The housekeeper was off at the planned start: this is the start.
+		registry.set("light.living", "false", ChangeSource.ADMIN);
+		newScheduler(3);
+		usePhone();
+		scheduler.start();
+		scheduler.close();
+		assertEquals(List.of("19:00 Light living room gestartet"), messages);
+	}
+
 }

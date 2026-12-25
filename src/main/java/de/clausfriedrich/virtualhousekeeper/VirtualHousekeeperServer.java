@@ -41,6 +41,8 @@ import de.clausfriedrich.virtualhousekeeper.historian.McpHistorianClient;
 import de.clausfriedrich.virtualhousekeeper.mail.ImapMailStore;
 import de.clausfriedrich.virtualhousekeeper.mail.MailConfig;
 import de.clausfriedrich.virtualhousekeeper.mail.MailStore;
+import de.clausfriedrich.virtualhousekeeper.phone.Pushover;
+import de.clausfriedrich.virtualhousekeeper.phone.PushoverConfig;
 import de.clausfriedrich.virtualhousekeeper.tools.CalendarTools;
 import de.clausfriedrich.virtualhousekeeper.tools.ContactDateTools;
 import de.clausfriedrich.virtualhousekeeper.tools.ExtraCalendarTools;
@@ -124,12 +126,25 @@ public final class VirtualHousekeeperServer {
 	 * @param mailStore      the inbox, {@code null} if mail is not configured
 	 * @param contactDates   birthdays and anniversaries of the contacts, {@code null} if not configured
 	 * @param location       for sun and moon times on the overview, {@code null} if not configured
+	 * @param phone          messages to the phone, {@code null} if Pushover is not configured
 	 */
 	public record Housekeeper(VariableRegistry registry, TriggerRepository triggers, TriggerScheduler scheduler,
 			ZoneId zone, CcuStatus ccu, Path logDirectory, CameraRepository cameras, CameraPipeline cameraPipeline,
 			boolean webhookEnabled, WebhookActivity webhookActivity, HistorianStatistics historian,
 			CalendarService calendar, WeatherService weather, TrendService trends, ExtraCalendars extraCalendars,
-			MailConfig mailConfig, MailStore mailStore, ContactDates contactDates, Location location) {
+			MailConfig mailConfig, MailStore mailStore, ContactDates contactDates, Location location,
+			Pushover phone) {
+
+		/** Without messages to the phone. */
+		public Housekeeper(VariableRegistry registry, TriggerRepository triggers, TriggerScheduler scheduler,
+				ZoneId zone, CcuStatus ccu, Path logDirectory, CameraRepository cameras, CameraPipeline cameraPipeline,
+				boolean webhookEnabled, WebhookActivity webhookActivity, HistorianStatistics historian,
+				CalendarService calendar, WeatherService weather, TrendService trends, ExtraCalendars extraCalendars,
+				MailConfig mailConfig, MailStore mailStore, ContactDates contactDates, Location location) {
+			this(registry, triggers, scheduler, zone, ccu, logDirectory, cameras, cameraPipeline, webhookEnabled,
+					webhookActivity, historian, calendar, weather, trends, extraCalendars, mailConfig, mailStore,
+					contactDates, location, null);
+		}
 
 		/** Without the location (no sun and moon times on the overview). */
 		public Housekeeper(VariableRegistry registry, TriggerRepository triggers, TriggerScheduler scheduler,
@@ -250,6 +265,7 @@ public final class VirtualHousekeeperServer {
 		ExtraCalendarConfig extraCalendarConfig;
 		MailConfig mailConfig;
 		ContactsConfig contactsConfig;
+		PushoverConfig pushoverConfig;
 		LockoutConfig lockoutConfig;
 		try {
 			serverConfig = ServerConfig.fromEnvironment(System.getenv());
@@ -260,6 +276,7 @@ public final class VirtualHousekeeperServer {
 			extraCalendarConfig = ExtraCalendarConfig.fromEnvironment(System.getenv(), calendarConfig);
 			mailConfig = MailConfig.fromEnvironment(System.getenv());
 			contactsConfig = ContactsConfig.fromEnvironment(System.getenv(), calendarConfig);
+			pushoverConfig = PushoverConfig.fromEnvironment(System.getenv());
 			lockoutConfig = LockoutConfig.fromEnvironment(System.getenv());
 			location = Location.fromEnvironment(System.getenv());
 			webhookConfig = WebhookConfig.fromEnvironment(System.getenv(), adminConfig.dataDir());
@@ -301,6 +318,11 @@ public final class VirtualHousekeeperServer {
 					calendarConfig.name(), adminConfig.dataDir(), triggers, registry,
 					SunTimesSource.calculated(location, zone.zone()), Clock.systemUTC(), zone.zone());
 			scheduler.useCalendar(calendar);
+			Pushover phone = pushoverConfig.enabled() ? new Pushover(pushoverConfig) : null;
+			if (phone != null) {
+				scheduler.usePhone(phone);
+				shutdown.add("phone messages", phone::close);
+			}
 			shutdown.add("calendar", calendar::close);
 			WeatherService weather = new WeatherService(
 					location.map(l -> new OpenMeteoClient(l, zone.zone())).orElse(null), registry, adminConfig.dataDir(),
@@ -329,7 +351,7 @@ public final class VirtualHousekeeperServer {
 					contactsConfig.enabled()
 							? new ContactDates(new HttpCardDavClient(contactsConfig), Clock.systemUTC(), zone.zone())
 							: null,
-					location.orElse(null));
+					location.orElse(null), phone);
 		}
 		catch (RuntimeException e) {
 			log.error("Cannot load the configuration from {}: {}", adminConfig.dataDir(),
@@ -378,8 +400,8 @@ public final class VirtualHousekeeperServer {
 		housekeeper.calendar().start();
 		housekeeper.scheduler().start();
 		shutdown.add("trigger scheduler", housekeeper.scheduler()::close);
-		log.info("{} {} started, {}, {}, {}, {}, {}, {}, {}, {}", SERVER_NAME, version(), serverConfig, adminConfig,
-				ccuConfig, webhookConfig, calendarConfig, extraCalendarConfig, mailConfig, contactsConfig);
+		log.info("{} {} started, {}, {}, {}, {}, {}, {}, {}, {}, {}", SERVER_NAME, version(), serverConfig, adminConfig,
+				ccuConfig, webhookConfig, calendarConfig, extraCalendarConfig, mailConfig, contactsConfig, pushoverConfig);
 		events.write(Event.of(EventGroup.ADMIN, "started").withBy("housekeeper")
 			.withNote(SERVER_NAME + " " + version() + ", transport " + serverConfig.transport().name().toLowerCase()
 					+ ", time zone " + zone.zone().getId()));

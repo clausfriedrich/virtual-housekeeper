@@ -81,6 +81,9 @@ final class TriggerStore {
 			if (t.onOverview()) {
 				m.put("onOverview", true);
 			}
+			if (t.notifyPhone()) {
+				m.put("notifyPhone", true);
+			}
 			if (t.symbol() != null) {
 				m.put("symbol", t.symbol().name().toLowerCase(Locale.ROOT));
 			}
@@ -137,7 +140,8 @@ final class TriggerStore {
 				timePoint(JsonFiles.object(t, "start", file)), timePoint(JsonFiles.object(t, "end", file)), pauses,
 				conditions(t.get("conditions")), JsonFiles.bool(t, "calendar", false, file),
 				JsonFiles.bool(t, "onOverview", false, file), CalendarSymbol.parse(JsonFiles.string(t, "symbol", file)),
-				temperatureDuration(JsonFiles.object(t, "temperatureDuration", file)));
+				temperatureDuration(JsonFiles.object(t, "temperatureDuration", file)),
+				JsonFiles.bool(t, "notifyPhone", false, file));
 	}
 
 	private TemperatureDuration temperatureDuration(Map<String, Object> d) {

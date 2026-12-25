@@ -131,6 +131,7 @@ Environment variables only, so that no addresses or keys end up in the repositor
 | `MAIL_MAX_MESSAGES` | no | Most mails per request, default `100` |
 | `MAIL_MAX_ATTACHMENTS` | no | Most attachments per mail handed out at once, default `5` |
 | `MAIL_MAX_ATTACHMENT_MB` | no | Largest attachment handed out in MB, default `5` |
+| `PUSHOVER_TOKEN`, `PUSHOVER_USER` | for messages to the phone | API token of the Pushover application and user key. Both or neither; without them no messages are sent. See [docs/en/phone-messages.md](docs/en/phone-messages.md) |
 | `LOCATION_LATITUDE`, `LOCATION_LONGITUDE` | no | Location in degrees (north and east positive, decimal point) for the own sunrise and sunset calculation, the fallback for the astro data points of the CCU-Historian. Both or neither. Needed for triggers at sunrise or sunset; without it they are reported as "cannot be planned" |
 | `TZ` | no | Time zone of the triggers, the pages and the log files, e.g. `Europe/Berlin`. The setting on the admin page Settings takes precedence; without both, `Europe/Berlin` |
 | `LOG_LEVEL` | no | Level of the operations log: `TRACE`, `DEBUG`, `INFO` (default), `WARN`, `ERROR` or `OFF`. The event log is always written. Jetty (the web server) logs at most `INFO`, so that tokens and camera keys never reach the log |
@@ -809,6 +810,10 @@ de.clausfriedrich.virtualhousekeeper
 │   ├── HttpCardDavClient      finds all address books, reads the vCards
 │   ├── VCardDates             takes only name and dates out of a vCard
 │   └── ContactDates           the dates of a period, age and years
+├── phone                      messages to the phone
+│   ├── PushoverConfig         PUSHOVER_TOKEN, PUSHOVER_USER
+│   ├── PhoneMessages          what the scheduler sends to, never blocks
+│   └── Pushover               sends over api.pushover.net from a thread of its own, with retries
 └── webhook                    camera webhooks (own embedded Jetty, plain HTTP, home network only)
     ├── WebhookConfig          REOLINK_WEBHOOK_PORT, REOLINK_WEBHOOK_BIND_ADDRESS
     ├── WebhookServer          Jetty setup, /hooks/reolink/*

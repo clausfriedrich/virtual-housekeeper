@@ -16,6 +16,7 @@ import de.clausfriedrich.virtualhousekeeper.calendar.CalendarService;
 import de.clausfriedrich.virtualhousekeeper.calendar.CalendarSettings;
 import de.clausfriedrich.virtualhousekeeper.events.Event;
 import de.clausfriedrich.virtualhousekeeper.events.EventGroup;
+import de.clausfriedrich.virtualhousekeeper.phone.Pushover;
 import de.clausfriedrich.virtualhousekeeper.variables.GlobalSettings;
 import de.clausfriedrich.virtualhousekeeper.variables.VariableRegistry;
 import jakarta.servlet.http.HttpServlet;
@@ -43,21 +44,23 @@ class SettingsServlet extends HttpServlet {
 	/** {@code null} without calendar support (tests). */
 	private final transient CalendarService calendar;
 
-	SettingsServlet(String serverName, VariableRegistry registry, ZoneId zone) {
-		this(serverName, registry, zone, null);
-	}
+	/** {@code null} if Pushover is not configured. */
+	private final transient Pushover phone;
 
-	SettingsServlet(String serverName, VariableRegistry registry, ZoneId zone, CalendarService calendar) {
+	SettingsServlet(String serverName, VariableRegistry registry, ZoneId zone, CalendarService calendar,
+			Pushover phone) {
 		this.serverName = serverName;
 		this.registry = registry;
 		this.zone = zone;
 		this.calendar = calendar;
+		this.phone = phone;
 	}
 
 	@Override
 	protected void doGet(HttpServletRequest request, HttpServletResponse response) throws IOException {
 		send(request, response, HttpServletResponse.SC_OK, registry.global().timeZone(),
-				request.getParameter("saved") != null ? "Saved." : null, null, null);
+				request.getParameter("saved") != null ? "Saved."
+						: request.getParameter("sent") != null ? "Test message sent." : null, null, null);
 	}
 
 	@Override
@@ -65,6 +68,10 @@ class SettingsServlet extends HttpServlet {
 		String aiWrite = request.getParameter("aiWrite");
 		if (aiWrite != null) {
 			changeAiWrite(request, response, aiWrite);
+			return;
+		}
+		if (request.getParameter("phoneTest") != null) {
+			sendTestMessage(request, response);
 			return;
 		}
 		String enteredZone = request.getParameter("timeZone");
@@ -147,6 +154,38 @@ class SettingsServlet extends HttpServlet {
 		response.sendRedirect(PATH + "?saved", HttpServletResponse.SC_SEE_OTHER);
 	}
 
+	private void sendTestMessage(HttpServletRequest request, HttpServletResponse response) throws IOException {
+		try {
+			if (phone == null) {
+				throw new IOException("Pushover is not configured.");
+			}
+			phone.sendNow(Instant.now(), "Testnachricht vom Housekeeper");
+		}
+		catch (IOException e) {
+			log.warn("Test message to the phone not sent: {}", e.getMessage());
+			send(request, response, HttpServletResponse.SC_BAD_GATEWAY, registry.global().timeZone(), null,
+					"Test message not sent: " + e.getMessage(), null);
+			return;
+		}
+		response.sendRedirect(PATH + "?sent", HttpServletResponse.SC_SEE_OTHER);
+	}
+
+	/** The section with the state of the messages to the phone and the test button. */
+	private String phoneSection() {
+		if (phone == null) {
+			return """
+					<h2>Messages to the phone</h2>
+					<p>%s <strong>Not configured</strong>: set <code>PUSHOVER_TOKEN</code> and \
+					<code>PUSHOVER_USER</code> and restart, see the help.</p>""".formatted(Html.dot("off"));
+		}
+		return """
+				<h2>Messages to the phone</h2>
+				<p>%s <strong>Pushover is configured.</strong> Which triggers send messages is set per trigger on \
+				the Triggers page.</p>
+				<form method="post" action="%s"><button type="submit" name="phoneTest" value="1">\
+				Send a test message</button></form>""".formatted(Html.dot("ok"), PATH);
+	}
+
 	/** The section with the state of the write access and the button to change it. */
 	private String aiWriteSection() {
 		Instant until = registry.aiWriteUntil();
@@ -193,6 +232,7 @@ class SettingsServlet extends HttpServlet {
 				<h1>Settings</h1>
 				%s
 				%s%s%s
+				%s
 				<form method="post" action="%s">
 				<h2>AI access (MCP)</h2>
 				<label class="check"><input type="checkbox" name="mcpEnabled"%s> \
@@ -220,7 +260,7 @@ class SettingsServlet extends HttpServlet {
 				Empty: the environment variable TZ, otherwise Europe/Berlin.</p>%s
 				<button type="submit">Save</button>
 				</form>""".formatted(Html.nav(AdminFilter.loggedInUser(request)), Html.message("ok", ok),
-				Html.message("error", error), aiWriteSection(), PATH, Html.checked(global.mcpEnabled()),
+				Html.message("error", error), aiWriteSection(), phoneSection(), PATH, Html.checked(global.mcpEnabled()),
 				Html.checked(global.mcpMayChangeConfiguration()), Html.checked(global.mcpMayReadLogs()),
 				calendarFields(entered), Html.checked(global.overviewTriggerSwitches()), Html.escape(timeZoneField == null ? "" : timeZoneField),
 				Html.escape(zone.getId()), pending));

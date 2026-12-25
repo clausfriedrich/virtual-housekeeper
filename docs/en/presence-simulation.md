@@ -29,6 +29,7 @@ A trigger is a time window in which a variable gets a value. Create it on **Trig
   [Calendar](calendar.md).
 - **Can be switched on the overview:** logged-in users may set the trigger active or inactive
   on the overview, see below.
+- **Messages to the phone:** see [Messages to the phone](phone-messages.md).
 
 Random values are drawn anew every day. **Today's switching times** on the Triggers page show
 what is planned, the **last actions** what happened.

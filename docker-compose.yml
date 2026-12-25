@@ -58,6 +58,9 @@ services:
       MAIL_MAX_MESSAGES: 100            # most mails per request
       MAIL_MAX_ATTACHMENTS: 5           # most attachments of a mail handed out at once
       MAIL_MAX_ATTACHMENT_MB: 5         # largest attachment handed out, in MB
+      # Messages to the phone over Pushover (optional; both values from .env)
+      PUSHOVER_TOKEN: ${PUSHOVER_TOKEN:-}
+      PUSHOVER_USER: ${PUSHOVER_USER:-}
       REOLINK_WEBHOOK_PORT: 8768        # webhook of the Reolink cameras, plain HTTP
       # Java heap at most half of the memory limit below (the JVM default is a quarter). The rest
       # is for the JVM itself and the health check, which starts a second short-lived Java.

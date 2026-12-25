@@ -148,6 +148,7 @@ public class PresenceTools {
 				m.put("pauses", t.pauses() == null ? null : t.pauses().describe());
 				m.put("temperatureDuration",
 						t.temperatureDuration() == null ? null : t.temperatureDuration().describe());
+				m.put("notifyPhone", t.notifyPhone());
 				list.add(m);
 			}
 			Map<String, Object> response = new LinkedHashMap<>();
