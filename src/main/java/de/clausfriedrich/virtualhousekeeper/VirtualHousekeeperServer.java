@@ -307,6 +307,7 @@ public final class VirtualHousekeeperServer {
 					Clock.systemUTC(), zone.zone());
 			shutdown.add("weather", weather::close);
 			scheduler.useWeather(weather);
+			calendar.useTemperatures(weather::maxTemperature);
 			// Shares the connection to the CCU-Historian; closing the statistics closes it.
 			TrendService trends = new TrendService(historianClient,
 					() -> weather.status().forecast(), adminConfig.dataDir(), Clock.systemUTC(), zone.zone());

@@ -99,6 +99,20 @@ class WeatherServiceTest {
 	}
 
 	@Test
+	void givesTheHighestTemperatureOfADayAndFetchesItIfNeeded() {
+		WeatherService weather = service();
+		java.time.LocalDate today = java.time.LocalDate.of(2026, 12, 14);
+		assertEquals(Optional.of(new BigDecimal("6.0")), weather.maxTemperature(today), "before the first tick");
+		weather.maxTemperature(today.plusDays(1));
+		assertEquals(1, calls, "a recent forecast is not fetched again");
+		assertEquals(Optional.empty(), weather.maxTemperature(today.plusDays(30)));
+
+		answer = null;
+		clock.now = clock.now.plus(WeatherService.MAX_AGE).plusSeconds(1);
+		assertEquals(Optional.empty(), weather.maxTemperature(today), "too old and not reachable");
+	}
+
+	@Test
 	void givesValuesOfWeatherConditions() {
 		clock.now = Instant.parse("2026-12-14T00:30:00Z"); // 01:30 in Berlin
 		WeatherService weather = service();

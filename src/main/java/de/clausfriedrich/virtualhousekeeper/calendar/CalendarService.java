@@ -1,5 +1,6 @@
 package de.clausfriedrich.virtualhousekeeper.calendar;
 
+import java.math.BigDecimal;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
@@ -22,6 +23,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Function;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -31,6 +33,7 @@ import de.clausfriedrich.virtualhousekeeper.triggers.CalendarSlots;
 import de.clausfriedrich.virtualhousekeeper.triggers.CalendarSymbol;
 import de.clausfriedrich.virtualhousekeeper.triggers.Condition;
 import de.clausfriedrich.virtualhousekeeper.triggers.SunTimesSource;
+import de.clausfriedrich.virtualhousekeeper.triggers.TemperatureDuration;
 import de.clausfriedrich.virtualhousekeeper.triggers.TimePoint;
 import de.clausfriedrich.virtualhousekeeper.triggers.Trigger;
 import de.clausfriedrich.virtualhousekeeper.triggers.TriggerRepository;
@@ -109,6 +112,8 @@ public final class CalendarService implements CalendarSlots, AutoCloseable {
 
 	private final List<Runnable> listeners = new CopyOnWriteArrayList<>();
 
+	private volatile Function<LocalDate, Optional<BigDecimal>> maxTemperature = date -> Optional.empty();
+
 	private volatile CalendarSettings settings;
 
 	private CalendarStore.State state;
@@ -147,6 +152,14 @@ public final class CalendarService implements CalendarSlots, AutoCloseable {
 		this.zone = zone;
 		this.settings = store.loadSettings();
 		this.state = store.loadState();
+	}
+
+	/**
+	 * Connects the highest temperature forecast for a day (°C, empty if not known), which can adjust
+	 * the duration of planned entries; without, every entry gets its normal duration.
+	 */
+	public void useTemperatures(Function<LocalDate, Optional<BigDecimal>> maxTemperature) {
+		this.maxTemperature = maxTemperature;
 	}
 
 	public boolean enabled() {
@@ -500,7 +513,8 @@ public final class CalendarService implements CalendarSlots, AutoCloseable {
 	 * From 18:00 on, plans the next day once: unless it has a planned marker, creates a trigger entry
 	 * for every active calendar trigger whose weekdays include that day, at its own times (sunrise
 	 * and sunset of that day, with the offset; the random scatter applies when the entry is played),
-	 * then the marker.
+	 * then the marker. A trigger with a {@link TemperatureDuration} gets a longer or shorter entry by
+	 * the highest temperature forecast for that day; the reason goes into the entry's description.
 	 */
 	void planNextDay() {
 		Instant now = clock.instant();
@@ -542,7 +556,23 @@ public final class CalendarService implements CalendarSlots, AutoCloseable {
 								tomorrow);
 						continue;
 					}
-					client.create(CalendarEntry.timed(newUid(), t.calendarTitle(), note, times.get()[0], times.get()[1]));
+					Instant start = times.get()[0];
+					Instant end = times.get()[1];
+					String description = note;
+					if (t.temperatureDuration() != null) {
+						long normal = Duration.between(start, end).toMinutes();
+						Optional<BigDecimal> temperature = maxTemperature.apply(tomorrow);
+						if (temperature.isPresent()) {
+							end = start.plus(Duration.ofMinutes(t.temperatureDuration().minutes(normal, temperature.get())));
+							description = append(note, t.temperatureDuration().explain(normal, temperature.get()));
+						}
+						else {
+							description = append(note, "Normal duration of " + normal + " min: no temperature forecast.");
+							log.warn("Calendar trigger '{}' is planned for {} with its normal duration: no temperature "
+									+ "forecast.", t.name(), tomorrow);
+						}
+					}
+					client.create(CalendarEntry.timed(newUid(), t.calendarTitle(), description, start, end));
 					created++;
 				}
 				client.create(CalendarEntry.allDay(newUid(), settings.plannedName(), note, tomorrow, tomorrow));
