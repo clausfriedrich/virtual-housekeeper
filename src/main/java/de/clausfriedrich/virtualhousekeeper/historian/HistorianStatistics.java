@@ -5,6 +5,8 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -25,7 +27,8 @@ import de.clausfriedrich.virtualhousekeeper.triggers.Trigger;
 import de.clausfriedrich.virtualhousekeeper.triggers.TriggerRepository;
 
 /**
- * The values of the triggers' historian conditions (minimum, maximum, mean over the last hours).
+ * The values of the triggers' historian conditions (minimum, maximum, mean or increase
+ * of a counter over the last hours).
  * They are fetched in the background every {@link #REFRESH} and after a trigger was saved, so a
  * clock tick of the scheduler never waits for the network. A value older than {@link #MAX_AGE},
  * or none at all (CCU-Historian not configured or not reachable), is "not known": the condition
@@ -46,10 +49,20 @@ public final class HistorianStatistics implements ConditionValues, AutoCloseable
 	public record Status(boolean enabled, Instant lastSuccess, Instant lastError, String error) {
 	}
 
-	private record Key(long id, int hours) {
+	/** What one call of the CCU-Historian fetches: the statistics or the increase over a period. */
+	private record Query(int hours, boolean delta) {
+
+		Query(int hours, Condition.Statistic statistic) {
+			this(hours, statistic == Condition.Statistic.DELTA);
+		}
+
 	}
 
-	private record Entry(HistorianClient.Statistics statistics, Instant fetchedAt) {
+	private record Key(long id, Query query) {
+	}
+
+	/** Either the statistics or, for a counter, the increase. */
+	private record Entry(HistorianClient.Statistics statistics, BigDecimal delta, Instant fetchedAt) {
 	}
 
 	private final HistorianClient client;
@@ -110,37 +123,39 @@ public final class HistorianStatistics implements ConditionValues, AutoCloseable
 		if (client == null) {
 			return;
 		}
-		Map<Integer, TreeSet<Long>> byHours = new TreeMap<>();
+		Map<Query, TreeSet<Long>> queries = new TreeMap<>(
+				Comparator.comparingInt(Query::hours).thenComparing(Query::delta));
 		for (Trigger t : triggers.list()) {
 			if (!t.active()) {
 				continue;
 			}
 			for (Condition c : t.conditions()) {
 				if (c.historian()) {
-					byHours.computeIfAbsent(c.hours(), h -> new TreeSet<>()).add(c.historianId());
+					queries.computeIfAbsent(new Query(c.hours(), c.statistic()), q -> new TreeSet<>())
+						.add(c.historianId());
 				}
 			}
 		}
-		for (Map.Entry<Integer, TreeSet<Long>> group : byHours.entrySet()) {
+		for (Map.Entry<Query, TreeSet<Long>> group : queries.entrySet()) {
+			Query query = group.getKey();
 			List<Long> ids = new ArrayList<>(group.getValue());
 			for (int i = 0; i < ids.size(); i += BATCH) {
 				List<Long> batch = ids.subList(i, Math.min(ids.size(), i + BATCH));
 				try {
-					Map<Long, HistorianClient.Statistics> values = client.statistics(batch, group.getKey());
-					Instant now = clock.instant();
+					Map<Long, Entry> values = fetch(batch, query);
 					for (Long id : batch) {
-						HistorianClient.Statistics s = values.get(id);
-						if (s == null) {
-							cache.remove(new Key(id, group.getKey()));
+						Entry e = values.get(id);
+						if (e == null) {
+							cache.remove(new Key(id, query));
 						}
 						else {
-							cache.put(new Key(id, group.getKey()), new Entry(s, now));
+							cache.put(new Key(id, query), e);
 						}
 					}
 					if (error != null) {
 						log.info("CCU-Historian reachable again.");
 					}
-					lastSuccess = now;
+					lastSuccess = clock.instant();
 					error = null;
 				}
 				catch (RuntimeException e) {
@@ -155,9 +170,24 @@ public final class HistorianStatistics implements ConditionValues, AutoCloseable
 		}
 	}
 
+	private Map<Long, Entry> fetch(List<Long> ids, Query query) {
+		Map<Long, Entry> result = new HashMap<>();
+		if (query.delta()) {
+			Map<Long, BigDecimal> values = client.counterDelta(ids, query.hours());
+			Instant now = clock.instant();
+			values.forEach((id, delta) -> result.put(id, new Entry(null, delta, now)));
+		}
+		else {
+			Map<Long, HistorianClient.Statistics> values = client.statistics(ids, query.hours());
+			Instant now = clock.instant();
+			values.forEach((id, statistics) -> result.put(id, new Entry(statistics, null, now)));
+		}
+		return result;
+	}
+
 	@Override
 	public Optional<BigDecimal> statistic(long historianId, Condition.Statistic statistic, int hours) {
-		Entry e = cache.get(new Key(historianId, hours));
+		Entry e = cache.get(new Key(historianId, new Query(hours, statistic)));
 		if (e == null || e.fetchedAt().plus(MAX_AGE).isBefore(clock.instant())) {
 			return Optional.empty();
 		}
@@ -165,6 +195,7 @@ public final class HistorianStatistics implements ConditionValues, AutoCloseable
 			case MIN -> e.statistics().min();
 			case MAX -> e.statistics().max();
 			case MEAN -> e.statistics().mean();
+			case DELTA -> e.delta();
 		});
 	}
 

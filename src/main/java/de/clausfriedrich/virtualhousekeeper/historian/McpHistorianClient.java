@@ -50,6 +50,12 @@ public final class McpHistorianClient implements HistorianClient {
 	}
 
 	@Override
+	public synchronized Map<Long, BigDecimal> counterDelta(List<Long> ids, int hours) {
+		String text = call(COUNTER_TOOL, Map.of("ids", ids, "begin", "-" + hours + "h"));
+		return text == null ? Map.of() : parseDelta(text);
+	}
+
+	@Override
 	public synchronized Map<Long, List<Bucket>> series(List<Long> ids, Instant begin, String interval) {
 		String text = call(TOOL, Map.of("ids", ids, "begin", begin.toString(), "interval", interval));
 		return text == null ? Map.of() : parseSeries(text);
@@ -173,6 +179,17 @@ public final class McpHistorianClient implements HistorianClient {
 			result.put(dp.path("id").asLong(), new Statistics(number(interval.get("min")),
 					number(interval.get("max")), number(interval.get("mean"))));
 		}
+		return result;
+	}
+
+	/** Reads the answer of {@code get_counter_delta} without {@code interval}: one interval per data point. */
+	static Map<Long, BigDecimal> parseDelta(String json) {
+		Map<Long, BigDecimal> result = new LinkedHashMap<>();
+		parseSeries(json).forEach((id, buckets) -> {
+			if (!buckets.isEmpty() && buckets.get(0).count() > 0 && buckets.get(0).delta() != null) {
+				result.put(id, buckets.get(0).delta());
+			}
+		});
 		return result;
 	}
 

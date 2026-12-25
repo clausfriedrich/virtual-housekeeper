@@ -49,6 +49,16 @@ class McpHistorianClientTest {
 	}
 
 	@Test
+	void readsTheIncreaseOverTheWholePeriod() {
+		Map<Long, BigDecimal> result = McpHistorianClient.parseDelta("""
+				{"dataPoints":[{"id":1293,"startValue":0.3,"endValue":1.2,"totalDelta":0.9,"intervals":[
+				{"begin":"2026-12-18T12:00:31.176+01:00","end":"2026-12-25T12:00:31.176+01:00","delta":0.9,"values":546}]},
+				{"id":1294,"totalDelta":0,"intervals":[
+				{"begin":"2026-12-18T12:00:31.176+01:00","end":"2026-12-25T12:00:31.176+01:00","delta":0,"values":0}]}]}""");
+		assertEquals(Map.of(1293L, new BigDecimal("0.9")), result);
+	}
+
+	@Test
 	void configuration() {
 		HistorianConfig c = HistorianConfig.fromEnvironment(Map.of("HISTORIAN_MCP_URL", "https://h.example:8443/mcp"));
 		assertTrue(c.enabled());

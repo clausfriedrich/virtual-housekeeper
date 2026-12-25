@@ -397,7 +397,8 @@ devices.
   once; switching it off sets them to their end value at once.
 - **Conditions** (optional, one per line, all must be fulfilled): `rain.enough off` (boolean
   variable), `temperature.outside < 5` (number variable, `<` or `>`), `historian:32 min 24h < 5`
-  (minimum, maximum or mean of a CCU-Historian data point over the last hours, from its MCP
+  (minimum, maximum or mean of a CCU-Historian data point over the last hours; `delta 7d` is the
+  increase of a counter, e.g. of a rain counter, over the last 7 days, from its MCP
   server via `get_statistics`, fetched every 10 minutes), `weather:temp_max > 28` (Open-Meteo
   forecast: `temp_max`/`temp_min` today in °C, `wind`/`gusts` this hour in km/h, see
   [Weather and rain logic](#weather-and-rain-logic)). They are checked before every switching
