@@ -29,12 +29,29 @@ forecast once an hour. The **Weather** page shows yesterday, today and the next 
 
 The rain logic sets one on/off variable of your choice, e.g. `garten.regen_ausreichend`:
 
-- **on** if the rain of yesterday plus the forecast rain of today reaches the threshold, or if the
-  weather station has measured at least the threshold today;
-- **off** otherwise, also if Open-Meteo cannot be reached.
+- **on** if the rain of yesterday and today together reaches the threshold;
+- **off** otherwise, also if there is neither a forecast nor a measured value.
 
-Set it up on **Weather**: the rain variable, the threshold in mm and, optionally, the weather
-station variable (a number variable with today's rain in mm, filled by a CCU program).
+How the rain is added up:
+
+| | Yesterday | Today |
+|---|---|---|
+| Without a weather station | Open-Meteo | Open-Meteo forecast for the whole day |
+| With a weather station | measured | measured until now, plus the Open-Meteo forecast for the rest of the day |
+
+So nothing counts twice, and forecast rain that does not fall drops out of the sum during the day.
+The current hour counts in proportion to the minutes left.
+
+- A station value that is missing is replaced by Open-Meteo, separately for yesterday and today.
+  This also happens if the housekeeper has not reached the CCU for 15 minutes.
+- If Open-Meteo cannot be reached (or its values are older than 6 hours), only measured rain counts.
+
+Set it up on **Weather**: the rain variable, the threshold in mm and, optionally, two weather
+station variables (number variables, filled by the CCU): **rain today** and **rain yesterday**, in
+mm. The page shows each part of the sum and where it comes from.
+
+The CCU must move the rain from today to yesterday at **midnight**. If it does so later, e.g. at
+7:00, the sum is wrong between midnight and that time.
 
 ## Weather conditions
 
@@ -68,7 +85,7 @@ the highest wind and gusts per day. If Open-Meteo cannot be reached (or its valu
 5. An all-day entry **Bewässerung aktiv** in the calendar for the days with irrigation.
 
 The trigger then waters as planned, does not start when enough rain is expected or has fallen, and
-stops when the weather station measures enough rain. Without Open-Meteo and without a weather
+stops when measured and still expected rain reach the threshold. Without Open-Meteo and without a weather
 station it simply runs.
 
 Add `weather:wind < 20` so that it does not water in strong wind, and a second trigger with

@@ -183,7 +183,7 @@ class OverviewServlet extends HttpServlet {
 		if (station == null) {
 			return tile("Weather station", "gauge", Html.dot("off") + "–", "No weather station set");
 		}
-		BigDecimal rain = weather.status().stationRainMm();
+		BigDecimal rain = weather.status().rain().todayMeasured() ? weather.status().rain().todayMm() : null;
 		return tile("Weather station", "gauge", Html.escape(rain == null ? "–" : number(rain) + " mm"),
 				"Rain measured today");
 	}

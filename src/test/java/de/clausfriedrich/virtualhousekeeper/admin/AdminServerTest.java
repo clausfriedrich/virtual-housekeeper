@@ -57,6 +57,7 @@ import de.clausfriedrich.virtualhousekeeper.variables.VariableRegistry;
 import de.clausfriedrich.virtualhousekeeper.variables.VariableSettings;
 import de.clausfriedrich.virtualhousekeeper.variables.VariableType;
 import de.clausfriedrich.virtualhousekeeper.variables.Visibility;
+import de.clausfriedrich.virtualhousekeeper.weather.WeatherService;
 
 /**
  * Starts the real admin server on free local ports with a self-signed certificate and talks
@@ -446,6 +447,42 @@ class AdminServerTest {
 		HttpResponse<String> page = get(client, httpsBase + "/weather");
 		assertEquals(200, page.statusCode());
 		assertTrue(page.body().contains("Not available."), page.body());
+	}
+
+	@Test
+	void weatherPageSavesBothStationVariablesAndShowsWhatWasMeasured() throws Exception {
+		Path dir = Files.createDirectory(dataDir.resolve("weather-page"));
+		VariableRegistry variables = VariableRegistry.open(dir, List.of(
+				new VariableDefinition("rain.enough", "Garden", VariableType.BOOLEAN, null, true, Visibility.PUBLIC,
+						"false", null),
+				new VariableDefinition("rain.today", "Garden", VariableType.NUMBER, "mm", true, Visibility.PUBLIC,
+						"0.3", null),
+				new VariableDefinition("rain.yesterday", "Garden", VariableType.NUMBER, "mm", true,
+						Visibility.PUBLIC, "0.6", null)),
+				Clock.systemUTC(), EventLog.discarding());
+		TriggerRepository triggers = TriggerRepository.open(dir, variables);
+		// The certificate the test client trusts is in the shared directory.
+		AdminConfig config = new AdminConfig(true, "127.0.0.1", 0, 0, 443, USER, PASSWORD, dataDir);
+		try (WeatherService weather = new WeatherService(null, variables, dir, Clock.systemUTC(), ZONE);
+				AdminServer admin = AdminServer.start(config, "virtual-housekeeper", "1.2.3", new Housekeeper(variables,
+						triggers, new TriggerScheduler(variables, triggers, date -> Optional.empty(),
+								Clock.systemUTC(), ZONE, new Random(1)),
+						ZONE, CCU, dir.resolve("logs"), CameraRepository.open(dir, variables), null, false, null, null,
+						null, weather, null, null, null, null, null, new Location(52.52, 13.405)))) {
+			String base = "https://127.0.0.1:" + admin.httpsPort();
+			HttpClient client = browser();
+			post(client, base + "/login", "user=" + URLEncoder.encode(USER, StandardCharsets.UTF_8) + "&password="
+					+ URLEncoder.encode(PASSWORD, StandardCharsets.UTF_8));
+			assertEquals(303, post(client, base + "/weather", "action=save&rainVariable=rain.enough&thresholdMm=12"
+					+ "&stationVariable=rain.today&stationYesterdayVariable=rain.yesterday").statusCode());
+			assertEquals("rain.today", weather.settings().stationVariable());
+			assertEquals("rain.yesterday", weather.settings().stationYesterdayVariable());
+			String page = get(client, base + "/weather").body();
+			assertTrue(page.contains("<td>Rain yesterday (measured)</td><td>0.6 mm</td>"), page);
+			assertTrue(page.contains("<td>Rain today until now (measured)</td><td>0.3 mm</td>"), page);
+			assertTrue(page.contains("<td>Sum</td><td>0.9 mm</td>"), page);
+			assertTrue(page.contains("<option value=\"rain.yesterday\" selected>"), page);
+		}
 	}
 
 	@Test

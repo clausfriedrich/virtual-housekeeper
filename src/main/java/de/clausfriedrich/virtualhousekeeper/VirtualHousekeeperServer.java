@@ -313,6 +313,7 @@ public final class VirtualHousekeeperServer {
 			shutdown.add("trends", trends::close);
 			CameraRepository cameras = CameraRepository.open(adminConfig.dataDir(), registry);
 			CcuStatus ccu = startCcuSync(ccuConfig, registry, shutdown);
+			weather.useCcu(ccu);
 			// After the CCU sync, so that resetting the camera variables reaches the CCU.
 			CameraPipeline cameraPipeline = CameraPipeline.start(cameras, registry,
 					SunTimesSource.calculated(location, zone.zone()), zone.zone());
