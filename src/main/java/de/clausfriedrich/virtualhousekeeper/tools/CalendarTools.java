@@ -115,6 +115,8 @@ public class CalendarTools {
 							with what it means: DAY_STATUS (all-day, sets a variable for its days), TRIGGER \
 							(a symbol or 'TR:' and the name of a calendar trigger, plays it at its times), PLANNED (all-day marker: the day is \
 							planned, the housekeeper does not plan it at 18:00), INFO or IGNORED (with the problem). \
+							A trigger entry's title ends with ✅ if it ran (shortened to its actual end if it stopped early) \
+							and with ⏭ if it did not start; the reason is in its description. \
 							Also lists the calendar triggers, the day status names and the planned name.""",
 							EMPTY_SCHEMA, mapper))
 					.callHandler((exchange, request) -> list())

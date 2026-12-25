@@ -11,6 +11,7 @@ import java.time.LocalTime;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
@@ -29,6 +30,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import de.clausfriedrich.virtualhousekeeper.astro.SunTimes;
+import de.clausfriedrich.virtualhousekeeper.triggers.CalendarMark;
 import de.clausfriedrich.virtualhousekeeper.triggers.CalendarSlots;
 import de.clausfriedrich.virtualhousekeeper.triggers.CalendarSymbol;
 import de.clausfriedrich.virtualhousekeeper.triggers.Condition;
@@ -61,7 +63,8 @@ import de.clausfriedrich.virtualhousekeeper.variables.VariableType;
  * and then the marker. If the calendar cannot be read, the entries last read stay in use.
  * <p>
  * What a calendar trigger actually did (started with which condition values, did not start, ended
- * early) is added to the description of its entry ({@link #note}); the entry's times stay as planned.
+ * early) is added to the description of its entry ({@link #note}). A {@link CalendarMark} at the end
+ * of the title shows whether it ran, and an entry that stopped early is shortened to its actual end.
  */
 public final class CalendarService implements CalendarSlots, AutoCloseable {
 
@@ -134,8 +137,35 @@ public final class CalendarService implements CalendarSlots, AutoCloseable {
 
 	private volatile ScheduledExecutorService executor;
 
-	/** Lines still to be added to the descriptions of entries, key: UID; guarded by itself. */
-	private final Map<String, List<String>> pendingNotes = new LinkedHashMap<>();
+	/** What is still to be written into an entry; {@code outcome} is {@code null} if only lines are. */
+	private record PendingNote(List<String> lines, PendingOutcome outcome) {
+	}
+
+	/** The outcome of an entry that was played with the times of {@code slot}. */
+	private record PendingOutcome(Slot slot, Outcome outcome) {
+
+		/** The actual end in whole minutes, at least a minute after the start. */
+		Instant end() {
+			Instant stopped = outcome.stopped().truncatedTo(ChronoUnit.MINUTES);
+			Instant first = slot.start().plus(Duration.ofMinutes(1));
+			return stopped.isBefore(first) ? first : stopped;
+		}
+
+		/** Whether the entry gets a new end; not if someone changed its times meanwhile. */
+		boolean shortens(CalendarEntry e) {
+			return outcome.stopped() != null && slot.start().equals(e.start()) && slot.end().equals(e.end())
+					&& end().isBefore(e.end());
+		}
+
+		/** Whether it is too early to shorten the entry. */
+		boolean waiting(CalendarEntry e, Instant now) {
+			return shortens(e) && now.isBefore(outcome.settled() ? end() : e.end());
+		}
+
+	}
+
+	/** What is still to be written into entries, key: UID; guarded by itself. */
+	private final Map<String, PendingNote> pendingNotes = new LinkedHashMap<>();
 
 	/**
 	 * @param client {@code null} if no calendar is configured; then nothing happens
@@ -282,7 +312,7 @@ public final class CalendarService implements CalendarSlots, AutoCloseable {
 	public Classified classify(CalendarEntry e) {
 		String title = e.title();
 		if (title.toUpperCase(Locale.ROOT).startsWith(TRIGGER_PREFIX)) {
-			return classifyTrigger(e, triggers.byName(title.substring(TRIGGER_PREFIX.length())));
+			return classifyTrigger(e, named(title.substring(TRIGGER_PREFIX.length())));
 		}
 		if (e.allDay()) {
 			String variable = settings.variableOf(title);
@@ -295,7 +325,7 @@ public final class CalendarService implements CalendarSlots, AutoCloseable {
 		}
 		Optional<CalendarSymbol> symbol = CalendarSymbol.at(title);
 		if (symbol.isPresent()) {
-			Optional<Trigger> trigger = triggers.byName(symbol.get().after(title)).filter(Trigger::calendar);
+			Optional<Trigger> trigger = named(symbol.get().after(title)).filter(Trigger::calendar);
 			// A symbol that a calendar trigger uses points to a misspelled name; others are private entries.
 			if (trigger.isPresent()
 					|| triggers.list().stream().anyMatch(t -> t.calendar() && t.symbol() == symbol.get())) {
@@ -303,6 +333,11 @@ public final class CalendarService implements CalendarSlots, AutoCloseable {
 			}
 		}
 		return new Classified(e, Kind.INFO, null, null);
+	}
+
+	/** The trigger with this name; a {@link CalendarMark} after the name does not count. */
+	private Optional<Trigger> named(String text) {
+		return triggers.byName(text).or(() -> triggers.byName(CalendarMark.strip(text)));
 	}
 
 	/** An entry marked as trigger entry; {@code trigger} is the trigger it names. */
@@ -331,7 +366,8 @@ public final class CalendarService implements CalendarSlots, AutoCloseable {
 			}
 			Classified c = classify(e);
 			if (c.kind() == Kind.TRIGGER) {
-				result.add(new Slot(c.target(), e.uid(), e.uid() + "@" + e.start() + "-" + e.end(), e.start(), e.end()));
+				result.add(new Slot(c.target(), e.uid(), e.uid() + "@" + e.start() + "-" + e.end(), e.start(), e.end(),
+						CalendarMark.RAN.marks(e.title())));
 			}
 		}
 		return result;
@@ -345,17 +381,30 @@ public final class CalendarService implements CalendarSlots, AutoCloseable {
 	// --- notes on what happened ------------------------------------------------------------------
 
 	/**
-	 * Adds the line to the description of the entry, below what is there. Returns at once; the
-	 * calendar thread writes it. If writing fails, it is tried again every {@link #TICK} as long as
+	 * Adds the line to the description of the entry, below what is there, and shows the outcome: its
+	 * sign at the end of the title and, if the trigger stopped early, the actual end. Returns at once;
+	 * the calendar thread writes it. If writing fails, it is tried again every {@link #TICK} as long as
 	 * the entry is among the entries read.
 	 */
 	@Override
-	public void note(String uid, String line) {
+	public void note(Slot slot, String line, Outcome outcome) {
 		if (client == null) {
 			return;
 		}
 		synchronized (pendingNotes) {
-			pendingNotes.computeIfAbsent(uid, k -> new ArrayList<>()).add(line);
+			PendingNote old = pendingNotes.get(slot.uid());
+			List<String> lines = new ArrayList<>(old == null ? List.of() : old.lines());
+			lines.add(line);
+			PendingOutcome next = old == null ? null : old.outcome();
+			if (outcome != null) {
+				// Still waiting to be shortened, and not started again since: the stop stays valid.
+				boolean keepStop = next != null && next.outcome().stopped() != null && outcome.stopped() == null
+						&& outcome.mark() == CalendarMark.RAN;
+				if (!keepStop) {
+					next = new PendingOutcome(slot, outcome);
+				}
+			}
+			pendingNotes.put(slot.uid(), new PendingNote(List.copyOf(lines), next));
 		}
 		ScheduledExecutorService ex = executor;
 		if (ex != null) {
@@ -368,32 +417,34 @@ public final class CalendarService implements CalendarSlots, AutoCloseable {
 		}
 	}
 
-	/** Writes the pending lines; lines that cannot be written stay for the next try. */
+	/** Writes what is pending; what cannot be written, or not yet, stays for the next try. */
 	void writeNotes() {
-		Map<String, List<String>> todo;
+		Map<String, PendingNote> todo;
 		synchronized (pendingNotes) {
 			if (pendingNotes.isEmpty()) {
 				return;
 			}
-			todo = new LinkedHashMap<>();
-			pendingNotes.forEach((uid, lines) -> todo.put(uid, List.copyOf(lines)));
+			todo = new LinkedHashMap<>(pendingNotes);
 		}
 		boolean written = false;
-		for (Map.Entry<String, List<String>> e : todo.entrySet()) {
+		for (Map.Entry<String, PendingNote> e : todo.entrySet()) {
 			String uid = e.getKey();
-			List<String> lines = e.getValue();
+			PendingNote note = e.getValue();
 			Optional<CalendarEntry> entry = entries().stream()
 				.filter(x -> x.uid().equals(uid) && !x.recurring() && x.href() != null)
 				.findFirst();
 			if (entry.isEmpty()) {
-				log.warn("Calendar entry {} not found any more; not noted: {}", uid, lines);
-				removeNotes(uid, lines);
+				log.warn("Calendar entry {} not found any more; not noted: {}", uid, note.lines());
+				removeNote(uid, note, false);
 				continue;
 			}
 			try {
-				appendDescription(entry.get(), lines);
-				removeNotes(uid, lines);
-				written = true;
+				boolean waiting = note.outcome() != null && note.outcome().waiting(entry.get(), clock.instant());
+				if (!note.lines().isEmpty() || !waiting) {
+					writeNote(entry.get(), note);
+					written = true;
+				}
+				removeNote(uid, note, waiting);
 			}
 			catch (RuntimeException ex) {
 				log.warn("Note on calendar entry '{}' not written, next try in {} minute(s): {}", entry.get().title(),
@@ -405,41 +456,67 @@ public final class CalendarService implements CalendarSlots, AutoCloseable {
 		}
 	}
 
-	private void removeNotes(String uid, List<String> lines) {
+	/** Removes what was written; {@code waiting} keeps the outcome. What was added meanwhile stays. */
+	private void removeNote(String uid, PendingNote done, boolean waiting) {
 		synchronized (pendingNotes) {
-			List<String> pending = pendingNotes.get(uid);
-			if (pending != null) {
-				pending.subList(0, Math.min(lines.size(), pending.size())).clear();
-				if (pending.isEmpty()) {
-					pendingNotes.remove(uid);
-				}
+			PendingNote pending = pendingNotes.get(uid);
+			if (pending == null) {
+				return;
+			}
+			List<String> lines = pending.lines().subList(done.lines().size(), pending.lines().size());
+			PendingOutcome outcome = waiting || pending.outcome() != done.outcome() ? pending.outcome() : null;
+			if (lines.isEmpty() && outcome == null) {
+				pendingNotes.remove(uid);
+			}
+			else {
+				pendingNotes.put(uid, new PendingNote(List.copyOf(lines), outcome));
 			}
 		}
 	}
 
 	/**
-	 * Adds the lines to the entry's description. On the server the entry is read as it is and only
-	 * its description is replaced, so alarms, place and a description changed meanwhile are kept.
+	 * Writes lines, sign and actual end into the entry. On the server the entry is read as it is and
+	 * only what changes is replaced, so alarms, place and a description changed meanwhile are kept.
 	 */
-	private void appendDescription(CalendarEntry entry, List<String> lines) {
-		String added = String.join("\n", lines);
+	private void writeNote(CalendarEntry entry, PendingNote note) {
 		if (client instanceof ExtraCalendarClient raw) {
 			ExtraCalendarClient.Raw current = raw.get(entry.href());
-			String description = ICal.parse(current.text(), entry.href(), current.etag(), zone)
+			CalendarEntry old = ICal.parse(current.text(), entry.href(), current.etag(), zone)
 				.stream()
 				.filter(x -> x.uid().equals(entry.uid()))
 				.findFirst()
-				.map(CalendarEntry::description)
-				.orElse(entry.description());
-			String text = ICal.patch(current.text(), null, append(description, added), null, clock.instant(), zone);
+				.orElse(entry);
+			CalendarEntry changed = noted(old, note);
+			String text = ICal.patch(current.text(), changed.title().equals(old.title()) ? null : changed.title(),
+					note.lines().isEmpty() ? null : changed.description(),
+					changed.end().equals(old.end()) ? null : changed, clock.instant(), zone);
 			raw.replace(entry.href(), text, current.etag() != null ? current.etag() : entry.etag());
 		}
 		else {
-			client.update(new CalendarEntry(entry.uid(), entry.href(), entry.etag(), entry.title(),
-					append(entry.description(), added), entry.allDay(), entry.firstDay(), entry.endDay(),
-					entry.start(), entry.end(), false));
+			client.update(noted(entry, note));
 		}
-		log.info("Calendar entry '{}' noted: {}", entry.title(), added.replace('\n', ';'));
+		log.info("Calendar entry '{}' noted: {}", entry.title(),
+				note.lines().isEmpty() ? "shortened to the actual end" : String.join(";", note.lines()));
+	}
+
+	/** The entry with the lines, the sign and, once it is due, the actual end. */
+	private CalendarEntry noted(CalendarEntry e, PendingNote note) {
+		String title = e.title();
+		Instant end = e.end();
+		PendingOutcome outcome = note.outcome();
+		if (outcome != null) {
+			CalendarMark mark = outcome.outcome().mark();
+			if (mark == CalendarMark.NONE ? !CalendarMark.strip(title).equals(title) : !mark.marks(title)) {
+				title = mark.on(title);
+			}
+			if (outcome.shortens(e) && !outcome.waiting(e, clock.instant())) {
+				end = outcome.end();
+			}
+		}
+		String description = note.lines().isEmpty() ? e.description()
+				: append(e.description(), String.join("\n", note.lines()));
+		return new CalendarEntry(e.uid(), e.href(), e.etag(), title, description, e.allDay(), e.firstDay(), e.endDay(),
+				e.start(), end, false);
 	}
 
 	static String append(String description, String added) {
@@ -646,10 +723,10 @@ public final class CalendarService implements CalendarSlots, AutoCloseable {
 		CalendarClient c = writable();
 		String n = name.strip();
 		CalendarEntry entry;
-		Optional<Trigger> trigger = triggers.byName(n.toUpperCase(Locale.ROOT).startsWith(TRIGGER_PREFIX)
+		Optional<Trigger> trigger = named(n.toUpperCase(Locale.ROOT).startsWith(TRIGGER_PREFIX)
 				? n.substring(TRIGGER_PREFIX.length()) : n);
 		if (trigger.isEmpty() && settings.variableOf(n) == null && !n.equalsIgnoreCase(settings.plannedName())) {
-			trigger = CalendarSymbol.at(n).flatMap(symbol -> triggers.byName(symbol.after(n)));
+			trigger = CalendarSymbol.at(n).flatMap(symbol -> named(symbol.after(n)));
 		}
 		if (trigger.isPresent() && trigger.get().calendar()) {
 			if (start == null || end == null) {
