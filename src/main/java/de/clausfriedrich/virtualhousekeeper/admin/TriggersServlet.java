@@ -1,6 +1,7 @@
 package de.clausfriedrich.virtualhousekeeper.admin;
 
 import java.io.IOException;
+import java.math.BigDecimal;
 import java.time.DayOfWeek;
 import java.time.LocalTime;
 import java.time.ZoneId;
@@ -22,6 +23,7 @@ import de.clausfriedrich.virtualhousekeeper.trends.TrendService;
 import de.clausfriedrich.virtualhousekeeper.triggers.CalendarSymbol;
 import de.clausfriedrich.virtualhousekeeper.triggers.Condition;
 import de.clausfriedrich.virtualhousekeeper.triggers.Pauses;
+import de.clausfriedrich.virtualhousekeeper.triggers.TemperatureDuration;
 import de.clausfriedrich.virtualhousekeeper.triggers.TimePoint;
 import de.clausfriedrich.virtualhousekeeper.triggers.Trigger;
 import de.clausfriedrich.virtualhousekeeper.triggers.TriggerScheduler;
@@ -50,15 +52,18 @@ class TriggersServlet extends HttpServlet {
 			Set<DayOfWeek> weekdays, String variable, String value, String endValue, String startKind,
 			String startTime, String startOffset, String startRandom, String endKind, String endTime, String endOffset,
 			String endDuration, String endRandom, boolean pauses, String minOn, String maxOn, String minPause, String maxPause,
-			String conditions, boolean calendar, boolean onOverview, String symbol) {
+			String conditions, boolean calendar, boolean onOverview, String symbol,
+			boolean byTemperature, String tempBase, String tempPercent, String tempMin, String tempMax) {
 
 		static Form empty() {
 			return new Form("", "", true, false, true, EnumSet.allOf(DayOfWeek.class), "", "true", "", "sunset",
-					"", "0", "0", "time", "22:30", "0", "60", "0", false, "20", "60", "5", "15", "", false, false, "");
+					"", "0", "0", "time", "22:30", "0", "60", "0", false, "20", "60", "5", "15", "", false, false, "",
+					false, "20", "5", "", "");
 		}
 
 		static Form of(Trigger t) {
 			Pauses p = t.pauses();
+			TemperatureDuration d = t.temperatureDuration();
 			return new Form(t.id(), t.name(), t.active(), t.aiMayEdit(), t.onlyDuringSimulation(), t.weekdays(),
 					t.variable(), t.value(), t.endValue(), kind(t.start()), time(t.start()),
 					Integer.toString(t.start().offsetMinutes()), Integer.toString(t.start().randomMinutes()),
@@ -67,7 +72,9 @@ class TriggersServlet extends HttpServlet {
 					p == null ? "60" : text(p.maxOnMinutes()), p == null ? "5" : text(p.minPauseMinutes()),
 					p == null ? "15" : text(p.maxPauseMinutes()),
 					String.join("\n", t.conditions().stream().map(Condition::toString).toList()), t.calendar(),
-					t.onOverview(), t.symbol() == null ? "" : t.symbol().name());
+					t.onOverview(), t.symbol() == null ? "" : t.symbol().name(), d != null,
+					d == null ? "20" : d.baseC().toPlainString(), d == null ? "5" : d.percentPerDegree().toPlainString(),
+					d == null ? "" : text(d.minMinutes()), d == null ? "" : text(d.maxMinutes()));
 		}
 
 		static Form of(HttpServletRequest r) {
@@ -85,7 +92,8 @@ class TriggersServlet extends HttpServlet {
 					p(r, "minPause"), p(r, "maxPause"), withHistorianCondition(p(r, "conditions"), p(r, "hcPoint"),
 							p(r, "hcStatistic"), p(r, "hcHours"), p(r, "hcOperator"), p(r, "hcValue")),
 					r.getParameter("calendar") != null, r.getParameter("onOverview") != null,
-					p(r, "symbol"));
+					p(r, "symbol"), r.getParameter("byTemperature") != null, p(r, "tempBase"), p(r, "tempPercent"),
+					p(r, "tempMin"), p(r, "tempMax"));
 		}
 
 		/**
@@ -124,7 +132,20 @@ class TriggersServlet extends HttpServlet {
 					timePoint("end", endKind, endTime, "duration".equals(endKind) ? endDuration : endOffset, endRandom),
 					pauses ? new Pauses(number("shortest on phase", minOn), number("longest on phase", maxOn),
 							number("shortest pause", minPause), number("longest pause", maxPause)) : null,
-					Condition.parseLines(conditions), calendar, onOverview, CalendarSymbol.parse(symbol));
+					Condition.parseLines(conditions), calendar, onOverview, CalendarSymbol.parse(symbol),
+					byTemperature ? new TemperatureDuration(decimal("base temperature", tempBase),
+							decimal("percentage per degree", tempPercent), number("shortest duration", tempMin),
+							number("longest duration", tempMax)) : null);
+		}
+
+		/** A decimal number, with point or comma. */
+		private static BigDecimal decimal(String what, String text) {
+			try {
+				return new BigDecimal(text.strip().replace(',', '.'));
+			}
+			catch (NumberFormatException e) {
+				throw new IllegalArgumentException("The " + what + " must be a number.");
+			}
 		}
 
 		/** For the end with kind {@code duration}, {@code offset} is the duration. */
@@ -279,6 +300,9 @@ class TriggersServlet extends HttpServlet {
 		List<String> parts = new ArrayList<>();
 		parts.add(t.calendar() ? "calendar entries '" + t.calendarTitle() + "'"
 				: t.onlyDuringSimulation() ? "only during simulation" : "always");
+		if (t.temperatureDuration() != null) {
+			parts.add("duration by temperature: " + t.temperatureDuration().describe());
+		}
 		t.conditions().forEach(c -> parts.add("if " + c));
 		return Html.escape(String.join(", ", parts));
 	}
@@ -390,6 +414,20 @@ class TriggersServlet extends HttpServlet {
 				the given minutes after the start (after its random scatter). If an end time lies before the \
 				start, the window ends on the next day. The random scatter shifts a time by up to ± the given \
 				minutes.</p>
+				<fieldset><legend>Duration by temperature</legend>
+				<label class="check"><input type="checkbox" name="byTemperature"%s> \
+				Adjust the duration to the temperature (only for calendar triggers)</label>
+				<div class="row">
+				<label>Base (°C)<input name="tempBase" value="%s" inputmode="decimal"></label>
+				<label>Percent per degree<input name="tempPercent" value="%s" inputmode="decimal"></label>
+				<label>Shortest (min)<input name="tempMin" value="%s" inputmode="numeric"></label>
+				<label>Longest (min)<input name="tempMax" value="%s" inputmode="numeric"></label>
+				</div>
+				<p class="muted">At 18:00 the entry for the next day gets longer for every degree above the base and \
+				shorter for every degree below, by the highest temperature forecast for that day (Open-Meteo). At the \
+				base temperature the normal duration (start to end) applies. In the cold it still runs for the shortest \
+				duration; whether it runs at all is up to the conditions. Without a forecast the normal duration \
+				applies. The reason is noted in the calendar entry.</p></fieldset>
 				<button type="submit">Save trigger</button>
 				</form>
 				%s""".formatted(existing ? "Edit trigger " + Html.escape(f.name()) : "New trigger", PATH,
@@ -401,7 +439,9 @@ class TriggersServlet extends HttpServlet {
 				timeFields("start", "Start", f.startKind(), f.startTime(), f.startOffset(), null, f.startRandom()),
 				timeFields("end", "End", f.endKind(), f.endTime(), f.endOffset(), f.endDuration(), f.endRandom()),
 				Html.checked(f.pauses()), Html.escape(f.minOn()), Html.escape(f.maxOn()), Html.escape(f.minPause()),
-				Html.escape(f.maxPause()), Html.escape(f.conditions()), historianCondition(f.conditions()), delete);
+				Html.escape(f.maxPause()), Html.escape(f.conditions()), historianCondition(f.conditions()),
+				Html.checked(f.byTemperature()), Html.escape(f.tempBase()), Html.escape(f.tempPercent()),
+				Html.escape(f.tempMin()), Html.escape(f.tempMax()), delete);
 	}
 
 	private static String symbolOptions(String selected) {

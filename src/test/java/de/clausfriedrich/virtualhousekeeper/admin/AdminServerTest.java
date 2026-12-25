@@ -730,6 +730,24 @@ class AdminServerTest {
 		assertTrue(edit.contains("<option value=\"duration\" selected>"), edit);
 		assertTrue(edit.contains("name=\"endDuration\" value=\"45\""), edit);
 		assertFalse(edit.contains("name=\"startDuration\""), edit);
+		assertTrue(edit.contains("name=\"byTemperature\"> "), "off by default");
+		String byTemperature = form.replace("id=&", "id=terrace-evening&")
+				+ "&byTemperature=on&tempBase=20&tempPercent=2%2C5&tempMin=45&tempMax=150";
+		HttpResponse<String> notCalendar = post(client, httpsBase + "/triggers", byTemperature);
+		assertEquals(400, notCalendar.statusCode());
+		assertTrue(notCalendar.body().contains("Only a calendar trigger"), notCalendar.body());
+		String calendarForm = byTemperature + "&calendar=on&conditions=presence.away+on";
+		HttpResponse<String> noMinimum = post(client, httpsBase + "/triggers", calendarForm.replace("tempMin=45", "tempMin="));
+		assertEquals(400, noMinimum.statusCode());
+		assertTrue(noMinimum.body().contains("shortest duration must be between 1 and 1440"), noMinimum.body());
+		HttpResponse<String> withTemperature = post(client, httpsBase + "/triggers", calendarForm);
+		assertEquals(303, withTemperature.statusCode(), withTemperature.body());
+		assertTrue(get(client, httpsBase + "/triggers").body()
+			.contains("duration by temperature: 2.5 % per degree from 20 °C, 45–150 min"));
+		edit = get(client, httpsBase + "/triggers?edit=terrace-evening").body();
+		assertTrue(edit.contains("name=\"byTemperature\" checked>"), edit);
+		assertTrue(edit.contains("name=\"tempMax\" value=\"150\""), edit);
+
 		HttpResponse<String> noDuration = post(client, httpsBase + "/triggers",
 				form.replace("endKind=time", "endKind=duration&endDuration=0"));
 		assertEquals(400, noDuration.statusCode());

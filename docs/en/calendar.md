@@ -117,6 +117,40 @@ trigger it creates trigger entries (including the offset, without the random sca
 **Geplant**, e.g. because the AI planned it, the housekeeper leaves it alone. The created entries
 are ordinary calendar entries: move or delete them in the calendar app as you like.
 
+### Duration by temperature
+
+A calendar trigger can adjust the length of its entry to the weather, e.g. to water longer on hot
+days. Tick **Adjust the duration to the temperature** at the trigger on **Triggers** (off by
+default) and enter:
+
+| Field | Meaning | Example |
+|---|---|---|
+| Base | temperature at which the normal duration (start to end) applies | 20 °C |
+| Percent per degree | longer per degree above the base, shorter per degree below, in percent of the normal duration | 5 |
+| Shortest | never shorter, however cold it is | 45 min |
+| Longest | never longer, however hot it is | 150 min |
+
+What counts is the highest temperature Open-Meteo forecasts for the next day when the housekeeper
+plans it at 18:00. With the example and a normal duration of 90 minutes:
+
+| Forecast | Duration |
+|---|---|
+| 10 °C | 45 min (−50 %) |
+| 20 °C | 90 min |
+| 24 °C | 108 min (+20 %) |
+| 34 °C | 150 min (+70 % would be 153, limited to the longest duration) |
+
+- Only the entry changes, never the trigger. The start stays, the end moves. The entry's notes give
+  the reason, e.g. `Duration 108 min instead of 90 min: up to 24 °C forecast, +20 % (5 % per degree
+  from 20 °C).`
+- Whether the trigger runs at all is still up to its conditions, e.g. the rain. Rain does not
+  change the duration.
+- Without a forecast the normal duration applies; this is noted in the entry, too.
+- Entries created by hand or by the AI keep their times, and a later change of the forecast does
+  not change an entry that is already planned.
+- With several zones one after the other, leave enough time between their starts for the longest
+  duration, as the starts do not move.
+
 ## Other entries
 
 Anything else is information only and switches nothing.
