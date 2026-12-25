@@ -434,10 +434,12 @@ creates entries from presets. Every entry is one of:
 - **Day status:** an all-day entry whose title is a name from Settings → Calendar, e.g.
   `Urlaub = presence.simulation`. The variable is switched on at 00:00 of each day of the entry and
   off at 00:00 after its last day. Switched off by hand (CCU, admin), it stays off until midnight.
-- **Trigger entry:** `TR: <trigger name>` (upper or lower case) with start and end plays the
-  calendar trigger of that name at these times. Offset, random scatter, pauses and conditions of
-  the trigger still apply; its weekdays do not. Entries may overlap (shared hold rule). All-day
-  trigger entries and unknown names are ignored and shown as a warning.
+- **Trigger entry:** `TR: <trigger name>` or a symbol and the name, e.g. `💧 Irrigation 1` (upper or
+  lower case), with start and end plays the calendar trigger of that name at these times. The symbol
+  is chosen for each trigger on the Triggers page; the name alone never plays a trigger. Offset,
+  random scatter, pauses and conditions of the trigger still apply; its weekdays do not. Entries may
+  overlap (shared hold rule). All-day trigger entries and unknown names are ignored and shown as a
+  warning.
 - **Planned marker:** an all-day entry `Geplant` (name in the settings) says the day is planned.
 - Anything else is information only.
 

@@ -5,7 +5,7 @@ import java.time.LocalDate;
 import java.util.List;
 
 /**
- * The calendar entries {@code TR: <name>} that play calendar triggers. Without a calendar there
+ * The calendar entries that play calendar triggers ({@link Trigger#calendarTitle()}). Without a calendar there
  * are none, and calendar triggers rest.
  */
 public interface CalendarSlots {

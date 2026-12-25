@@ -28,16 +28,22 @@ import java.util.stream.Collectors;
  * @param conditions           all must be fulfilled for the trigger to switch on; checked at every
  *                             start and while the window runs; empty for none
  * @param calendar             a calendar trigger: it switches only at the times of its calendar
- *                             entries {@code TR: <name>}; its own times and weekdays are the
+ *                             entries (see {@link #calendarTitle()}); its own times and weekdays are the
  *                             standard from which the housekeeper plans the next day at 18:00
  * @param onOverview           a logged-in user may switch the trigger active and inactive on the
  *                             overview, while the admin allows that in the settings
+ * @param symbol               stands before the name in the calendar instead of {@code TR:},
+ *                             {@code null} for {@code TR:}
  */
 public record Trigger(String id, String name, boolean active, boolean aiMayEdit, boolean onlyDuringSimulation,
 		Set<DayOfWeek> weekdays, String variable, String value, String endValue, TimePoint start, TimePoint end,
-		Pauses pauses, List<Condition> conditions, boolean calendar, boolean onOverview) {
+		Pauses pauses, List<Condition> conditions, boolean calendar, boolean onOverview,
+		CalendarSymbol symbol) {
 
 	private static final Pattern ID = Pattern.compile("[a-z0-9]+(-[a-z0-9]+)*");
+
+	/** Before the name in the calendar, for triggers without a symbol; always understood. */
+	public static final String TITLE_PREFIX = "TR:";
 
 	/** Longest name. */
 	public static final int MAX_NAME_LENGTH = 100;
@@ -76,7 +82,7 @@ public record Trigger(String id, String name, boolean active, boolean aiMayEdit,
 			Set<DayOfWeek> weekdays, String variable, String value, String endValue, TimePoint start, TimePoint end,
 			Pauses pauses, List<Condition> conditions, boolean calendar) {
 		this(id, name, active, aiMayEdit, onlyDuringSimulation, weekdays, variable, value, endValue, start, end, pauses,
-				conditions, calendar, false);
+				conditions, calendar, false, null);
 	}
 
 	/** A trigger without conditions. */
@@ -98,13 +104,18 @@ public record Trigger(String id, String name, boolean active, boolean aiMayEdit,
 	/** The same trigger with other start and end, e.g. the times of a calendar entry. */
 	public Trigger withTimes(TimePoint newStart, TimePoint newEnd, Set<DayOfWeek> newWeekdays) {
 		return new Trigger(id, name, active, aiMayEdit, onlyDuringSimulation, newWeekdays, variable, value, endValue,
-				newStart, newEnd, pauses, conditions, calendar, onOverview);
+				newStart, newEnd, pauses, conditions, calendar, onOverview, symbol);
 	}
 
 	/** The same trigger switched active or inactive. */
 	public Trigger withActive(boolean newActive) {
 		return new Trigger(id, name, newActive, aiMayEdit, onlyDuringSimulation, weekdays, variable, value, endValue,
-				start, end, pauses, conditions, calendar, onOverview);
+				start, end, pauses, conditions, calendar, onOverview, symbol);
+	}
+
+	/** The title of its calendar entries, e.g. {@code 💧 BEW Kreis 1} or {@code TR: BEW Kreis 1}. */
+	public String calendarTitle() {
+		return (symbol == null ? TITLE_PREFIX : symbol.emoji()) + " " + name;
 	}
 
 	/** Whether the window depends on sunrise or sunset. */

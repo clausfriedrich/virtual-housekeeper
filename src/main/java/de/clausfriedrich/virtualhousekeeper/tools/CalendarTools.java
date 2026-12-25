@@ -52,7 +52,7 @@ public class CalendarTools {
 			{
 			  "type": "object",
 			  "properties": {
-			    "name": {"type": "string", "description": "A calendar trigger (see list_calendar_entries: calendarTriggers), a day status name (dayStatus) or the planned marker (plannedName). The tool writes the title, 'TR: <trigger>' for a trigger."},
+			    "name": {"type": "string", "description": "A calendar trigger (see list_calendar_entries: calendarTriggers), a day status name (dayStatus) or the planned marker (plannedName). The tool writes the title, for a trigger its symbol (or 'TR:') and its name."},
 			    "start": {"type": "string", "description": "Trigger entries: start as local time YYYY-MM-DDTHH:MM"},
 			    "end": {"type": "string", "description": "Trigger entries: end as local time YYYY-MM-DDTHH:MM"},
 			    "firstDay": {"type": "string", "description": "Day status and planned marker: first day YYYY-MM-DD"},
@@ -112,8 +112,8 @@ public class CalendarTools {
 				SyncToolSpecification.builder()
 					.tool(ToolSupport.readOnlyTool(LIST, "List calendar entries", """
 							The entries of the housekeeper's calendar from a week ago to four weeks ahead, each \
-							with what it means: DAY_STATUS (all-day, sets a variable for its days), TRIGGER ('TR: \
-							<name>', plays a calendar trigger at its times), PLANNED (all-day marker: the day is \
+							with what it means: DAY_STATUS (all-day, sets a variable for its days), TRIGGER \
+							(a symbol or 'TR:' and the name of a calendar trigger, plays it at its times), PLANNED (all-day marker: the day is \
 							planned, the housekeeper does not plan it at 18:00), INFO or IGNORED (with the problem). \
 							Also lists the calendar triggers, the day status names and the planned name.""",
 							EMPTY_SCHEMA, mapper))

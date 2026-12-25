@@ -80,6 +80,9 @@ final class TriggerStore {
 			if (t.onOverview()) {
 				m.put("onOverview", true);
 			}
+			if (t.symbol() != null) {
+				m.put("symbol", t.symbol().name().toLowerCase(Locale.ROOT));
+			}
 			m.put("weekdays", EnumSet.copyOf(t.weekdays()).stream().map(d -> d.name().toLowerCase(Locale.ROOT)).toList());
 			m.put("variable", t.variable());
 			m.put("value", t.value());
@@ -124,7 +127,7 @@ final class TriggerStore {
 				JsonFiles.string(t, "value", file), JsonFiles.string(t, "endValue", file),
 				timePoint(JsonFiles.object(t, "start", file)), timePoint(JsonFiles.object(t, "end", file)), pauses,
 				conditions(t.get("conditions")), JsonFiles.bool(t, "calendar", false, file),
-				JsonFiles.bool(t, "onOverview", false, file));
+				JsonFiles.bool(t, "onOverview", false, file), CalendarSymbol.parse(JsonFiles.string(t, "symbol", file)));
 	}
 
 	private static List<Condition> conditions(Object value) {

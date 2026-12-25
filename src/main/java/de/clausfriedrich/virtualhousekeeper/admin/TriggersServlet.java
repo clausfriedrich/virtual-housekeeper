@@ -19,6 +19,7 @@ import org.slf4j.LoggerFactory;
 
 import de.clausfriedrich.virtualhousekeeper.VirtualHousekeeperServer.Housekeeper;
 import de.clausfriedrich.virtualhousekeeper.trends.TrendService;
+import de.clausfriedrich.virtualhousekeeper.triggers.CalendarSymbol;
 import de.clausfriedrich.virtualhousekeeper.triggers.Condition;
 import de.clausfriedrich.virtualhousekeeper.triggers.Pauses;
 import de.clausfriedrich.virtualhousekeeper.triggers.TimePoint;
@@ -49,11 +50,11 @@ class TriggersServlet extends HttpServlet {
 			Set<DayOfWeek> weekdays, String variable, String value, String endValue, String startKind,
 			String startTime, String startOffset, String startRandom, String endKind, String endTime, String endOffset,
 			String endDuration, String endRandom, boolean pauses, String minOn, String maxOn, String minPause, String maxPause,
-			String conditions, boolean calendar, boolean onOverview) {
+			String conditions, boolean calendar, boolean onOverview, String symbol) {
 
 		static Form empty() {
 			return new Form("", "", true, false, true, EnumSet.allOf(DayOfWeek.class), "", "true", "", "sunset",
-					"", "0", "0", "time", "22:30", "0", "60", "0", false, "20", "60", "5", "15", "", false, false);
+					"", "0", "0", "time", "22:30", "0", "60", "0", false, "20", "60", "5", "15", "", false, false, "");
 		}
 
 		static Form of(Trigger t) {
@@ -66,7 +67,7 @@ class TriggersServlet extends HttpServlet {
 					p == null ? "60" : text(p.maxOnMinutes()), p == null ? "5" : text(p.minPauseMinutes()),
 					p == null ? "15" : text(p.maxPauseMinutes()),
 					String.join("\n", t.conditions().stream().map(Condition::toString).toList()), t.calendar(),
-					t.onOverview());
+					t.onOverview(), t.symbol() == null ? "" : t.symbol().name());
 		}
 
 		static Form of(HttpServletRequest r) {
@@ -83,7 +84,8 @@ class TriggersServlet extends HttpServlet {
 					p(r, "endDuration"), p(r, "endRandom"), r.getParameter("pauses") != null, p(r, "minOn"), p(r, "maxOn"),
 					p(r, "minPause"), p(r, "maxPause"), withHistorianCondition(p(r, "conditions"), p(r, "hcPoint"),
 							p(r, "hcStatistic"), p(r, "hcHours"), p(r, "hcOperator"), p(r, "hcValue")),
-					r.getParameter("calendar") != null, r.getParameter("onOverview") != null);
+					r.getParameter("calendar") != null, r.getParameter("onOverview") != null,
+					p(r, "symbol"));
 		}
 
 		/**
@@ -122,7 +124,7 @@ class TriggersServlet extends HttpServlet {
 					timePoint("end", endKind, endTime, "duration".equals(endKind) ? endDuration : endOffset, endRandom),
 					pauses ? new Pauses(number("shortest on phase", minOn), number("longest on phase", maxOn),
 							number("shortest pause", minPause), number("longest pause", maxPause)) : null,
-					Condition.parseLines(conditions), calendar, onOverview);
+					Condition.parseLines(conditions), calendar, onOverview, CalendarSymbol.parse(symbol));
 		}
 
 		/** For the end with kind {@code duration}, {@code offset} is the duration. */
@@ -275,7 +277,7 @@ class TriggersServlet extends HttpServlet {
 
 	private static String switches(Trigger t) {
 		List<String> parts = new ArrayList<>();
-		parts.add(t.calendar() ? "calendar entries 'TR: " + t.name() + "'"
+		parts.add(t.calendar() ? "calendar entries '" + t.calendarTitle() + "'"
 				: t.onlyDuringSimulation() ? "only during simulation" : "always");
 		t.conditions().forEach(c -> parts.add("if " + c));
 		return Html.escape(String.join(", ", parts));
@@ -349,7 +351,11 @@ class TriggersServlet extends HttpServlet {
 				<label class="check"><input type="checkbox" name="onlyDuringSimulation"%s> \
 				Only during the presence simulation</label>
 				<label class="check"><input type="checkbox" name="calendar"%s> \
-				Calendar trigger: switches only at the times of calendar entries 'TR: name'</label>
+				Calendar trigger: switches only at the times of its calendar entries</label>
+				<label>Symbol in the calendar<select name="symbol">%s</select></label>
+				<p class="muted">Stands before the name in the calendar instead of <code>TR:</code>, e.g. \
+				"💧 Irrigation 1". <code>TR:</code> and the other symbols of this list are understood as well, so \
+				entries that already exist still run.</p>
 				<p class="muted">A calendar trigger needs a status variable as condition, e.g. \
 				<code>presence.simulation on</code>. Its own times and weekdays below are the standard from which the \
 				housekeeper plans the next day at 18:00; offset, random scatter, pauses and conditions also apply \
@@ -388,7 +394,7 @@ class TriggersServlet extends HttpServlet {
 				</form>
 				%s""".formatted(existing ? "Edit trigger " + Html.escape(f.name()) : "New trigger", PATH,
 				Html.escape(f.id()), Html.escape(f.name()), Html.checked(f.active()),
-				Html.checked(f.onlyDuringSimulation()), Html.checked(f.calendar()), Html.checked(f.onOverview()),
+				Html.checked(f.onlyDuringSimulation()), Html.checked(f.calendar()), symbolOptions(f.symbol()), Html.checked(f.onOverview()),
 				Html.checked(f.aiMayEdit()), days,
 				variables,
 				Html.escape(f.value()), Html.escape(f.endValue()),
@@ -396,6 +402,16 @@ class TriggersServlet extends HttpServlet {
 				timeFields("end", "End", f.endKind(), f.endTime(), f.endOffset(), f.endDuration(), f.endRandom()),
 				Html.checked(f.pauses()), Html.escape(f.minOn()), Html.escape(f.maxOn()), Html.escape(f.minPause()),
 				Html.escape(f.maxPause()), Html.escape(f.conditions()), historianCondition(f.conditions()), delete);
+	}
+
+	private static String symbolOptions(String selected) {
+		StringBuilder options = new StringBuilder("<option value=\"\">none (TR:)</option>");
+		for (CalendarSymbol s : CalendarSymbol.values()) {
+			options.append("<option value=\"").append(s.name()).append('"')
+				.append(s.name().equalsIgnoreCase(selected) ? " selected" : "").append('>').append(s.emoji()).append(' ')
+				.append(Html.escape(s.label())).append("</option>");
+		}
+		return options.toString();
 	}
 
 	private static final Pattern HISTORIAN_ID = Pattern.compile("historian:(\\d+)", Pattern.CASE_INSENSITIVE);

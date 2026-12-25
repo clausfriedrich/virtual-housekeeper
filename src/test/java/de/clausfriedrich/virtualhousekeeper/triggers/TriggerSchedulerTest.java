@@ -229,7 +229,7 @@ class TriggerSchedulerTest {
 	void theOverviewMarkIsStored() {
 		Trigger t = window(18, 22, false);
 		triggers.save(new Trigger(t.id(), t.name(), t.active(), t.aiMayEdit(), t.onlyDuringSimulation(), t.weekdays(),
-				t.variable(), t.value(), t.endValue(), t.start(), t.end(), t.pauses(), t.conditions(), false, true));
+				t.variable(), t.value(), t.endValue(), t.start(), t.end(), t.pauses(), t.conditions(), false, true, t.symbol()));
 		assertTrue(TriggerRepository.open(dataDir, registry).get("light").orElseThrow().onOverview());
 		assertTrue(triggers.get("light").orElseThrow().withActive(false).onOverview());
 	}

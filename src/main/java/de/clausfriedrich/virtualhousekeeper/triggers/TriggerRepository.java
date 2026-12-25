@@ -100,7 +100,7 @@ public final class TriggerRepository {
 		return new Trigger(trigger.id(), trigger.name(), trigger.active(), trigger.aiMayEdit(),
 				trigger.onlyDuringSimulation(), trigger.weekdays(), d.key(), value, endValue, trigger.start(),
 				trigger.end(), trigger.pauses(), checkConditions(trigger.conditions()), trigger.calendar(),
-				trigger.onOverview());
+				trigger.onOverview(), trigger.symbol());
 	}
 
 	/**
