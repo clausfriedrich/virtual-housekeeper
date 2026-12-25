@@ -58,7 +58,8 @@ class HistorianStatisticsTest {
 		TriggerRepository triggers = TriggerRepository.open(dataDir, registry);
 		TimePoint at = new TimePoint(TimePoint.Kind.TIME, LocalTime.of(18, 0), 0, 0);
 		triggers.save(new Trigger("t", "T", true, false, false, EnumSet.allOf(DayOfWeek.class), "light", "true", "",
-				at, at, null, Condition.parseLines("historian:32 min 24h < 5\nhistorian:40 mean 2h > 1")));
+				at, at, null, Condition.parseLines("historian:32 min 24h < 5\nhistorian:40 mean 2h > 1\n"
+						+ "historian:32 delta 1d < 10\nhistorian:41 delta 1d < 10")));
 		List<String> calls = new ArrayList<>();
 		boolean[] fail = { false };
 		HistorianClient client = new HistorianClient() {
@@ -72,12 +73,23 @@ class HistorianStatisticsTest {
 			}
 
 			@Override
+			public Map<Long, BigDecimal> counterDelta(List<Long> ids, int hours) {
+				calls.add("delta " + ids + "/" + hours);
+				if (fail[0]) {
+					throw new IllegalStateException("down");
+				}
+				return Map.of(32L, new BigDecimal("0.9"));
+			}
+
+			@Override
 			public void close() {
 			}
 		};
 		HistorianStatistics s = new HistorianStatistics(client, triggers, clock);
 		s.refresh();
-		assertEquals(List.of("[40]/2", "[32]/24"), calls);
+		assertEquals(List.of("[40]/2", "[32]/24", "delta [32, 41]/24"), calls);
+		assertEquals(Optional.of(new BigDecimal("0.9")), s.statistic(32, Condition.Statistic.DELTA, 24));
+		assertEquals(Optional.empty(), s.statistic(41, Condition.Statistic.DELTA, 24));
 		assertEquals(Optional.of(BigDecimal.ONE), s.statistic(32, Condition.Statistic.MIN, 24));
 		assertEquals(Optional.of(new BigDecimal("5")), s.statistic(40, Condition.Statistic.MEAN, 2));
 		assertEquals(Optional.empty(), s.statistic(32, Condition.Statistic.MIN, 12));

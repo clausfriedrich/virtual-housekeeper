@@ -104,10 +104,16 @@ class TriggersServlet extends HttpServlet {
 			catch (IllegalArgumentException e) {
 				id = point;
 			}
-			String line = "historian:" + id + " " + statistic.strip() + " " + hours.strip() + "h " + operator.strip()
-					+ " " + value.strip();
+			String line = "historian:" + id + " " + statistic.strip() + " " + period(hours) + " "
+					+ operator.strip() + " " + value.strip();
 			String text = conditions.stripTrailing();
 			return text.isEmpty() ? line : text + "\n" + line;
+		}
+
+		/** A number alone means hours; {@code 24h} and {@code 7d} stay as typed. */
+		private static String period(String hours) {
+			String s = hours.strip();
+			return s.matches(".*[A-Za-z]") ? s : s + "h";
 		}
 
 		Trigger toTrigger(String newId) {
@@ -371,8 +377,8 @@ class TriggersServlet extends HttpServlet {
 				<label>Pause from (min)<input name="minPause" value="%s" inputmode="numeric"></label>
 				<label>to (min)<input name="maxPause" value="%s" inputmode="numeric"></label>
 				</div></fieldset>
-				<label>Conditions (one per line, all must be fulfilled)<textarea name="conditions" rows="3" 				placeholder="rain.enough off&#10;temperature.outside &lt; 5&#10;historian:32 min 24h &lt; 5&#10;weather:temp_max &gt; 28">%s</textarea>				</label>
-				<p class="muted">Conditions are checked before switching on and while the window runs: if one is 				not fulfilled, the trigger does not switch on, or ends early and stays off for the rest of the 				window. Boolean variables take <code>on</code> or <code>off</code>, number variables 				<code>&lt;</code> or <code>&gt;</code> and a number. <code>historian:ID min|max|mean Nh</code> uses 				a data point of the CCU-Historian over the last N hours. <code>weather:temp_max</code>, 				<code>temp_min</code> (today), <code>wind</code> and <code>gusts</code> (this hour, km/h) use the 				Open-Meteo forecast, see Weather. A value that is not known (no value, CCU-Historian or Open-Meteo 				not reachable) counts as fulfilled, so the trigger runs as planned.</p>
+				<label>Conditions (one per line, all must be fulfilled)<textarea name="conditions" rows="3" 				placeholder="rain.enough off&#10;temperature.outside &lt; 5&#10;historian:32 min 24h &lt; 5&#10;historian:1293 delta 7d &lt; 10&#10;weather:temp_max &gt; 28">%s</textarea>				</label>
+				<p class="muted">Conditions are checked before switching on and while the window runs: if one is 				not fulfilled, the trigger does not switch on, or ends early and stays off for the rest of the 				window. Boolean variables take <code>on</code> or <code>off</code>, number variables 				<code>&lt;</code> or <code>&gt;</code> and a number. <code>historian:ID min|max|mean Nh</code> uses 				a data point of the CCU-Historian over the last N hours; <code>historian:ID delta 7d</code> 				is the increase of a counter over the last 7 days, e.g. the rain in mm of a rain counter. <code>weather:temp_max</code>, 				<code>temp_min</code> (today), <code>wind</code> and <code>gusts</code> (this hour, km/h) use the 				Open-Meteo forecast, see Weather. A value that is not known (no value, CCU-Historian or Open-Meteo 				not reachable) counts as fulfilled, so the trigger runs as planned.</p>
 				%s
 				<p class="muted">The end is either a time or a duration: with <em>duration</em> the window ends \
 				the given minutes after the start (after its random scatter). If an end time lies before the \
@@ -423,8 +429,9 @@ class TriggersServlet extends HttpServlet {
 				<label>Data point<input name="hcPoint" list="%s" placeholder="type a name or id" autocomplete="off">\
 				</label>
 				<label>Value<select name="hcStatistic"><option value="min">min</option><option value="max">max</option>\
-				<option value="mean">mean</option></select></label>
-				<label>Last hours<input name="hcHours" value="24" inputmode="numeric"></label>
+				<option value="mean">mean</option><option value="delta">increase of a counter, e.g. rain</option>\
+				</select></label>
+				<label>Period (24h, 7d)<input name="hcHours" value="24h"></label>
 				<label>Compare<select name="hcOperator"><option value="&lt;">&lt;</option>\
 				<option value="&gt;">&gt;</option></select></label>
 				<label>Number<input name="hcValue" inputmode="decimal"></label>

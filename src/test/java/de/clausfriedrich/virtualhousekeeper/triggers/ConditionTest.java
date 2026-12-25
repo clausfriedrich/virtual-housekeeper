@@ -23,6 +23,19 @@ class ConditionTest {
 	}
 
 	@Test
+	void parsesAndWritesTheIncreaseOfACounter() {
+		Condition c = Condition.parse("historian:1293 DELTA 7d < 10");
+		assertEquals(Condition.Statistic.DELTA, c.statistic());
+		assertEquals(168, c.hours());
+		assertEquals("historian:1293 delta 7d < 10", c.toString());
+		assertEquals(c, Condition.parse("historian:1293 delta 168h < 10"));
+		assertEquals("historian:1293 delta 36h > 2.5", Condition.parse("historian:1293 delta 36h > 2,5").toString());
+		assertEquals("historian:32 min 48h < 5", Condition.parse("historian:32 min 2d < 5").toString());
+		assertEquals(744, Condition.parse("historian:1293 delta 31d < 10").hours());
+		assertThrows(IllegalArgumentException.class, () -> Condition.parse("historian:1293 delta 32d < 10"));
+	}
+
+	@Test
 	void parsesAndWritesWeatherConditions() {
 		List<Condition> list = Condition.parseLines("weather:temp_max > 28\nWEATHER:Wind<20,5\nweather:gusts > 40");
 		assertEquals(Condition.Weather.TEMP_MAX, list.get(0).weather());

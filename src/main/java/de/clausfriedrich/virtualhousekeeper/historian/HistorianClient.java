@@ -21,6 +21,17 @@ public interface HistorianClient extends AutoCloseable {
 	Map<Long, Statistics> statistics(List<Long> ids, int hours);
 
 	/**
+	 * Increase of meter readings over the last {@code hours} up to now ({@code get_counter_delta},
+	 * handles overflows and resets). If the archive begins later, it is the increase since then.
+	 * Data points without values in the period are missing from the answer.
+	 *
+	 * @throws RuntimeException if the CCU-Historian cannot be reached or answers with an error
+	 */
+	default Map<Long, BigDecimal> counterDelta(List<Long> ids, int hours) {
+		throw new UnsupportedOperationException();
+	}
+
+	/**
 	 * One interval of a course. Statistics ({@link #series}) fill minimum, maximum, mean and the
 	 * last value; meter readings ({@link #counterDeltas}) fill only the increase.
 	 *

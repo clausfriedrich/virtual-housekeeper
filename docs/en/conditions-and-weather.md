@@ -9,6 +9,7 @@ A trigger can have conditions, one per line on the Triggers page. All must be fu
 | `garten.regen_ausreichend off` | An on/off variable is off (`on` for on) |
 | `temperatur.aussen < 5` | A number variable is below 5 (`>` for above) |
 | `historian:32 min 24h < 5` | The minimum of CCU-Historian data point 32 over the last 24 hours is below 5 (`min`, `max` or `mean`) |
+| `historian:1293 delta 7d < 10` | The counter with data point 1293 rose by less than 10 over the last 7 days, e.g. a rain counter in mm (see "Rain of the last 7 days") |
 | `weather:temp_max > 28` | The Open-Meteo forecast: today's highest temperature is above 28 °C (see below) |
 
 Conditions are checked before the trigger switches on and while it runs. If one is not fulfilled,
@@ -18,8 +19,8 @@ A value that is not known (empty, CCU-Historian or Open-Meteo not configured or 
 counts as fulfilled: the trigger runs as planned. The CCU-Historian needs `HISTORIAN_MCP_URL`.
 
 You need not look up the data point number: below the conditions, "Add a CCU-Historian condition"
-suggests the data points while you type part of the name, room or id. Choose one, set min, max or
-mean, the hours, `<` or `>` and the number; on saving, the line is added to the conditions. Below
+suggests the data points while you type part of the name, room or id. Choose one, set min, max,
+mean or the increase of a counter, the period (`24h` or `7d`, at most 31 days), `<` or `>` and the number; on saving, the line is added to the conditions. Below
 the text field, the names of the data points used in the conditions are shown.
 
 ## Weather and rain logic
@@ -68,6 +69,25 @@ Like all conditions they are checked before the trigger switches on and while it
 is the value of the hour in which this happens. The **Weather** page shows the current values and
 the highest wind and gusts per day. If Open-Meteo cannot be reached (or its values are older than
 6 hours), the value is not known and the trigger runs as planned.
+
+## Rain of the last 7 days
+
+A weather station with a rain counter (`RAIN_COUNTER`, a running total in mm) gives the rain of any
+period: the increase of the counter. As a condition for irrigation:
+
+```
+historian:1293 delta 7d < 10
+```
+
+The trigger then runs only if less than 10 mm fell in the last 7 days; 1293 stands for the data
+point of your rain counter. Seven days means the last 168 hours up to now, not calendar days. The
+CCU-Historian takes care of overflows and resets of the counter.
+
+- Only measured rain counts, no forecast. Combine it with the rain logic if expected rain is to count too.
+- If the counter has been recorded for less than 7 days, the sum covers only the recorded time and is
+  too low.
+- The value is fetched every 10 minutes. If there is none at all for the period, or the CCU-Historian
+  has not been reachable for 30 minutes, the condition counts as fulfilled and the trigger runs.
 
 ## Example: irrigation
 

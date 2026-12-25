@@ -35,6 +35,8 @@ class HistorianDataPointsTest {
 		assertEquals("rain.enough off\nhistorian:30 min 24h < 5", text);
 		assertEquals(5, de.clausfriedrich.virtualhousekeeper.triggers.Condition.parseLines(text).get(1).threshold()
 			.intValue());
+		assertEquals("historian:1293 delta 7d < 10",
+				TriggersServletForm.add("", "1293 – Rain (RAIN_COUNTER, mm)", "delta", " 7d ", "<", "10"));
 		assertEquals("x", TriggersServletForm.add("x", " ", "min", "24", "<", "5"));
 		assertEquals("historian:Aussen max 2h > 1", TriggersServletForm.add("", "Aussen", "max", "2", ">", "1"));
 	}
