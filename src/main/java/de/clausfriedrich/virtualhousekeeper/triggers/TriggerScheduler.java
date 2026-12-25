@@ -94,14 +94,14 @@ public final class TriggerScheduler implements AutoCloseable {
 		/** Why the window switches nothing any more (a condition failed), {@code null} while it may. */
 		String aborted;
 
-		/** The calendar entry (with its times) of a calendar trigger's window, {@code null} for a normal window. */
-		final String slotKey;
-
-		/** The UID of the calendar entry, {@code null} for a normal window; stays when the entry's times change. */
-		final String slotUid;
+		/** The calendar entry of a calendar trigger's window, {@code null} for a normal window. */
+		CalendarSlots.Slot slot;
 
 		/** When the value was last written (switched on or kept alive), {@code null} if not yet. */
 		Instant lastWrite;
+
+		/** Whether the window was switched on at least once. */
+		boolean started;
 
 		/** Whether the start (or that it did not start) is noted in the calendar entry. */
 		boolean startNoted;
@@ -111,13 +111,12 @@ public final class TriggerScheduler implements AutoCloseable {
 
 		PlannedWindow(DayPlanner.Window window, CalendarSlots.Slot slot) {
 			this.window = window;
-			this.slotKey = slot == null ? null : slot.key();
-			this.slotUid = slot == null ? null : slot.uid();
+			this.slot = slot;
 		}
 
 		/** How the window appears in the hold rule; the same after a change of the entry's times. */
 		String holder() {
-			return "trigger " + trigger().id() + (slotUid == null ? "" : " (" + slotUid + ")");
+			return "trigger " + trigger().id() + (slot == null ? "" : " (" + slot.uid() + ")");
 		}
 
 		Trigger trigger() {
@@ -165,6 +164,12 @@ public final class TriggerScheduler implements AutoCloseable {
 	private final Map<LocalDate, List<PlannedWindow>> windows = new LinkedHashMap<>();
 
 	private final Map<LocalDate, List<Problem>> problems = new LinkedHashMap<>();
+
+	/**
+	 * The keys of the calendar entries that were switched on, with the day of their window: a window
+	 * planned anew after a change of its trigger still knows that its entry ran.
+	 */
+	private final Map<String, LocalDate> ranSlots = new LinkedHashMap<>();
 
 	private final Deque<ExecutedAction> history = new ArrayDeque<>();
 
@@ -253,6 +258,7 @@ public final class TriggerScheduler implements AutoCloseable {
 		LocalDate today = LocalDate.ofInstant(now, zone);
 		windows.keySet().removeIf(date -> date.isBefore(today.minusDays(1)));
 		problems.keySet().removeIf(date -> date.isBefore(today.minusDays(1)));
+		ranSlots.values().removeIf(date -> date.isBefore(today.minusDays(1)));
 		for (LocalDate date : List.of(today.minusDays(1), today)) {
 			if (!windows.containsKey(date)) {
 				planDay(date, now);
@@ -333,7 +339,7 @@ public final class TriggerScheduler implements AutoCloseable {
 				Optional<DayPlanner.Action> current = w.currentAction(now);
 				if (w.running(now) && current.isPresent() && current.get().kind().on() && allowed(w.trigger())) {
 					String result = set(w, false, "end (trigger changed)", now);
-					noteEnd(w, now, "ended early: trigger changed", result);
+					noteEndedEarly(w, now, "trigger changed", result, false);
 				}
 			}
 			problems.get(entry.getKey()).removeIf(p -> p.triggerId().equals(id));
@@ -397,11 +403,11 @@ public final class TriggerScheduler implements AutoCloseable {
 			List<PlannedWindow> list = entry.getValue();
 			List<PlannedWindow> gone = new ArrayList<>();
 			for (PlannedWindow w : List.copyOf(list)) {
-				if (w.slotKey == null) {
+				if (w.slot == null) {
 					continue;
 				}
 				Optional<CalendarSlots.Slot> same = slots.stream()
-					.filter(slot -> slot.triggerId().equals(w.trigger().id()) && slot.key().equals(w.slotKey))
+					.filter(slot -> slot.triggerId().equals(w.trigger().id()) && slot.key().equals(w.slot.key()))
 					.findFirst();
 				if (same.isPresent()) {
 					slots.remove(same.get());
@@ -413,10 +419,10 @@ public final class TriggerScheduler implements AutoCloseable {
 			for (PlannedWindow w : gone) {
 				list.remove(w);
 				List<CalendarSlots.Slot> moved = slots.stream()
-					.filter(slot -> slot.triggerId().equals(w.trigger().id()) && slot.uid().equals(w.slotUid))
+					.filter(slot -> slot.triggerId().equals(w.trigger().id()) && slot.uid().equals(w.slot.uid()))
 					.toList();
 				long oldWithUid = gone.stream()
-					.filter(o -> o.trigger().id().equals(w.trigger().id()) && w.slotUid.equals(o.slotUid))
+					.filter(o -> o.trigger().id().equals(w.trigger().id()) && w.slot.uid().equals(o.slot.uid()))
 					.count();
 				Optional<Trigger> trigger = triggers.get(w.trigger().id()).filter(Trigger::calendar);
 				if (moved.size() == 1 && oldWithUid == 1 && trigger.isPresent()) {
@@ -437,10 +443,16 @@ public final class TriggerScheduler implements AutoCloseable {
 
 	/**
 	 * The times of the entry of a window changed. A running window only gets its new end; it is
-	 * switched off only if the entry now starts later or has already ended.
+	 * switched off only if the entry now starts later or has already ended. A window that has stopped
+	 * stays as it is when its entry was shortened to the actual end.
 	 */
 	private void entryChanged(PlannedWindow old, Trigger trigger, CalendarSlots.Slot slot, LocalDate date,
 			Instant now) {
+		if (done(slot, now) && (old.aborted != null || old.endNoted)) {
+			old.slot = slot;
+			windows.get(date).add(old);
+			return;
+		}
 		Trigger changed = slotTrigger(trigger, slot);
 		if (!old.running(now)) {
 			planWindow(changed, date, slot, now);
@@ -449,6 +461,10 @@ public final class TriggerScheduler implements AutoCloseable {
 		Optional<DayPlanner.Window> fresh = draw(changed, date);
 		if (fresh.isEmpty() || fresh.get().start().isAfter(now) || !fresh.get().end().isAfter(now)) {
 			switchOff(old, "end (calendar entry changed)", now);
+			if (!slot.end().isAfter(now)) {
+				old.slot = slot;
+				noteEnd(old, now, "ended: calendar entry changed", "ok", null, false);
+			}
 			fresh.ifPresent(window -> add(window, slot, now));
 			return;
 		}
@@ -465,6 +481,10 @@ public final class TriggerScheduler implements AutoCloseable {
 		w.next = Math.min(old.next, actions.size() - 1);
 		w.aborted = old.aborted;
 		w.lastWrite = old.lastWrite;
+		w.started = old.started;
+		if (w.started) {
+			ranSlots.put(slot.key(), date);
+		}
 		w.startNoted = old.startNoted;
 		w.endNoted = old.endNoted;
 		windows.get(date).add(w);
@@ -482,7 +502,15 @@ public final class TriggerScheduler implements AutoCloseable {
 
 	/** Plans the window of a trigger on a day and brings it to its current state. */
 	private void planWindow(Trigger trigger, LocalDate date, CalendarSlots.Slot slot, Instant now) {
-		draw(trigger, date).ifPresent(window -> add(window, slot, now));
+		draw(trigger, date)
+			// Drawn anew (e.g. after a restart), the random scatter must not play a finished entry again.
+			.filter(window -> slot == null || !done(slot, now) || !window.end().isAfter(now))
+			.ifPresent(window -> add(window, slot, now));
+	}
+
+	/** Whether the entry ran and is over. */
+	private static boolean done(CalendarSlots.Slot slot, Instant now) {
+		return slot.ran() && !slot.end().isAfter(now);
 	}
 
 	/** The window of a trigger on a day; a reason why there is none is noted as a problem. */
@@ -543,7 +571,7 @@ public final class TriggerScheduler implements AutoCloseable {
 				}
 				else if (current.get().kind().on()) {
 					String result = set(w, false, "end (simulation stopped)", now);
-					noteEnd(w, now, "ended early: simulation stopped", result);
+					noteEndedEarly(w, now, "simulation stopped", result, false);
 				}
 			}
 		}
@@ -561,7 +589,7 @@ public final class TriggerScheduler implements AutoCloseable {
 			record(trigger, value, kind, "skipped: simulation not running", now);
 			if (action.kind().on() && !w.startNoted) {
 				w.startNoted = true;
-				note(w, now, "not started: simulation not running" + conditionValues(trigger));
+				note(w, now, "not started: simulation not running" + conditionValues(trigger), notStarted(w));
 			}
 			return;
 		}
@@ -572,39 +600,72 @@ public final class TriggerScheduler implements AutoCloseable {
 				w.aborted = "condition not met (" + failed + ")";
 				log.info("Trigger '{}' does not switch on: condition not met ({})", trigger.id(), failed);
 				record(trigger, value, kind, "skipped: " + w.aborted, now);
-				if (w.startNoted) {
-					noteEnd(w, now, "ended early: " + w.aborted + conditionValues(trigger), "ok");
+				if (w.started) {
+					noteEndedEarly(w, now, w.aborted + conditionValues(trigger), "ok", true);
 				}
 				else {
 					w.startNoted = true;
-					note(w, now, "not started: " + w.aborted + conditionValues(trigger));
+					note(w, now, "not started: " + w.aborted + conditionValues(trigger), notStarted(w));
 				}
 				return;
 			}
 		}
 		String result = set(w, action.kind().on(), kind, now);
-		if (action.kind().on() && !w.startNoted) {
-			w.startNoted = true;
-			note(w, now, (result.equals("ok") ? "started" : "start failed: " + result) + conditionValues(trigger));
+		if (action.kind().on()) {
+			if (!result.equals("ok")) {
+				if (!w.startNoted) {
+					w.startNoted = true;
+					note(w, now, "start failed: " + result + conditionValues(trigger), notStarted(w));
+				}
+			}
+			else if (!w.started || w.endNoted) {
+				// The first start, or a new one after the simulation was stopped in between
+				w.started = true;
+				w.startNoted = true;
+				w.endNoted = false;
+				if (w.slot != null) {
+					ranSlots.put(w.slot.key(), w.window.date());
+				}
+				note(w, now, "started" + conditionValues(trigger), CalendarSlots.Outcome.of(CalendarMark.NONE));
+			}
 		}
-		else if (action.kind() == DayPlanner.Kind.END && w.startNoted) {
-			noteEnd(w, now, "ended", result);
+		else if (action.kind() == DayPlanner.Kind.END) {
+			noteEnd(w, now, "ended", result, null, false);
 		}
+	}
+
+	/** The outcome of a window that does not start; its entry may have run before the trigger was changed. */
+	private CalendarSlots.Outcome notStarted(PlannedWindow w) {
+		boolean ran = w.slot != null && ranSlots.containsKey(w.slot.key());
+		return CalendarSlots.Outcome.of(ran ? CalendarMark.RAN : CalendarMark.SKIPPED);
+	}
+
+	/**
+	 * Notes an end before the planned one; the calendar entry is shortened to it, unless the
+	 * variable could not be switched off.
+	 *
+	 * @param settled whether the window certainly stays off
+	 */
+	private void noteEndedEarly(PlannedWindow w, Instant now, String reason, String result, boolean settled) {
+		String planned = w.slot == null ? "" : " (planned until " + NOTE_TIME.format(w.slot.end().atZone(zone)) + ")";
+		noteEnd(w, now, "ended early" + planned + ": " + reason, result, result.startsWith("error") ? null : now,
+				settled);
 	}
 
 	/** Notes the end in the calendar entry once; a result other than ok is added. */
-	private void noteEnd(PlannedWindow w, Instant now, String text, String result) {
-		if (w.endNoted || !w.startNoted) {
+	private void noteEnd(PlannedWindow w, Instant now, String text, String result, Instant stopped, boolean settled) {
+		if (w.endNoted || !w.startNoted || !w.started && w.aborted != null) {
 			return;
 		}
 		w.endNoted = true;
-		note(w, now, result.equals("ok") ? text : text + " (" + result + ")");
+		note(w, now, result.equals("ok") ? text : text + " (" + result + ")",
+				w.started ? new CalendarSlots.Outcome(CalendarMark.RAN, stopped, settled) : null);
 	}
 
 	/** Adds a line with the time to the calendar entry of a calendar trigger's window. */
-	private void note(PlannedWindow w, Instant now, String text) {
-		if (w.slotUid != null) {
-			calendar.note(w.slotUid, NOTE_TIME.format(now.atZone(zone)) + " " + text);
+	private void note(PlannedWindow w, Instant now, String text, CalendarSlots.Outcome outcome) {
+		if (w.slot != null) {
+			calendar.note(w.slot, NOTE_TIME.format(now.atZone(zone)) + " " + text, outcome);
 		}
 	}
 
@@ -651,7 +712,7 @@ public final class TriggerScheduler implements AutoCloseable {
 					w.aborted = "condition no longer met (" + failed + ")";
 					log.info("Trigger '{}' ends early: condition no longer met ({})", w.trigger().id(), failed);
 					String result = set(w, false, "end (" + w.aborted + ")", now);
-					noteEnd(w, now, "ended early: " + w.aborted + conditionValues(w.trigger()), result);
+					noteEndedEarly(w, now, w.aborted + conditionValues(w.trigger()), result, true);
 				}
 			}
 		}
