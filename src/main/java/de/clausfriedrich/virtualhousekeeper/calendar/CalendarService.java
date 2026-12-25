@@ -28,6 +28,7 @@ import org.slf4j.LoggerFactory;
 
 import de.clausfriedrich.virtualhousekeeper.astro.SunTimes;
 import de.clausfriedrich.virtualhousekeeper.triggers.CalendarSlots;
+import de.clausfriedrich.virtualhousekeeper.triggers.CalendarSymbol;
 import de.clausfriedrich.virtualhousekeeper.triggers.Condition;
 import de.clausfriedrich.virtualhousekeeper.triggers.SunTimesSource;
 import de.clausfriedrich.virtualhousekeeper.triggers.TimePoint;
@@ -43,9 +44,11 @@ import de.clausfriedrich.virtualhousekeeper.variables.VariableType;
  * <li><b>Day status</b>: an all-day entry whose title is a name of the settings, e.g.
  * {@code Urlaub}. Its variable is switched on at 00:00 of each of its days and off at 00:00 after
  * its last day. A manual switch-off (e.g. at the CCU) holds until the next midnight.</li>
- * <li><b>Trigger entry</b>: {@code TR: <trigger name>} (upper or lower case), a timed entry that
- * plays the calendar trigger of that name at its times. All-day trigger entries and unknown
- * names are ignored with a warning.</li>
+ * <li><b>Trigger entry</b>: {@code TR: <trigger name>} or a {@link CalendarSymbol} and the name, e.g.
+ * {@code 💧 BEW Kreis 1} (upper or lower case), a timed entry that plays the calendar trigger of that
+ * name at its times. All-day trigger entries and unknown names are ignored with a warning; an
+ * unknown name after a symbol that no calendar trigger uses is information only. A trigger's name
+ * alone never plays it.</li>
  * <li><b>Planned marker</b>: an all-day entry with the planned name ({@code Geplant}): the day
  * was planned, by the AI or the housekeeper.</li>
  * <li>Everything else is information only.</li>
@@ -70,7 +73,7 @@ public final class CalendarService implements CalendarSlots, AutoCloseable {
 
 	static final LocalTime PLANNING_TIME = LocalTime.of(18, 0);
 
-	static final String TRIGGER_PREFIX = "TR:";
+	static final String TRIGGER_PREFIX = Trigger.TITLE_PREFIX;
 
 	private static final DateTimeFormatter STAMP = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
 
@@ -266,20 +269,7 @@ public final class CalendarService implements CalendarSlots, AutoCloseable {
 	public Classified classify(CalendarEntry e) {
 		String title = e.title();
 		if (title.toUpperCase(Locale.ROOT).startsWith(TRIGGER_PREFIX)) {
-			String name = title.substring(TRIGGER_PREFIX.length()).strip();
-			if (e.allDay()) {
-				return new Classified(e, Kind.IGNORED, null,
-						"'" + title + "' is an all-day entry; trigger entries need a start and an end time.");
-			}
-			Optional<Trigger> trigger = triggers.byName(name);
-			if (trigger.isEmpty()) {
-				return new Classified(e, Kind.IGNORED, null, "'" + title + "' names no trigger.");
-			}
-			if (!trigger.get().calendar()) {
-				return new Classified(e, Kind.IGNORED, null,
-						"'" + title + "': the trigger is not marked as calendar trigger.");
-			}
-			return new Classified(e, Kind.TRIGGER, trigger.get().id(), null);
+			return classifyTrigger(e, triggers.byName(title.substring(TRIGGER_PREFIX.length())));
 		}
 		if (e.allDay()) {
 			String variable = settings.variableOf(title);
@@ -290,7 +280,33 @@ public final class CalendarService implements CalendarSlots, AutoCloseable {
 				return new Classified(e, Kind.PLANNED, null, null);
 			}
 		}
+		Optional<CalendarSymbol> symbol = CalendarSymbol.at(title);
+		if (symbol.isPresent()) {
+			Optional<Trigger> trigger = triggers.byName(symbol.get().after(title)).filter(Trigger::calendar);
+			// A symbol that a calendar trigger uses points to a misspelled name; others are private entries.
+			if (trigger.isPresent()
+					|| triggers.list().stream().anyMatch(t -> t.calendar() && t.symbol() == symbol.get())) {
+				return classifyTrigger(e, trigger);
+			}
+		}
 		return new Classified(e, Kind.INFO, null, null);
+	}
+
+	/** An entry marked as trigger entry; {@code trigger} is the trigger it names. */
+	private static Classified classifyTrigger(CalendarEntry e, Optional<Trigger> trigger) {
+		String title = e.title();
+		if (e.allDay()) {
+			return new Classified(e, Kind.IGNORED, null,
+					"'" + title + "' is an all-day entry; trigger entries need a start and an end time.");
+		}
+		if (trigger.isEmpty()) {
+			return new Classified(e, Kind.IGNORED, null, "'" + title + "' names no trigger.");
+		}
+		if (!trigger.get().calendar()) {
+			return new Classified(e, Kind.IGNORED, null,
+					"'" + title + "': the trigger is not marked as calendar trigger.");
+		}
+		return new Classified(e, Kind.TRIGGER, trigger.get().id(), null);
 	}
 
 	@Override
@@ -514,10 +530,9 @@ public final class CalendarService implements CalendarSlots, AutoCloseable {
 				String note = "Planned by the housekeeper on " + STAMP.format(local) + ".";
 				int created = 0;
 				for (Trigger t : calendarTriggers) {
-					String title = TRIGGER_PREFIX + " " + t.name();
 					boolean exists = current.stream()
-						.anyMatch(e -> !e.allDay() && e.title().equalsIgnoreCase(title)
-								&& LocalDate.ofInstant(e.start(), zone).equals(tomorrow));
+						.anyMatch(e -> !e.allDay() && LocalDate.ofInstant(e.start(), zone).equals(tomorrow)
+								&& t.id().equals(classify(e).target()));
 					if (exists) {
 						continue;
 					}
@@ -527,7 +542,7 @@ public final class CalendarService implements CalendarSlots, AutoCloseable {
 								tomorrow);
 						continue;
 					}
-					client.create(CalendarEntry.timed(newUid(), title, note, times.get()[0], times.get()[1]));
+					client.create(CalendarEntry.timed(newUid(), t.calendarTitle(), note, times.get()[0], times.get()[1]));
 					created++;
 				}
 				client.create(CalendarEntry.allDay(newUid(), settings.plannedName(), note, tomorrow, tomorrow));
@@ -587,7 +602,7 @@ public final class CalendarService implements CalendarSlots, AutoCloseable {
 	// --- writing (admin page, MCP tools) ---------------------------------------------------------------
 
 	/**
-	 * Creates an entry. The title is written here: {@code TR: <name>} for a calendar trigger, the
+	 * Creates an entry. The title is written here: {@link Trigger#calendarTitle()} for a calendar trigger, the
 	 * name itself for a day status or the planned marker.
 	 *
 	 * @param name        a calendar trigger, a day status or the planned name
@@ -603,6 +618,9 @@ public final class CalendarService implements CalendarSlots, AutoCloseable {
 		CalendarEntry entry;
 		Optional<Trigger> trigger = triggers.byName(n.toUpperCase(Locale.ROOT).startsWith(TRIGGER_PREFIX)
 				? n.substring(TRIGGER_PREFIX.length()) : n);
+		if (trigger.isEmpty() && settings.variableOf(n) == null && !n.equalsIgnoreCase(settings.plannedName())) {
+			trigger = CalendarSymbol.at(n).flatMap(symbol -> triggers.byName(symbol.after(n)));
+		}
 		if (trigger.isPresent() && trigger.get().calendar()) {
 			if (start == null || end == null) {
 				throw new IllegalArgumentException("A trigger entry needs a start and an end time.");
@@ -612,7 +630,7 @@ public final class CalendarService implements CalendarSlots, AutoCloseable {
 			if (!e.isAfter(s)) {
 				throw new IllegalArgumentException("The end must lie after the start.");
 			}
-			entry = CalendarEntry.timed(newUid(), TRIGGER_PREFIX + " " + trigger.get().name(), description, s, e);
+			entry = CalendarEntry.timed(newUid(), trigger.get().calendarTitle(), description, s, e);
 		}
 		else {
 			String title = settings.dayStatus()

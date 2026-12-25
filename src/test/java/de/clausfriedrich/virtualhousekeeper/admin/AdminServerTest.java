@@ -716,6 +716,12 @@ class AdminServerTest {
 		assertEquals(303, withHistorian.statusCode(), withHistorian.body());
 		assertTrue(get(client, httpsBase + "/triggers?edit=terrace-evening").body().contains("historian:30 min 24h &lt; 5"));
 
+		HttpResponse<String> withSymbol = post(client, httpsBase + "/triggers", form.replace("id=&", "id=terrace-evening&")
+				+ "&symbol=WATER");
+		assertEquals(303, withSymbol.statusCode(), withSymbol.body());
+		assertTrue(get(client, httpsBase + "/triggers?edit=terrace-evening").body()
+			.contains("<option value=\"WATER\" selected>💧 Irrigation</option>"));
+
 		HttpResponse<String> withDuration = post(client, httpsBase + "/triggers", form.replace("id=&", "id=terrace-evening&")
 				.replace("endKind=time", "endKind=duration&endDuration=45"));
 		assertEquals(303, withDuration.statusCode(), withDuration.body());

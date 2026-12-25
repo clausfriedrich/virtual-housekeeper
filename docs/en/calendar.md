@@ -29,7 +29,27 @@ day.
 ## Trigger entries
 
 An entry `TR: <trigger name>` with a start and an end plays that trigger at these times, e.g.
-`TR: Living room evening` from 19:00 to 21:00. Upper or lower case does not matter. Random
+`TR: Living room evening` from 19:00 to 21:00.
+
+Instead of `TR:` a **symbol** can stand before the name, e.g. `💧 Irrigation 1`. Choose it for each
+trigger on **Triggers**, field **Symbol in the calendar**:
+
+| Symbol | Meant for |
+|---|---|
+| 💧 | Irrigation |
+| 💡 | Light |
+| 🪟 | Shutters and blinds |
+| 🌡️ or 🔥 | Heating |
+| 📷 | Camera |
+| 🏠 | Presence simulation |
+| 🔌 | Sockets |
+
+The housekeeper then writes the symbol in the entries it creates; entries that already exist keep
+their title. When reading, `TR:` and every symbol of the list are understood, whichever is chosen
+for the trigger. The name alone, without a symbol or `TR:`, never plays a trigger, so an
+appointment that happens to have the same name switches nothing.
+
+Upper or lower case does not matter. Random
 scatter, pauses and conditions of the trigger still apply; its offset and weekdays do not (the
 offset belongs to the trigger's own times, see the planning at 18:00).
 
@@ -43,12 +63,13 @@ ended.
 Only triggers with the checkbox **Calendar trigger** can be played this way. Without an entry they rest.
 They need a status variable as condition, e.g. `presence.simulation on`. Entries may overlap.
 
-All-day `TR:` entries and unknown trigger names are ignored and shown as a warning. The calendar
+All-day trigger entries and unknown trigger names are ignored and shown as a warning. An unknown
+name after a symbol that no calendar trigger uses is an ordinary appointment without a warning. The calendar
 overrides a change by hand: when an entry starts or ends, the trigger sets its value.
 
 ### What actually happened
 
-The housekeeper never changes the times of a `TR:` entry: they stay the plan. What actually
+The housekeeper never changes the times of a trigger entry: they stay the plan. What actually
 happened is added as lines below the entry's notes, which stay as they are. So the calendar shows
 plan and result in one place, e.g.
 
@@ -75,7 +96,7 @@ entry is among the entries it reads (up to a week back); switching never waits f
 ## Planning at 18:00
 
 At 18:00 the housekeeper plans the next day: from the own times and weekdays of every calendar
-trigger it creates `TR:` entries (including the offset, without the random scatter) and an all-day entry **Geplant**. If the day already has
+trigger it creates trigger entries (including the offset, without the random scatter) and an all-day entry **Geplant**. If the day already has
 **Geplant**, e.g. because the AI planned it, the housekeeper leaves it alone. The created entries
 are ordinary calendar entries: move or delete them in the calendar app as you like.
 

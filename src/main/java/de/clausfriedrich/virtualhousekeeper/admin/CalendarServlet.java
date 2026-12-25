@@ -196,7 +196,7 @@ class CalendarServlet extends HttpServlet {
 				<label>Last day<input type="date" name="lastDay"></label>
 				</div></fieldset>
 				<label>Note<input name="note"></label>
-				<p class="muted">The housekeeper writes the title (TR: and the trigger's name for a trigger). \
+				<p class="muted">The housekeeper writes the title (for a trigger its symbol, or TR:, and its name). \
 				Calendar triggers are marked on the Triggers page, day status names in the Settings. Entries \
 				can also be made in the calendar app.</p>
 				<button type="submit">Create entry</button>

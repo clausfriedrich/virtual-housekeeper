@@ -25,6 +25,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import de.clausfriedrich.virtualhousekeeper.triggers.CalendarSymbol;
 import de.clausfriedrich.virtualhousekeeper.triggers.Condition;
 import de.clausfriedrich.virtualhousekeeper.triggers.TimePoint;
 import de.clausfriedrich.virtualhousekeeper.triggers.Trigger;
@@ -169,6 +170,66 @@ class CalendarServiceTest {
 		List<String> warnings = service.status().warnings();
 		assertTrue(warnings.stream().anyMatch(w -> w.contains("names no trigger")), warnings.toString());
 		assertTrue(warnings.stream().anyMatch(w -> w.contains("all-day")), warnings.toString());
+	}
+
+	private void useSymbol(CalendarSymbol symbol) {
+		Trigger t = triggers.get("wohnen").orElseThrow();
+		triggers.save(new Trigger(t.id(), t.name(), t.active(), t.aiMayEdit(), t.onlyDuringSimulation(), t.weekdays(),
+				t.variable(), t.value(), t.endValue(), t.start(), t.end(), t.pauses(), t.conditions(), t.calendar(),
+				t.onOverview(), symbol));
+	}
+
+	private CalendarService.Classified classify(String title) {
+		return service.classify(CalendarEntry.timed("1", title, "", at(DAY, 19, 0), at(DAY, 21, 0)));
+	}
+
+	@Test
+	void aSymbolMarksATriggerEntryLikeTr() {
+		useSymbol(CalendarSymbol.THERMOMETER);
+		for (String title : List.of("🌡\uFE0F Erdgeschoss Wohnen", "🌡 erdgeschoss wohnen", "🌡\uFE0FErdgeschoss Wohnen",
+				"💡 Erdgeschoss Wohnen", "TR: Erdgeschoss Wohnen")) {
+			assertEquals("wohnen", classify(title).target(), title);
+		}
+		assertEquals(CalendarService.Kind.INFO, classify("Erdgeschoss Wohnen").kind(), "the name alone plays nothing");
+		assertEquals(CalendarService.Kind.INFO, classify("🎄 Erdgeschoss Wohnen").kind(), "not a symbol of the list");
+		assertEquals(CalendarService.Kind.IGNORED, classify("🌡\uFE0F Keller").kind(), "misspelled");
+		assertEquals(CalendarService.Kind.INFO, classify("🔥 Grillen").kind(), "no trigger uses this symbol");
+		assertEquals(CalendarService.Kind.IGNORED, service
+			.classify(CalendarEntry.allDay("1", "🌡\uFE0F Erdgeschoss Wohnen", "", DAY, DAY)).kind());
+	}
+
+	@Test
+	void aDayStatusMayStartWithASymbol() {
+		useSymbol(CalendarSymbol.HOUSE);
+		service.saveSettings(new CalendarSettings(Map.of("🏠 Urlaub", Variables.PRESENCE_SIMULATION), null, true));
+		assertEquals(CalendarService.Kind.DAY_STATUS,
+				service.classify(CalendarEntry.allDay("1", "🏠 Urlaub", "", DAY, DAY)).kind());
+		assertEquals("🏠 Urlaub", service.create("🏠 Urlaub", null, null, DAY, DAY, "").title());
+	}
+
+	@Test
+	void writesTheSymbolAndDoesNotPlanAnOldTrEntryTwice() {
+		useSymbol(CalendarSymbol.WATER);
+		LocalDate next = DAY.plusDays(1);
+		assertEquals("💧 Erdgeschoss Wohnen", service.create("💧 erdgeschoss wohnen", LocalDateTime.of(DAY, LocalTime.of(19, 0)),
+				LocalDateTime.of(DAY, LocalTime.of(20, 0)), null, null, "").title());
+		fake.entries.clear();
+		fake.entries.add(CalendarEntry.timed("old", "TR: Erdgeschoss Wohnen", "", at(next, 8, 0), at(next, 9, 0)));
+		clock.now = at(DAY, 18, 0);
+		service.tick();
+		assertEquals(List.of("TR: Erdgeschoss Wohnen", "Geplant"),
+				fake.entries.stream().map(CalendarEntry::title).toList());
+	}
+
+	@Test
+	void thePlanningWritesTheSymbolAndItSurvivesARestart() {
+		useSymbol(CalendarSymbol.WATER);
+		triggers = TriggerRepository.open(dataDir, registry);
+		service = newService();
+		clock.now = at(DAY, 18, 0);
+		service.tick();
+		assertEquals("💧 Erdgeschoss Wohnen", fake.entries.getFirst().title());
+		assertEquals("wohnen", service.slots(DAY.plusDays(1)).getFirst().triggerId());
 	}
 
 	@Test
