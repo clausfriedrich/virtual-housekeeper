@@ -11,12 +11,21 @@ import java.math.BigDecimal;
  * @param thresholdMm     from how many millimetres rain counts as enough; {@code null}: off
  * @param stationVariable optional number variable with the rain the weather station measured today
  *                        in mm (e.g. filled by a CCU program); {@code null} without a station
+ * @param stationYesterdayVariable optional number variable with the rain the weather station
+ *                        measured yesterday in mm; {@code null}: Open-Meteo gives it
  */
-public record WeatherSettings(String rainVariable, BigDecimal thresholdMm, String stationVariable) {
+public record WeatherSettings(String rainVariable, BigDecimal thresholdMm, String stationVariable,
+		String stationYesterdayVariable) {
 
 	public WeatherSettings {
 		rainVariable = blank(rainVariable);
 		stationVariable = blank(stationVariable);
+		stationYesterdayVariable = blank(stationYesterdayVariable);
+	}
+
+	/** Without a station value for yesterday. */
+	public WeatherSettings(String rainVariable, BigDecimal thresholdMm, String stationVariable) {
+		this(rainVariable, thresholdMm, stationVariable, null);
 	}
 
 	public static WeatherSettings defaults() {

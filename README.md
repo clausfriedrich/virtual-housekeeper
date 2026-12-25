@@ -499,11 +499,16 @@ sends nothing but the location.
 
 The rain logic sets an on/off variable of your choice, e.g. `garden.rain_enough`, every minute:
 
-- **On** if the rain of yesterday plus the forecast rain of today reaches the threshold (mm), or
-  if the optional weather station variable (a number variable with the rain of today in mm, e.g.
-  filled by a CCU program) reaches the threshold.
+- **On** if the rain of yesterday and today reaches the threshold (mm).
 - **Off** otherwise, also if Open-Meteo cannot be reached or its forecast is older than six hours
   and there is no station value. Then the irrigation runs as planned.
+
+Without a weather station, the sum is the rain of yesterday plus the forecast for the whole of
+today, both from Open-Meteo. With one (two optional number variables: rain today and rain yesterday
+in mm, e.g. filled by a CCU program), measured rain counts before forecast rain: measured yesterday,
+plus measured today until now, plus the forecast only for the rest of today. A station value that is
+missing, or not read from the CCU for 15 minutes, is replaced by Open-Meteo; without Open-Meteo only
+measured rain counts. The CCU must move the rain from today to yesterday at midnight.
 
 Irrigation triggers get the condition `garden.rain_enough off`. The condition is checked before
 the start (so a trigger does not switch on and off at once) and while it runs (so rain measured by

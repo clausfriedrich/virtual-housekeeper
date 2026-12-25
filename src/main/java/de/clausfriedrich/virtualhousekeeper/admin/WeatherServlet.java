@@ -16,6 +16,7 @@ import de.clausfriedrich.virtualhousekeeper.triggers.Condition;
 import de.clausfriedrich.virtualhousekeeper.variables.Variable;
 import de.clausfriedrich.virtualhousekeeper.variables.VariableType;
 import de.clausfriedrich.virtualhousekeeper.weather.Forecast;
+import de.clausfriedrich.virtualhousekeeper.weather.RainBalance;
 import de.clausfriedrich.virtualhousekeeper.weather.WeatherService;
 import de.clausfriedrich.virtualhousekeeper.weather.WeatherSettings;
 import jakarta.servlet.http.HttpServlet;
@@ -24,7 +25,7 @@ import jakarta.servlet.http.HttpServletResponse;
 
 /**
  * {@code /weather}: the forecast of Open-Meteo, the weather station, the state of the rain logic and
- * its settings (rain variable, threshold in mm, station variable).
+ * its settings (rain variable, threshold in mm, station variables for today and yesterday).
  */
 class WeatherServlet extends HttpServlet {
 
@@ -75,7 +76,7 @@ class WeatherServlet extends HttpServlet {
 					throw new IllegalArgumentException("The threshold must be a number of millimetres.");
 				}
 				weather.saveSettings(new WeatherSettings(request.getParameter("rainVariable"), mm,
-						request.getParameter("stationVariable")));
+						request.getParameter("stationVariable"), request.getParameter("stationYesterdayVariable")));
 				log.info("Weather settings changed by '{}'", AdminFilter.loggedInUser(request));
 			}
 		}
@@ -168,29 +169,40 @@ class WeatherServlet extends HttpServlet {
 					<h2>Rain logic</h2>
 					<p class="muted">Off: choose a rain variable and a threshold below.</p>""";
 		}
+		RainBalance rain = s.rain();
+		String today = rain.todayMeasured()
+				? row("Rain today until now (measured)", rain.todayMm())
+						+ row("Forecast for the rest of today (Open-Meteo)", rain.restOfTodayMm())
+				: row("Forecast for the whole of today (Open-Meteo)", rain.todayMm());
 		return """
 				<h2>Rain logic</h2>
 				<table>
-				<tr><td>Rain yesterday + forecast today</td><td>%s</td></tr>
-				<tr><td>Measured today (weather station)</td><td>%s</td></tr>
+				<tr><td>Rain yesterday (%s)</td><td>%s</td></tr>
+				%s<tr><td>Sum</td><td>%s</td></tr>
 				<tr><td>Threshold</td><td>%s</td></tr>
 				<tr><td>%s</td><td><strong>%s</strong></td></tr>
-				</table>""".formatted(Html.escape(number(s.forecastRainMm(), " mm")),
-				Html.escape(w.stationVariable() == null ? "no station" : number(s.stationRainMm(), " mm")),
+				</table>""".formatted(rain.yesterdayMeasured() ? "measured" : "Open-Meteo",
+				Html.escape(number(rain.yesterdayMm(), " mm")), today, Html.escape(number(rain.totalMm(), " mm")),
 				Html.escape(number(w.thresholdMm(), " mm")), Html.escape(w.rainVariable()),
 				Boolean.TRUE.equals(s.enough()) ? "true: enough rain" : "false: not enough rain");
 	}
 
+	private static String row(String label, BigDecimal mm) {
+		return "<tr><td>" + label + "</td><td>" + Html.escape(number(mm, " mm")) + "</td></tr>\n";
+	}
+
 	private String form(WeatherSettings w) {
 		StringBuilder booleans = new StringBuilder("<option value=\"\">(off)</option>");
-		StringBuilder numbers = new StringBuilder("<option value=\"\">(no station)</option>");
+		StringBuilder numbersToday = new StringBuilder("<option value=\"\">(no station)</option>");
+		StringBuilder numbersYesterday = new StringBuilder("<option value=\"\">(no station)</option>");
 		for (Variable v : housekeeper.registry().list()) {
 			String key = v.definition().key();
 			if (v.definition().type() == VariableType.BOOLEAN && v.definition().writable()) {
 				booleans.append(option(key, key.equals(w.rainVariable())));
 			}
 			if (v.definition().type() == VariableType.NUMBER) {
-				numbers.append(option(key, key.equals(w.stationVariable())));
+				numbersToday.append(option(key, key.equals(w.stationVariable())));
+				numbersYesterday.append(option(key, key.equals(w.stationYesterdayVariable())));
 			}
 		}
 		return """
@@ -201,16 +213,19 @@ class WeatherServlet extends HttpServlet {
 				<label>Rain variable (true = enough rain)<select name="rainVariable">%s</select></label>
 				<label>Threshold (mm)<input name="thresholdMm" value="%s" inputmode="decimal"></label>
 				<label>Weather station: rain today (mm)<select name="stationVariable">%s</select></label>
+				<label>Weather station: rain yesterday (mm)<select name="stationYesterdayVariable">%s</select></label>
 				</div>
-				<p class="muted">The rain variable becomes true when rain of yesterday plus the forecast for today, \
-				or the rain the station measured today, reaches the threshold. Irrigation triggers take it as \
-				condition, e.g. <code>regen.ausreichend off</code>: they do not start, or stop, once it is true. \
-				If Open-Meteo is not reachable only the station counts; without both the irrigation runs as \
-				planned. The station variable is filled by the CCU (e.g. a program writing the measured rain into \
-				a system variable).</p>
+				<p class="muted">The rain variable becomes true when the rain of yesterday and today reaches the \
+				threshold. Irrigation triggers take it as condition, e.g. <code>regen.ausreichend off</code>: they do \
+				not start, or stop, once it is true. Without a weather station both days come from Open-Meteo. With \
+				one, measured rain counts first: measured yesterday, plus measured today until now, plus the forecast \
+				only for the rest of today. A station value that is missing is replaced by Open-Meteo. If Open-Meteo \
+				is not reachable only measured rain counts; without both the irrigation runs as planned. The station \
+				variables are filled by the CCU and must change from today to yesterday at midnight.</p>
 				<button type="submit">Save</button>
 				</form>""".formatted(PATH, booleans,
-				Html.escape(w.thresholdMm() == null ? "" : w.thresholdMm().toPlainString()), numbers);
+				Html.escape(w.thresholdMm() == null ? "" : w.thresholdMm().toPlainString()), numbersToday,
+				numbersYesterday);
 	}
 
 	private static String option(String key, boolean selected) {
