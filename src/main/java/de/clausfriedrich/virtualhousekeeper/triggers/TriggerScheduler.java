@@ -26,6 +26,7 @@ import java.util.random.RandomGenerator;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import de.clausfriedrich.virtualhousekeeper.phone.PhoneMessages;
 import de.clausfriedrich.virtualhousekeeper.variables.ChangeSource;
 import de.clausfriedrich.virtualhousekeeper.variables.VariableHolds;
 import de.clausfriedrich.virtualhousekeeper.variables.VariableRegistry;
@@ -158,6 +159,11 @@ public final class TriggerScheduler implements AutoCloseable {
 
 	private CalendarSlots calendar = CalendarSlots.NONE;
 
+	private PhoneMessages phone = PhoneMessages.NONE;
+
+	/** The first tick after the start, which brings windows that are already running to their state. */
+	private boolean resuming;
+
 	private volatile ConditionValues.Weather weatherValues = ConditionValues.Weather.NONE;
 
 	/** Windows of the planned days, key: start date. */
@@ -223,9 +229,20 @@ public final class TriggerScheduler implements AutoCloseable {
 		slots.addListener(this::calendarChanged);
 	}
 
+	/** Connects the messages to the phone, for the triggers that have them switched on. */
+	public synchronized void usePhone(PhoneMessages messages) {
+		this.phone = messages;
+	}
+
 	/** Plans yesterday and today, brings running windows to their state and starts the clock tick. */
 	public synchronized void start() {
-		tick();
+		resuming = true;
+		try {
+			tick();
+		}
+		finally {
+			resuming = false;
+		}
 		executor = Executors.newSingleThreadScheduledExecutor(r -> {
 			Thread thread = new Thread(r, "trigger-scheduler");
 			thread.setDaemon(true);
@@ -339,7 +356,7 @@ public final class TriggerScheduler implements AutoCloseable {
 				Optional<DayPlanner.Action> current = w.currentAction(now);
 				if (w.running(now) && current.isPresent() && current.get().kind().on() && allowed(w.trigger())) {
 					String result = set(w, false, "end (trigger changed)", now);
-					noteEndedEarly(w, now, "trigger changed", result, false);
+					noteEndedEarly(w, now, "trigger changed", "Trigger geändert", result, false);
 				}
 			}
 			problems.get(entry.getKey()).removeIf(p -> p.triggerId().equals(id));
@@ -430,7 +447,7 @@ public final class TriggerScheduler implements AutoCloseable {
 					entryChanged(w, trigger.get(), moved.getFirst(), date, now);
 				}
 				else {
-					switchOff(w, "end (calendar entry removed)", now);
+					switchOff(w, "end (calendar entry removed)", "Kalendertermin gelöscht", now);
 				}
 			}
 			for (CalendarSlots.Slot slot : slots) {
@@ -460,7 +477,7 @@ public final class TriggerScheduler implements AutoCloseable {
 		}
 		Optional<DayPlanner.Window> fresh = draw(changed, date);
 		if (fresh.isEmpty() || fresh.get().start().isAfter(now) || !fresh.get().end().isAfter(now)) {
-			switchOff(old, "end (calendar entry changed)", now);
+			switchOff(old, "end (calendar entry changed)", "Kalendertermin geändert", now);
 			if (!slot.end().isAfter(now)) {
 				old.slot = slot;
 				noteEnd(old, now, "ended: calendar entry changed", "ok", null, false);
@@ -492,11 +509,14 @@ public final class TriggerScheduler implements AutoCloseable {
 	}
 
 	/** Sets the end value if the window is running and switched on right now. */
-	private void switchOff(PlannedWindow w, String kind, Instant now) {
+	private void switchOff(PlannedWindow w, String kind, String phoneReason, Instant now) {
 		Optional<DayPlanner.Action> current = w.currentAction(now);
 		if (w.running(now) && current.isPresent() && current.get().kind().on() && w.aborted == null
 				&& allowed(w.trigger())) {
-			set(w, false, kind, now);
+			String result = set(w, false, kind, now);
+			if (w.started && !w.endNoted) {
+				reportEndedEarly(w, now, phoneReason, result);
+			}
 		}
 	}
 
@@ -571,7 +591,7 @@ public final class TriggerScheduler implements AutoCloseable {
 				}
 				else if (current.get().kind().on()) {
 					String result = set(w, false, "end (simulation stopped)", now);
-					noteEndedEarly(w, now, "simulation stopped", result, false);
+					noteEndedEarly(w, now, "simulation stopped", "Simulation gestoppt", result, false);
 				}
 			}
 		}
@@ -590,6 +610,7 @@ public final class TriggerScheduler implements AutoCloseable {
 			if (action.kind().on() && !w.startNoted) {
 				w.startNoted = true;
 				note(w, now, "not started: simulation not running" + conditionValues(trigger), notStarted(w));
+				report(w, now, "ausgefallen: Simulation läuft nicht");
 			}
 			return;
 		}
@@ -601,21 +622,26 @@ public final class TriggerScheduler implements AutoCloseable {
 				log.info("Trigger '{}' does not switch on: condition not met ({})", trigger.id(), failed);
 				record(trigger, value, kind, "skipped: " + w.aborted, now);
 				if (w.started) {
-					noteEndedEarly(w, now, w.aborted + conditionValues(trigger), "ok", true);
+					noteEndedEarly(w, now, w.aborted + conditionValues(trigger), "Bedingung nicht erfüllt (" + failed + ")",
+							"ok", true);
 				}
 				else {
 					w.startNoted = true;
 					note(w, now, "not started: " + w.aborted + conditionValues(trigger), notStarted(w));
+					report(w, now, "ausgefallen: Bedingung nicht erfüllt (" + failed + ")");
 				}
 				return;
 			}
 		}
+		// After a restart within a window the variable still has the value: no new start to report.
+		boolean resumed = resuming && action.kind().on() && hasValue(trigger.variable(), trigger.value());
 		String result = set(w, action.kind().on(), kind, now);
 		if (action.kind().on()) {
 			if (!result.equals("ok")) {
 				if (!w.startNoted) {
 					w.startNoted = true;
 					note(w, now, "start failed: " + result + conditionValues(trigger), notStarted(w));
+					report(w, now, "ausgefallen: Einschalten fehlgeschlagen");
 				}
 			}
 			else if (!w.started || w.endNoted) {
@@ -627,6 +653,9 @@ public final class TriggerScheduler implements AutoCloseable {
 					ranSlots.put(w.slot.key(), w.window.date());
 				}
 				note(w, now, "started" + conditionValues(trigger), CalendarSlots.Outcome.of(CalendarMark.NONE));
+				if (!resumed) {
+					report(w, now, "gestartet");
+				}
 			}
 		}
 		else if (action.kind() == DayPlanner.Kind.END) {
@@ -644,12 +673,33 @@ public final class TriggerScheduler implements AutoCloseable {
 	 * Notes an end before the planned one; the calendar entry is shortened to it, unless the
 	 * variable could not be switched off.
 	 *
-	 * @param settled whether the window certainly stays off
+	 * @param phoneReason the reason for the message to the phone, without the values of the conditions
+	 * @param settled     whether the window certainly stays off
 	 */
-	private void noteEndedEarly(PlannedWindow w, Instant now, String reason, String result, boolean settled) {
+	private void noteEndedEarly(PlannedWindow w, Instant now, String reason, String phoneReason, String result,
+			boolean settled) {
+		if (w.started && !w.endNoted) {
+			reportEndedEarly(w, now, phoneReason, result);
+		}
 		String planned = w.slot == null ? "" : " (planned until " + NOTE_TIME.format(w.slot.end().atZone(zone)) + ")";
 		noteEnd(w, now, "ended early" + planned + ": " + reason, result, result.startsWith("error") ? null : now,
 				settled);
+	}
+
+	private void reportEndedEarly(PlannedWindow w, Instant now, String reason, String result) {
+		String off = result.startsWith("error") ? " – Ausschalten fehlgeschlagen!"
+				: result.startsWith("skipped") ? " – bleibt an, weil noch etwas anderes die Variable hält" : "";
+		report(w, now, "vorzeitig gestoppt: " + reason + off);
+	}
+
+	/**
+	 * Reports to the phone if the trigger has that switched on. The messages are in German and pass
+	 * a foreign server, so they hold only the trigger's name, what happened and the reason.
+	 */
+	private void report(PlannedWindow w, Instant now, String text) {
+		if (w.trigger().notifyPhone()) {
+			phone.send(now, w.trigger().name() + " " + text);
+		}
 	}
 
 	/** Notes the end in the calendar entry once; a result other than ok is added. */
@@ -712,7 +762,8 @@ public final class TriggerScheduler implements AutoCloseable {
 					w.aborted = "condition no longer met (" + failed + ")";
 					log.info("Trigger '{}' ends early: condition no longer met ({})", w.trigger().id(), failed);
 					String result = set(w, false, "end (" + w.aborted + ")", now);
-					noteEndedEarly(w, now, w.aborted + conditionValues(w.trigger()), result, true);
+					noteEndedEarly(w, now, w.aborted + conditionValues(w.trigger()),
+							"Bedingung nicht mehr erfüllt (" + failed + ")", result, true);
 				}
 			}
 		}

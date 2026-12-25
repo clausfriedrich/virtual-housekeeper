@@ -15,6 +15,7 @@ planned.
 - [Presence simulation](presence-simulation.md): triggers, random times and pauses, holiday
 - [Calendar](calendar.md): day status, trigger entries, planning at 18:00
 - [Conditions and weather](conditions-and-weather.md): conditions, CCU-Historian values, rain logic, irrigation
+- [Messages to the phone](phone-messages.md): when a trigger starts, does not start or stops early
 - [Trends](trends.md): small charts on the overview
 - [Cameras](cameras.md): variables from camera events
 - [Mail](mail.md): reading the inbox for the AI
@@ -34,7 +35,7 @@ planned.
 | Trends | The trend tiles of the overview: small charts of CCU-Historian values and the rain forecast |
 | Triggers | The triggers, today's switching times, the last actions |
 | Cameras | Cameras, camera types and which variable an event sets |
-| Settings | Switches for the AI, day status names, time zone |
+| Settings | Switches for the AI, day status names, time zone, test message to the phone |
 | Event log | Every change of a variable, per day |
 
 The bar on top of the admin pages shows the connections to the CCU, the CCU-Historian and

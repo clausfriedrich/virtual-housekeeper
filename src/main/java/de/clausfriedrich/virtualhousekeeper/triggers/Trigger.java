@@ -36,11 +36,12 @@ import java.util.stream.Collectors;
  *                             {@code null} for {@code TR:}
  * @param temperatureDuration  adjusts the length of the entries planned at 18:00 to the temperature,
  *                             only for calendar triggers; {@code null} for the normal duration
+ * @param notifyPhone          reports to the phone when the trigger starts, does not start or stops early
  */
 public record Trigger(String id, String name, boolean active, boolean aiMayEdit, boolean onlyDuringSimulation,
 		Set<DayOfWeek> weekdays, String variable, String value, String endValue, TimePoint start, TimePoint end,
 		Pauses pauses, List<Condition> conditions, boolean calendar, boolean onOverview,
-		CalendarSymbol symbol, TemperatureDuration temperatureDuration) {
+		CalendarSymbol symbol, TemperatureDuration temperatureDuration, boolean notifyPhone) {
 
 	private static final Pattern ID = Pattern.compile("[a-z0-9]+(-[a-z0-9]+)*");
 
@@ -79,6 +80,15 @@ public record Trigger(String id, String name, boolean active, boolean aiMayEdit,
 		conditions = conditions == null ? List.of() : List.copyOf(conditions);
 	}
 
+	/** A trigger without messages to the phone. */
+	public Trigger(String id, String name, boolean active, boolean aiMayEdit, boolean onlyDuringSimulation,
+			Set<DayOfWeek> weekdays, String variable, String value, String endValue, TimePoint start, TimePoint end,
+			Pauses pauses, List<Condition> conditions, boolean calendar, boolean onOverview, CalendarSymbol symbol,
+			TemperatureDuration temperatureDuration) {
+		this(id, name, active, aiMayEdit, onlyDuringSimulation, weekdays, variable, value, endValue, start, end, pauses,
+				conditions, calendar, onOverview, symbol, temperatureDuration, false);
+	}
+
 	/** A trigger whose duration does not depend on the temperature. */
 	public Trigger(String id, String name, boolean active, boolean aiMayEdit, boolean onlyDuringSimulation,
 			Set<DayOfWeek> weekdays, String variable, String value, String endValue, TimePoint start, TimePoint end,
@@ -114,13 +124,13 @@ public record Trigger(String id, String name, boolean active, boolean aiMayEdit,
 	/** The same trigger with other start and end, e.g. the times of a calendar entry. */
 	public Trigger withTimes(TimePoint newStart, TimePoint newEnd, Set<DayOfWeek> newWeekdays) {
 		return new Trigger(id, name, active, aiMayEdit, onlyDuringSimulation, newWeekdays, variable, value, endValue,
-				newStart, newEnd, pauses, conditions, calendar, onOverview, symbol, temperatureDuration);
+				newStart, newEnd, pauses, conditions, calendar, onOverview, symbol, temperatureDuration, notifyPhone);
 	}
 
 	/** The same trigger switched active or inactive. */
 	public Trigger withActive(boolean newActive) {
 		return new Trigger(id, name, newActive, aiMayEdit, onlyDuringSimulation, weekdays, variable, value, endValue,
-				start, end, pauses, conditions, calendar, onOverview, symbol, temperatureDuration);
+				start, end, pauses, conditions, calendar, onOverview, symbol, temperatureDuration, notifyPhone);
 	}
 
 	/** The title of its calendar entries, e.g. {@code 💧 BEW Kreis 1} or {@code TR: BEW Kreis 1}. */

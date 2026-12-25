@@ -53,12 +53,13 @@ class TriggersServlet extends HttpServlet {
 			String startTime, String startOffset, String startRandom, String endKind, String endTime, String endOffset,
 			String endDuration, String endRandom, boolean pauses, String minOn, String maxOn, String minPause, String maxPause,
 			String conditions, boolean calendar, boolean onOverview, String symbol,
-			boolean byTemperature, String tempBase, String tempPercent, String tempMin, String tempMax) {
+			boolean byTemperature, String tempBase, String tempPercent, String tempMin, String tempMax,
+			boolean notifyPhone) {
 
 		static Form empty() {
 			return new Form("", "", true, false, true, EnumSet.allOf(DayOfWeek.class), "", "true", "", "sunset",
 					"", "0", "0", "time", "22:30", "0", "60", "0", false, "20", "60", "5", "15", "", false, false, "",
-					false, "20", "5", "", "");
+					false, "20", "5", "", "", false);
 		}
 
 		static Form of(Trigger t) {
@@ -74,7 +75,8 @@ class TriggersServlet extends HttpServlet {
 					String.join("\n", t.conditions().stream().map(Condition::toString).toList()), t.calendar(),
 					t.onOverview(), t.symbol() == null ? "" : t.symbol().name(), d != null,
 					d == null ? "20" : d.baseC().toPlainString(), d == null ? "5" : d.percentPerDegree().toPlainString(),
-					d == null ? "" : text(d.minMinutes()), d == null ? "" : text(d.maxMinutes()));
+					d == null ? "" : text(d.minMinutes()), d == null ? "" : text(d.maxMinutes()),
+					t.notifyPhone());
 		}
 
 		static Form of(HttpServletRequest r) {
@@ -93,7 +95,7 @@ class TriggersServlet extends HttpServlet {
 							p(r, "hcStatistic"), p(r, "hcHours"), p(r, "hcOperator"), p(r, "hcValue")),
 					r.getParameter("calendar") != null, r.getParameter("onOverview") != null,
 					p(r, "symbol"), r.getParameter("byTemperature") != null, p(r, "tempBase"), p(r, "tempPercent"),
-					p(r, "tempMin"), p(r, "tempMax"));
+					p(r, "tempMin"), p(r, "tempMax"), r.getParameter("notifyPhone") != null);
 		}
 
 		/**
@@ -135,7 +137,7 @@ class TriggersServlet extends HttpServlet {
 					Condition.parseLines(conditions), calendar, onOverview, CalendarSymbol.parse(symbol),
 					byTemperature ? new TemperatureDuration(decimal("base temperature", tempBase),
 							decimal("percentage per degree", tempPercent), number("shortest duration", tempMin),
-							number("longest duration", tempMax)) : null);
+							number("longest duration", tempMax)) : null, notifyPhone);
 		}
 
 		/** A decimal number, with point or comma. */
@@ -304,6 +306,9 @@ class TriggersServlet extends HttpServlet {
 			parts.add("duration by temperature: " + t.temperatureDuration().describe());
 		}
 		t.conditions().forEach(c -> parts.add("if " + c));
+		if (t.notifyPhone()) {
+			parts.add("messages to the phone");
+		}
 		return Html.escape(String.join(", ", parts));
 	}
 
@@ -387,6 +392,9 @@ class TriggersServlet extends HttpServlet {
 				<label class="check"><input type="checkbox" name="onOverview"%s> \
 				Can be switched on the overview: logged-in users may set it active or inactive there</label>
 				<p class="muted">Only while "Trigger switches on the overview" is on in the Settings.</p>
+				<label class="check"><input type="checkbox" name="notifyPhone"%s> \
+				Messages to the phone: when the trigger starts, does not start or stops early</label>
+				<p class="muted">The name of the trigger and the reason go to the phone over Pushover, see Settings.</p>
 				<label class="check"><input type="checkbox" name="aiMayEdit"%s> \
 				The AI may edit times and values (stored for later; no MCP tool edits triggers yet)</label>
 				<fieldset><legend>Weekdays (the day the window starts)</legend><div class="row">%s</div></fieldset>
@@ -433,7 +441,7 @@ class TriggersServlet extends HttpServlet {
 				%s""".formatted(existing ? "Edit trigger " + Html.escape(f.name()) : "New trigger", PATH,
 				Html.escape(f.id()), Html.escape(f.name()), Html.checked(f.active()),
 				Html.checked(f.onlyDuringSimulation()), Html.checked(f.calendar()), symbolOptions(f.symbol()), Html.checked(f.onOverview()),
-				Html.checked(f.aiMayEdit()), days,
+				Html.checked(f.notifyPhone()), Html.checked(f.aiMayEdit()), days,
 				variables,
 				Html.escape(f.value()), Html.escape(f.endValue()),
 				timeFields("start", "Start", f.startKind(), f.startTime(), f.startOffset(), null, f.startRandom()),
