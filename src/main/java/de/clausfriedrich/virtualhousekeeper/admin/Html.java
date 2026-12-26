@@ -35,6 +35,8 @@ final class Html {
 			body.wide>main.page{max-width:90rem}
 			h1{font-size:1.6rem;margin-bottom:1rem;letter-spacing:-.01em}
 			h2{font-size:1.15rem;margin-top:2rem;letter-spacing:-.01em}
+			form>h3{font-size:1rem}
+			.scroll{overflow-x:auto}
 			h1.brand-title{display:flex;align-items:center;gap:.6rem}
 			h1.brand-title .icon{width:1.9rem;height:1.9rem;padding:.35rem;box-sizing:content-box;border-radius:.7rem;color:var(--pico-primary-inverse);background:var(--pico-primary-background)}
 			svg.icon{width:1.15rem;height:1.15rem;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;vertical-align:-.2em}
@@ -157,6 +159,7 @@ final class Html {
 			new String[] { "/admin", "Start", "house" }, new String[] { "/variables", "Variables", "sliders-horizontal" },
 			new String[] { "/calendar", "Calendar", "calendar-days" }, new String[] { "/weather", "Weather", "cloud-sun" },
 			new String[] { "/trends", "Trends", "chart-line" }, new String[] { "/triggers", "Triggers", "clock" },
+			new String[] { "/presence", "Presence", "user-round" },
 			new String[] { "/cameras", "Cameras", "cctv" }, new String[] { "/settings", "Settings", "settings" },
 			new String[] { "/changes", "Event log", "scroll-text" }, new String[] { "/help", "Help", "circle-help" });
 

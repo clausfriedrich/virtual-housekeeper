@@ -61,6 +61,12 @@ services:
       # Messages to the phone over Pushover (optional; both values from .env)
       PUSHOVER_TOKEN: ${PUSHOVER_TOKEN:-}
       PUSHOVER_USER: ${PUSHOVER_USER:-}
+      # Presence detection by phones in the WLAN (Open API of the Omada controller, optional; from .env)
+      OMADA_URL: ${OMADA_URL:-}
+      OMADA_ID: ${OMADA_ID:-}
+      OMADA_CLIENT_ID: ${OMADA_CLIENT_ID:-}
+      OMADA_CLIENT_SECRET: ${OMADA_CLIENT_SECRET:-}
+      OMADA_SITE: ${OMADA_SITE:-}
       REOLINK_WEBHOOK_PORT: 8768        # webhook of the Reolink cameras, plain HTTP
       # Java heap at most half of the memory limit below (the JVM default is a quarter). The rest
       # is for the JVM itself and the health check, which starts a second short-lived Java.
