@@ -2,8 +2,10 @@ package de.clausfriedrich.virtualhousekeeper.admin;
 
 import java.time.Clock;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 import org.eclipse.jetty.ee11.servlet.FilterHolder;
@@ -30,6 +32,7 @@ import de.clausfriedrich.virtualhousekeeper.status.StatusServlet;
 import de.clausfriedrich.virtualhousekeeper.status.StatusThresholds;
 import de.clausfriedrich.virtualhousekeeper.calendar.CalendarService;
 import de.clausfriedrich.virtualhousekeeper.historian.HistorianStatistics;
+import de.clausfriedrich.virtualhousekeeper.presence.PresenceService;
 import de.clausfriedrich.virtualhousekeeper.status.SystemStatus;
 import de.clausfriedrich.virtualhousekeeper.weather.WeatherService;
 import de.clausfriedrich.virtualhousekeeper.variables.VariableRegistry;
@@ -147,6 +150,9 @@ public final class AdminServer implements AutoCloseable {
 		if (housekeeper.weather() != null) {
 			status.withCheck(() -> weatherCheck(housekeeper.weather().status()));
 		}
+		if (housekeeper.presence() != null) {
+			status.withCheck(() -> presenceCheck(housekeeper.presence().status()));
+		}
 		Credentials credentials = new Credentials(config.user(), config.password());
 		context.addServlet(new ServletHolder(new LoginServlet(credentials, serverName, LOGIN_FAILURE_DELAY, loginLockout)),
 				AdminFilter.LOGIN_PATH);
@@ -166,6 +172,7 @@ public final class AdminServer implements AutoCloseable {
 		context.addServlet(new ServletHolder(new CalendarServlet(serverName, housekeeper)), CalendarServlet.PATH);
 		context.addServlet(new ServletHolder(new WeatherServlet(serverName, housekeeper)), WeatherServlet.PATH);
 		context.addServlet(new ServletHolder(new TrendsServlet(serverName, housekeeper)), TrendsServlet.PATH);
+		context.addServlet(new ServletHolder(new PresenceServlet(serverName, housekeeper)), PresenceServlet.PATH);
 		context.addServlet(new ServletHolder(new CamerasServlet(serverName, housekeeper)), CamerasServlet.PATH);
 		context.addServlet(new ServletHolder(new StatusServlet(status, housekeeper.zone())), StatusServlet.PATH);
 		context.addServlet(new ServletHolder(new AssetServlet()), AssetServlet.PATH);
@@ -214,6 +221,34 @@ public final class AdminServer implements AutoCloseable {
 		}
 		return new SystemStatus.Check("openMeteo", SystemStatus.Level.OK,
 				s.forecast() == null ? "not read yet" : "readable", details);
+	}
+
+	/** Names no phone, address or reason, because {@code /status} is readable without login. */
+	static SystemStatus.Check presenceCheck(PresenceService.Status s) {
+		Map<String, Object> details = new LinkedHashMap<>();
+		details.put("enabled", s.active());
+		details.put("lastPhoneQuery", s.phones().lastSuccess());
+		details.put("lastSensorQuery", s.sensors().lastSuccess());
+		if (!s.active()) {
+			return new SystemStatus.Check("presence", SystemStatus.Level.OK, "not configured", details);
+		}
+		List<String> problems = new ArrayList<>();
+		sourceProblem("Omada controller", s.phones(), problems);
+		sourceProblem("CCU-Historian", s.sensors(), problems);
+		if (s.problem() != null) {
+			problems.add(s.problem());
+		}
+		return problems.isEmpty() ? new SystemStatus.Check("presence", SystemStatus.Level.OK, "running", details)
+				: new SystemStatus.Check("presence", SystemStatus.Level.WARN, String.join(" · ", problems), details);
+	}
+
+	private static void sourceProblem(String name, PresenceService.SourceStatus source, List<String> problems) {
+		if (source.inUse() && !source.configured()) {
+			problems.add(name + " not configured");
+		}
+		else if (source.inUse() && source.error() != null) {
+			problems.add(name + " not readable, the last state stays");
+		}
 	}
 
 	static SystemStatus.Check calendarCheck(CalendarService.Status s) {

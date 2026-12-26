@@ -41,8 +41,11 @@ import de.clausfriedrich.virtualhousekeeper.historian.McpHistorianClient;
 import de.clausfriedrich.virtualhousekeeper.mail.ImapMailStore;
 import de.clausfriedrich.virtualhousekeeper.mail.MailConfig;
 import de.clausfriedrich.virtualhousekeeper.mail.MailStore;
+import de.clausfriedrich.virtualhousekeeper.omada.OmadaClient;
+import de.clausfriedrich.virtualhousekeeper.omada.OmadaConfig;
 import de.clausfriedrich.virtualhousekeeper.phone.Pushover;
 import de.clausfriedrich.virtualhousekeeper.phone.PushoverConfig;
+import de.clausfriedrich.virtualhousekeeper.presence.PresenceService;
 import de.clausfriedrich.virtualhousekeeper.tools.CalendarTools;
 import de.clausfriedrich.virtualhousekeeper.tools.ContactDateTools;
 import de.clausfriedrich.virtualhousekeeper.tools.ExtraCalendarTools;
@@ -127,13 +130,26 @@ public final class VirtualHousekeeperServer {
 	 * @param contactDates   birthdays and anniversaries of the contacts, {@code null} if not configured
 	 * @param location       for sun and moon times on the overview, {@code null} if not configured
 	 * @param phone          messages to the phone, {@code null} if Pushover is not configured
+	 * @param presence       detects whether anybody is at home, {@code null} in tests without it
 	 */
 	public record Housekeeper(VariableRegistry registry, TriggerRepository triggers, TriggerScheduler scheduler,
 			ZoneId zone, CcuStatus ccu, Path logDirectory, CameraRepository cameras, CameraPipeline cameraPipeline,
 			boolean webhookEnabled, WebhookActivity webhookActivity, HistorianStatistics historian,
 			CalendarService calendar, WeatherService weather, TrendService trends, ExtraCalendars extraCalendars,
 			MailConfig mailConfig, MailStore mailStore, ContactDates contactDates, Location location,
-			Pushover phone) {
+			Pushover phone, PresenceService presence) {
+
+		/** Without the presence detection. */
+		public Housekeeper(VariableRegistry registry, TriggerRepository triggers, TriggerScheduler scheduler,
+				ZoneId zone, CcuStatus ccu, Path logDirectory, CameraRepository cameras, CameraPipeline cameraPipeline,
+				boolean webhookEnabled, WebhookActivity webhookActivity, HistorianStatistics historian,
+				CalendarService calendar, WeatherService weather, TrendService trends, ExtraCalendars extraCalendars,
+				MailConfig mailConfig, MailStore mailStore, ContactDates contactDates, Location location,
+				Pushover phone) {
+			this(registry, triggers, scheduler, zone, ccu, logDirectory, cameras, cameraPipeline, webhookEnabled,
+					webhookActivity, historian, calendar, weather, trends, extraCalendars, mailConfig, mailStore,
+					contactDates, location, phone, null);
+		}
 
 		/** Without messages to the phone. */
 		public Housekeeper(VariableRegistry registry, TriggerRepository triggers, TriggerScheduler scheduler,
@@ -266,6 +282,7 @@ public final class VirtualHousekeeperServer {
 		MailConfig mailConfig;
 		ContactsConfig contactsConfig;
 		PushoverConfig pushoverConfig;
+		OmadaConfig omadaConfig;
 		LockoutConfig lockoutConfig;
 		try {
 			serverConfig = ServerConfig.fromEnvironment(System.getenv());
@@ -277,6 +294,7 @@ public final class VirtualHousekeeperServer {
 			mailConfig = MailConfig.fromEnvironment(System.getenv());
 			contactsConfig = ContactsConfig.fromEnvironment(System.getenv(), calendarConfig);
 			pushoverConfig = PushoverConfig.fromEnvironment(System.getenv());
+			omadaConfig = OmadaConfig.fromEnvironment(System.getenv());
 			lockoutConfig = LockoutConfig.fromEnvironment(System.getenv());
 			location = Location.fromEnvironment(System.getenv());
 			webhookConfig = WebhookConfig.fromEnvironment(System.getenv(), adminConfig.dataDir());
@@ -337,6 +355,12 @@ public final class VirtualHousekeeperServer {
 			CameraRepository cameras = CameraRepository.open(adminConfig.dataDir(), registry);
 			CcuStatus ccu = startCcuSync(ccuConfig, registry, shutdown);
 			weather.useCcu(ccu);
+			// Shares the connection to the CCU-Historian. Before the cameras, so that they do not reset
+			// presence.home while the stored state says that somebody is at home.
+			PresenceService presence = new PresenceService(
+					omadaConfig.enabled() ? new OmadaClient(omadaConfig, Clock.systemUTC()) : null, historianClient,
+					registry, adminConfig.dataDir(), Clock.systemUTC());
+			shutdown.add("presence detection", presence::close);
 			// After the CCU sync, so that resetting the camera variables reaches the CCU.
 			CameraPipeline cameraPipeline = CameraPipeline.start(cameras, registry,
 					SunTimesSource.calculated(location, zone.zone()), zone.zone());
@@ -351,7 +375,7 @@ public final class VirtualHousekeeperServer {
 					contactsConfig.enabled()
 							? new ContactDates(new HttpCardDavClient(contactsConfig), Clock.systemUTC(), zone.zone())
 							: null,
-					location.orElse(null), phone);
+					location.orElse(null), phone, presence);
 		}
 		catch (RuntimeException e) {
 			log.error("Cannot load the configuration from {}: {}", adminConfig.dataDir(),
@@ -398,10 +422,12 @@ public final class VirtualHousekeeperServer {
 		housekeeper.weather().start();
 		housekeeper.trends().start();
 		housekeeper.calendar().start();
+		housekeeper.presence().start();
 		housekeeper.scheduler().start();
 		shutdown.add("trigger scheduler", housekeeper.scheduler()::close);
-		log.info("{} {} started, {}, {}, {}, {}, {}, {}, {}, {}, {}", SERVER_NAME, version(), serverConfig, adminConfig,
-				ccuConfig, webhookConfig, calendarConfig, extraCalendarConfig, mailConfig, contactsConfig, pushoverConfig);
+		log.info("{} {} started, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}", SERVER_NAME, version(), serverConfig, adminConfig,
+				ccuConfig, webhookConfig, calendarConfig, extraCalendarConfig, mailConfig, contactsConfig, pushoverConfig,
+				omadaConfig);
 		events.write(Event.of(EventGroup.ADMIN, "started").withBy("housekeeper")
 			.withNote(SERVER_NAME + " " + version() + ", transport " + serverConfig.transport().name().toLowerCase()
 					+ ", time zone " + zone.zone().getId()));

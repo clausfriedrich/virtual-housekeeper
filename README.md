@@ -132,6 +132,9 @@ Environment variables only, so that no addresses or keys end up in the repositor
 | `MAIL_MAX_ATTACHMENTS` | no | Most attachments per mail handed out at once, default `5` |
 | `MAIL_MAX_ATTACHMENT_MB` | no | Largest attachment handed out in MB, default `5` |
 | `PUSHOVER_TOKEN`, `PUSHOVER_USER` | for messages to the phone | API token of the Pushover application and user key. Both or neither; without them no messages are sent. See [docs/en/phone-messages.md](docs/en/phone-messages.md) |
+| `OMADA_URL` | no | Address of the Omada controller for the presence detection, e.g. `https://omada.example`. Without it no phones are looked for. See [docs/en/presence.md](docs/en/presence.md) |
+| `OMADA_ID`, `OMADA_CLIENT_ID`, `OMADA_CLIENT_SECRET` | with `OMADA_URL` | Omada ID and an Open API application in mode "Client" with view rights |
+| `OMADA_SITE` | if there are several sites | Name of the site |
 | `LOCATION_LATITUDE`, `LOCATION_LONGITUDE` | no | Location in degrees (north and east positive, decimal point) for the own sunrise and sunset calculation, the fallback for the astro data points of the CCU-Historian. Both or neither. Needed for triggers at sunrise or sunset; without it they are reported as "cannot be planned" |
 | `TZ` | no | Time zone of the triggers, the pages and the log files, e.g. `Europe/Berlin`. The setting on the admin page Settings takes precedence; without both, `Europe/Berlin` |
 | `LOG_LEVEL` | no | Level of the operations log: `TRACE`, `DEBUG`, `INFO` (default), `WARN`, `ERROR` or `OFF`. The event log is always written. Jetty (the web server) logs at most `INFO`, so that tokens and camera keys never reach the log |
@@ -155,7 +158,7 @@ Cloudflare Tunnel or any other way to the internet (see
 
 | Port | Purpose |
 |---|---|
-| `ADMIN_HTTPS_PORT` (8443) | HTTPS: overview `/`, `/status`, `/help` and `/assets/` (no login), `/login`, admin start page `/admin`, `/variables`, `/calendar`, `/weather`, `/triggers`, `/cameras`, `/settings`, `/changes`, `/logout` |
+| `ADMIN_HTTPS_PORT` (8443) | HTTPS: overview `/`, `/status`, `/help` and `/assets/` (no login), `/login`, admin start page `/admin`, `/variables`, `/calendar`, `/weather`, `/triggers`, `/presence`, `/cameras`, `/settings`, `/changes`, `/logout` |
 | `ADMIN_HTTP_PORT` (8080) | HTTP: only redirects to `https://<host>:<ADMIN_PUBLIC_HTTPS_PORT>/`, so the password never travels unencrypted |
 
 - **Overview** (`/`, no login): tiles for presence (`presence.home` if such a variable exists,
@@ -182,6 +185,8 @@ Cloudflare Tunnel or any other way to the internet (see
   switches on "Send to CCU" and sets the type. Until the CCU was read once, the name is typed.
 - **Triggers** (`/triggers`): the triggers, today's planned switching times and the last actions,
   plus the form to create, change and delete a trigger (see [Triggers](#triggers-and-presence-simulation)).
+- **Presence** (`/presence`): whether anybody is at home and why, the watched phones, the motion
+  sensors and outer doors from the CCU-Historian, and the times (see [Presence detection](#presence-detection)).
 - **Settings** (`/settings`): "The AI may use the variable tools over MCP" and "The AI may change
   the configuration over MCP", both off by default. No tool changes the configuration yet.
   "The AI may read the log files over MCP" (off by default) allows the tool `get_logs`.
@@ -244,6 +249,7 @@ bottom.
 | `scheduler` | – | no tick for more than 60 s (the scheduler ticks every 10 s) |
 | `ccu` | not reachable for more than 5 minutes, a variable sent to the CCU in state "error", or a CCU warning in the last 15 minutes | – |
 | `webhook` | – | the webhook server does not run |
+| `presence` | Omada controller or CCU-Historian not readable, or `presence.home` missing (only if the detection is used) | – |
 | `dataDirectory` | less than 500 MB free | a test file cannot be written (tested at most every 30 s) |
 
 Without `CCU_URL` or `REOLINK_WEBHOOK_PORT` the check says `ok` with `"enabled": false`.
@@ -383,6 +389,16 @@ can add own variables in the admin interface. What the admin decides is stored s
   longer fits a changed definition is ignored with a warning.
 - Up to version 0.3 value changes went to `changes.jsonl`. It is no longer written or read; the
   event log took its place. An existing file stays where it is and can be deleted.
+
+## Presence detection
+
+Sets `presence.home` from two sources, asked once a minute (`/presence`, settings in
+`DATA_DIR/presence.json`, state in `DATA_DIR/presence-state.json`): phones in the WLAN over the Open API of
+the Omada controller (paths of its "Online API Document", version 6.2.14, read only), and motion sensors
+and outer doors from the CCU-Historian (`get_timeseries`). An outage keeps the last state. While the
+detection says "at home" it holds the variable (shared hold rule), so that a camera assigned to it
+counts for its hold time only and never ends the presence. Nothing depends on the result yet.
+Rules and setup: [docs/en/presence.md](docs/en/presence.md).
 
 ## Triggers and presence simulation
 
@@ -814,6 +830,14 @@ de.clausfriedrich.virtualhousekeeper
 │   ├── PushoverConfig         PUSHOVER_TOKEN, PUSHOVER_USER
 │   ├── PhoneMessages          what the scheduler sends to, never blocks
 │   └── Pushover               sends over api.pushover.net from a thread of its own, with retries
+├── omada                      Omada controller
+│   ├── OmadaConfig            OMADA_*
+│   └── OmadaClient            token, site and connected devices over the Open API, read only
+├── presence                   whether anybody is at home
+│   ├── PresenceService        asks both sources, sets presence.home and the phone variables
+│   ├── DoorMotionLogic        motion and doors without threads or clock (testable)
+│   ├── PresenceSettings, PresenceStore   presence.json, presence-state.json
+│   └── ConnectedDevices, MacAddress
 └── webhook                    camera webhooks (own embedded Jetty, plain HTTP, home network only)
     ├── WebhookConfig          REOLINK_WEBHOOK_PORT, REOLINK_WEBHOOK_BIND_ADDRESS
     ├── WebhookServer          Jetty setup, /hooks/reolink/*

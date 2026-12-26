@@ -519,4 +519,13 @@ class CameraPipelineTest {
 						Variables.PRESENCE_SIMULATION, 60)), true)));
 	}
 
+	@Test
+	void theCameraNeverEndsWhatAnotherSourceHolds() {
+		registry.holds().hold("camera.keller_person", "presence detection");
+		detect("keller", "PEOPLE");
+		clock.advance(60);
+		pipeline.tick();
+		assertEquals("true", value("camera.keller_person"));
+	}
+
 }
