@@ -34,5 +34,6 @@ the simulation needs it on `presence.simulation`. Secret variables can never be 
 - If configured: read further calendars and write in them where allowed
   ([Calendar](calendar.md)), read the inbox without changing it ([Mail](mail.md)), and read
   the birthdays and anniversaries of the contacts ([Birthdays and anniversaries](contacts.md)).
+- If configured: read the state of the air conditioners ([Air conditioners](climate.md)); it cannot switch them.
 
 The AI cannot change the switches in Settings and cannot edit triggers.

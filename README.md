@@ -26,6 +26,7 @@ The user guide is in [docs/en](docs/en/index.md) and in the admin interface unde
 | `list_mails` | Mails of the inbox in a period (optionally only unread), newest first, with text and the list of attachments; changes nothing in the mailbox. Only with `MAIL_IMAP_HOST` |
 | `get_mail_attachments` | The attachments of one mail, limited in number and size |
 | `list_birthdays_and_anniversaries` | Birthdays and anniversaries of the contacts for a period of up to 12 months: name, day, label, and year and age if known; nothing else of the contacts. Only with `CONTACTS_DATES=true` |
+| `get_climate_status` | The air conditioners as Sensibo reports them: on or off, mode, target temperature, room temperature and humidity; switches nothing. Only with `SENSIBO_API_KEY` |
 | `get_logs` | Last lines of the operations log, the event log (per day) or the raw camera log, filtered by level or text; needs its own switch |
 
 All tools except `get_version` answer with an error until MCP access is switched on in the admin
@@ -135,6 +136,7 @@ Environment variables only, so that no addresses or keys end up in the repositor
 | `OMADA_URL` | no | Address of the Omada controller for the presence detection, e.g. `https://omada.example`. Without it no phones are looked for. See [docs/en/presence.md](docs/en/presence.md) |
 | `OMADA_ID`, `OMADA_CLIENT_ID`, `OMADA_CLIENT_SECRET` | with `OMADA_URL` | Omada ID and an Open API application in mode "Client" (German interface: "Endgerät") with view rights |
 | `OMADA_SITE` | if there are several sites | Name of the site |
+| `SENSIBO_API_KEY` | no | API key of the Sensibo account, for the state of the air conditioners. Read only, but the key itself gives full control of the account. Without it they are not read. See [docs/en/climate.md](docs/en/climate.md) |
 | `LOCATION_LATITUDE`, `LOCATION_LONGITUDE` | no | Location in degrees (north and east positive, decimal point) for the own sunrise and sunset calculation, the fallback for the astro data points of the CCU-Historian. Both or neither. Needed for triggers at sunrise or sunset; without it they are reported as "cannot be planned" |
 | `TZ` | no | Time zone of the triggers, the pages and the log files, e.g. `Europe/Berlin`. The setting on the admin page Settings takes precedence; without both, `Europe/Berlin` |
 | `LOG_LEVEL` | no | Level of the operations log: `TRACE`, `DEBUG`, `INFO` (default), `WARN`, `ERROR` or `OFF`. The event log is always written. Jetty (the web server) logs at most `INFO`, so that tokens and camera keys never reach the log |
@@ -250,6 +252,7 @@ bottom.
 | `ccu` | not reachable for more than 5 minutes, a variable sent to the CCU in state "error", or a CCU warning in the last 15 minutes | – |
 | `webhook` | – | the webhook server does not run |
 | `presence` | Omada controller or CCU-Historian not readable, or `presence.home` missing (only if the detection is used) | – |
+| `sensibo` | Sensibo not readable, or a device offline (only with `SENSIBO_API_KEY`) | – |
 | `dataDirectory` | less than 500 MB free | a test file cannot be written (tested at most every 30 s) |
 
 Without `CCU_URL` or `REOLINK_WEBHOOK_PORT` the check says `ok` with `"enabled": false`.
@@ -404,6 +407,13 @@ detection says "at home" it holds the variable (shared hold rule), so that a cam
 counts for its hold time only and never ends the presence. Nothing depends on the result yet.
 Rules and setup: [docs/en/presence.md](docs/en/presence.md).
 
+## Air conditioners (Sensibo)
+
+With `SENSIBO_API_KEY` the housekeeper reads all devices of the Sensibo account every 5 minutes with one call
+(`GET /api/v2/users/me/pods`, [API](https://support.sensibo.com/api/)); it never switches them. The state is
+shown on the overview and in `get_climate_status`, and can be a trigger condition. If Sensibo cannot be
+reached, the last state counts for 16 minutes. Setup: [docs/en/climate.md](docs/en/climate.md).
+
 ## Triggers and presence simulation
 
 A trigger is a time window in which a variable gets a value: at the start it is set to the value,
@@ -425,7 +435,8 @@ devices.
   increase of a counter, e.g. of a rain counter, over the last 7 days, from its MCP
   server via `get_statistics`, fetched every 10 minutes), `weather:temp_max > 28` (Open-Meteo
   forecast: `temp_max`/`temp_min` today in °C, `wind`/`gusts` this hour in km/h, see
-  [Weather and rain logic](#weather-and-rain-logic)). They are checked before every switching
+  [Weather and rain logic](#weather-and-rain-logic)), `climate:Wohnzimmer temp > 26` (air conditioner from
+  Sensibo: `temp`, `humidity`, `power on`/`off`). They are checked before every switching
   on and while the window runs: if one is not fulfilled, the trigger does not switch on, or ends
   early, and stays off for the rest of that window. A value that is not known (empty, CCU-Historian
   or Open-Meteo not configured or not reachable, older than 30 minutes) counts as fulfilled: the trigger then
@@ -824,6 +835,7 @@ de.clausfriedrich.virtualhousekeeper
 │   ├── VariableTools          list_variables, get_variable, set_variable
 │   ├── PresenceTools          start/stop_presence_simulation, get_presence_simulation_status, list_triggers
 │   ├── LogTools               get_logs
+│   ├── ClimateTools           get_climate_status
 │   └── ContactDateTools       list_birthdays_and_anniversaries
 ├── contacts                   birthdays and anniversaries from the contacts (CardDAV, read only)
 │   ├── ContactsConfig         CONTACTS_DATES, CONTACTS_URL, login of the calendar
@@ -837,6 +849,10 @@ de.clausfriedrich.virtualhousekeeper
 ├── omada                      Omada controller
 │   ├── OmadaConfig            OMADA_*
 │   └── OmadaClient            token, site and connected devices over the Open API, read only
+├── climate                    air conditioners from Sensibo, read only
+│   ├── SensiboConfig          SENSIBO_API_KEY
+│   ├── SensiboClient          all devices of the account with one call
+│   └── ClimateService         last state, values of the climate conditions
 ├── presence                   whether anybody is at home
 │   ├── PresenceService        asks both sources, sets presence.home and the phone variables
 │   ├── DoorMotionLogic        motion and doors without threads or clock (testable)

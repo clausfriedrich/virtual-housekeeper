@@ -166,6 +166,8 @@ public final class TriggerScheduler implements AutoCloseable {
 
 	private volatile ConditionValues.Weather weatherValues = ConditionValues.Weather.NONE;
 
+	private volatile ConditionValues.Climate climateValues = ConditionValues.Climate.NONE;
+
 	/** Windows of the planned days, key: start date. */
 	private final Map<LocalDate, List<PlannedWindow>> windows = new LinkedHashMap<>();
 
@@ -218,6 +220,11 @@ public final class TriggerScheduler implements AutoCloseable {
 	/** Connects the values of weather conditions; without, every weather condition counts as fulfilled. */
 	public void useWeather(ConditionValues.Weather values) {
 		this.weatherValues = values;
+	}
+
+	/** Connects the values of climate conditions; without, every climate condition counts as fulfilled. */
+	public void useClimate(ConditionValues.Climate values) {
+		this.climateValues = values;
 	}
 
 	/**
@@ -738,6 +745,14 @@ public final class TriggerScheduler implements AutoCloseable {
 				.map(java.math.BigDecimal::toPlainString)
 				.orElse("unknown");
 		}
+		if (c.isWeather()) {
+			return weatherValues.value(c.weather()).map(java.math.BigDecimal::toPlainString).orElse("unknown");
+		}
+		if (c.isClimate()) {
+			return (c.operator().numeric()
+					? climateValues.number(c.room(), c.climate()).map(java.math.BigDecimal::toPlainString)
+					: climateValues.on(c.room()).map(on -> on ? "on" : "off")).orElse("unknown");
+		}
 		String value = registry.get(c.variable()).map(v -> v.value().value()).orElse(null);
 		return value == null || value.isBlank() ? "unknown" : value;
 	}
@@ -817,7 +832,7 @@ public final class TriggerScheduler implements AutoCloseable {
 
 	/**
 	 * The first condition that is known not to be fulfilled, or {@code null}. A value that is not
-	 * known (no value, unreadable, the CCU-Historian or Open-Meteo not reachable) counts as fulfilled, so that the
+	 * known (no value, unreadable, the CCU-Historian, Open-Meteo or Sensibo not reachable) counts as fulfilled, so that the
 	 * trigger runs as planned.
 	 */
 	private String failedCondition(Trigger trigger) {
@@ -836,6 +851,10 @@ public final class TriggerScheduler implements AutoCloseable {
 		}
 		if (c.isWeather()) {
 			return weatherValues.value(c.weather()).map(c::test);
+		}
+		if (c.isClimate()) {
+			return c.operator().numeric() ? climateValues.number(c.room(), c.climate()).map(c::test)
+					: climateValues.on(c.room()).map(c::test);
 		}
 		String value = registry.get(c.variable()).map(v -> v.value().value()).orElse(null);
 		if (value == null || value.isBlank()) {

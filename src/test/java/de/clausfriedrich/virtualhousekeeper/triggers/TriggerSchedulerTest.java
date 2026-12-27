@@ -432,6 +432,30 @@ class TriggerSchedulerTest {
 	}
 
 	@Test
+	void climateValues() {
+		java.util.concurrent.atomic.AtomicReference<String> temperature = new java.util.concurrent.atomic.AtomicReference<>("27");
+		scheduler.useClimate(new ConditionValues.Climate() {
+
+			@Override
+			public Optional<java.math.BigDecimal> number(String room, Condition.Climate value) {
+				return room.equals("Bad") ? Optional.of(new java.math.BigDecimal(temperature.get())) : Optional.empty();
+			}
+
+			@Override
+			public Optional<Boolean> on(String room) {
+				return room.equals("Bad") ? Optional.of(false) : Optional.empty();
+			}
+
+		});
+		triggers.save(withConditions("climate:Bad temp > 26\nclimate:Bad power off\nclimate:Keller power on"));
+		at(18, 0);
+		assertEquals("true", light(), "warm, off, and the other room is not known");
+		temperature.set("25.5");
+		at(18, 10);
+		assertEquals("false", light(), "ends early when it is cooler");
+	}
+
+	@Test
 	void conditionsNeedAVariableOfTheRightType() {
 		addVariable("temperature", VariableType.NUMBER, "3");
 		assertThrows(IllegalArgumentException.class, () -> triggers.save(withConditions("temperature on")));

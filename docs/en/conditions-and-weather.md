@@ -11,11 +11,12 @@ A trigger can have conditions, one per line on the Triggers page. All must be fu
 | `historian:32 min 24h < 5` | The minimum of CCU-Historian data point 32 over the last 24 hours is below 5 (`min`, `max` or `mean`) |
 | `historian:1293 delta 7d < 10` | The counter with data point 1293 rose by less than 10 over the last 7 days, e.g. a rain counter in mm (see "Rain of the last 7 days") |
 | `weather:temp_max > 28` | The Open-Meteo forecast: today's highest temperature is above 28 °C (see below) |
+| `climate:Wohnzimmer temp > 26` | An air conditioner from Sensibo: the room is warmer than 26 °C (see [Air conditioners](climate.md)) |
 
 Conditions are checked before the trigger switches on and while it runs. If one is not fulfilled,
 the trigger does not start, or it ends early and stays off for the rest of the window.
 
-A value that is not known (empty, CCU-Historian or Open-Meteo not configured or not reachable)
+A value that is not known (empty, CCU-Historian, Open-Meteo or Sensibo not configured or not reachable)
 counts as fulfilled: the trigger runs as planned. The CCU-Historian needs `HISTORIAN_MCP_URL`.
 
 You need not look up the data point number: below the conditions, "Add a CCU-Historian condition"

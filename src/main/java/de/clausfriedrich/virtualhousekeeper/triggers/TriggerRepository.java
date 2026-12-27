@@ -108,7 +108,7 @@ public final class TriggerRepository {
 
 	/**
 	 * Variable conditions need an existing variable of the right type: {@code on}/{@code off} a
-	 * boolean, {@code <}/{@code >} a number. Historian and weather conditions are checked when they are
+	 * boolean, {@code <}/{@code >} a number. Historian, weather and climate conditions are checked when they are
 	 * evaluated.
 	 */
 	private List<Condition> checkConditions(List<Condition> conditions) {

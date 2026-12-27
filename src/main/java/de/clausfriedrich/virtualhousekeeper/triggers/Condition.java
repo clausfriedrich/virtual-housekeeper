@@ -19,6 +19,8 @@ import java.util.regex.Pattern;
  * e.g. the rain of the last 7 days from a rain counter</li>
  * <li>{@code weather:temp_max > 28}, {@code weather:wind > 30}: a value of the Open-Meteo forecast,
  * see {@link Weather}</li>
+ * <li>{@code climate:Wohnzimmer temp > 26}, {@code climate:Wohnzimmer power off}: a value of an air
+ * conditioner from Sensibo, by the name of its room, see {@link Climate}</li>
  * </ul>
  *
  * @param variable    key of a housekeeper variable, {@code null} for a historian or weather condition
@@ -30,19 +32,26 @@ import java.util.regex.Pattern;
  * @param threshold   for {@code <} and {@code >}, otherwise {@code null}
  * @param weather     value of the Open-Meteo forecast, {@code null} for a variable or historian
  *                    condition
+ * @param room        name of the room of an air conditioner, {@code null} for any other condition
+ * @param climate     its value, {@code null} for any other condition
  */
 public record Condition(String variable, Long historianId, Statistic statistic, Integer hours, Operator operator,
-		BigDecimal threshold, Weather weather) {
+		BigDecimal threshold, Weather weather, String room, Climate climate) {
 
 	/** A variable or historian condition. */
 	public Condition(String variable, Long historianId, Statistic statistic, Integer hours, Operator operator,
 			BigDecimal threshold) {
-		this(variable, historianId, statistic, hours, operator, threshold, null);
+		this(variable, historianId, statistic, hours, operator, threshold, null, null, null);
 	}
 
 	/** A weather condition. */
 	public Condition(Weather weather, Operator operator, BigDecimal threshold) {
-		this(null, null, null, null, operator, threshold, weather);
+		this(null, null, null, null, operator, threshold, weather, null, null);
+	}
+
+	/** A condition on an air conditioner. */
+	public Condition(String room, Climate climate, Operator operator, BigDecimal threshold) {
+		this(null, null, null, null, operator, threshold, null, room, climate);
 	}
 
 	/** Statistic of a historian data point; {@code DELTA} is the increase of a counter. */
@@ -99,6 +108,18 @@ public record Condition(String variable, Long historianId, Statistic statistic, 
 
 	}
 
+	/** A value of an air conditioner. */
+	public enum Climate {
+
+		/** Temperature of the room, °C. */
+		TEMP,
+		/** Humidity of the room, %. */
+		HUMIDITY,
+		/** On or off. */
+		POWER
+
+	}
+
 	/** Longest period of a historian condition, 31 days. */
 	public static final int MAX_HOURS = 744;
 
@@ -112,11 +133,24 @@ public record Condition(String variable, Long historianId, Statistic statistic, 
 	private static final Pattern WEATHER = Pattern.compile("weather:([A-Za-z_]+)\\s*(<|>)\\s*([-+]?\\d+(?:[.,]\\d+)?)",
 			Pattern.CASE_INSENSITIVE);
 
+	/** The name of a room may contain spaces; the last words are the value and the comparison. */
+	private static final Pattern CLIMATE = Pattern.compile(
+			"climate:\\s*(\\S.*?)\\s+(temp|humidity|power)\\s*(?:\\s(on|off)|(<|>)\\s*([-+]?\\d+(?:[.,]\\d+)?))",
+			Pattern.CASE_INSENSITIVE);
+
 	public Condition {
 		Objects.requireNonNull(operator, "operator");
-		if ((variable != null ? 1 : 0) + (historianId != null ? 1 : 0) + (weather != null ? 1 : 0) != 1) {
+		if ((variable != null ? 1 : 0) + (historianId != null ? 1 : 0) + (weather != null ? 1 : 0)
+				+ (climate != null ? 1 : 0) != 1) {
 			throw new IllegalArgumentException(
-					"A condition needs either a variable, a historian data point or a weather value.");
+					"A condition needs either a variable, a historian data point, a weather value or an air conditioner.");
+		}
+		if ((climate != null) != (room != null)) {
+			throw new IllegalArgumentException("A climate condition needs a room and a value.");
+		}
+		if (climate != null && operator.numeric() == (climate == Climate.POWER)) {
+			throw new IllegalArgumentException(climate == Climate.POWER ? "'power' takes on or off."
+					: "A climate condition on temp or humidity compares with < or >.");
 		}
 		if (weather != null && !operator.numeric()) {
 			throw new IllegalArgumentException("A weather condition compares with < or >.");
@@ -143,6 +177,10 @@ public record Condition(String variable, Long historianId, Statistic statistic, 
 
 	public boolean isWeather() {
 		return weather != null;
+	}
+
+	public boolean isClimate() {
+		return climate != null;
 	}
 
 	/** Whether a known value fulfils the condition. */
@@ -172,6 +210,17 @@ public record Condition(String variable, Long historianId, Statistic statistic, 
 			}
 			return new Condition(Weather.of(w.group(1)), operator(w.group(2)), number(w.group(3)));
 		}
+		if (s.regionMatches(true, 0, "climate:", 0, 8)) {
+			Matcher c = CLIMATE.matcher(s);
+			if (!c.matches()) {
+				throw new IllegalArgumentException("Condition '" + s + "' not understood. Examples: "
+						+ "'climate:Wohnzimmer temp > 26', 'climate:Wohnzimmer humidity > 60', "
+						+ "'climate:Wohnzimmer power off'.");
+			}
+			return new Condition(c.group(1), Climate.valueOf(c.group(2).toUpperCase(Locale.ROOT)),
+					operator(c.group(3) != null ? c.group(3) : c.group(4)),
+					c.group(5) == null ? null : number(c.group(5)));
+		}
 		Matcher v = VARIABLE.matcher(s);
 		if (v.matches()) {
 			return new Condition(v.group(1), null, null, null, operator(v.group(2)),
@@ -179,7 +228,7 @@ public record Condition(String variable, Long historianId, Statistic statistic, 
 		}
 		throw new IllegalArgumentException("Condition '" + s + "' not understood. Examples: 'rain.enough off', "
 				+ "'temperature.outside < 5', 'historian:32 min 24h < 5', 'historian:1293 delta 7d < 10', "
-				+ "'weather:temp_max > 28'.");
+				+ "'weather:temp_max > 28', 'climate:Wohnzimmer temp > 26'.");
 	}
 
 	/** One condition per line; empty lines are skipped. */
@@ -220,7 +269,8 @@ public record Condition(String variable, Long historianId, Statistic statistic, 
 	@Override
 	public String toString() {
 		String left = historian() ? "historian:" + historianId + " " + statistic.name().toLowerCase(Locale.ROOT) + " "
-				+ period() : isWeather() ? "weather:" + weather.key : variable;
+				+ period() : isWeather() ? "weather:" + weather.key
+						: isClimate() ? "climate:" + room + " " + climate.name().toLowerCase(Locale.ROOT) : variable;
 		return left + " " + operator.symbol + (threshold == null ? "" : " " + threshold.toPlainString());
 	}
 

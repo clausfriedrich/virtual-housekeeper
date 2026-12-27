@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.math.BigDecimal;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
@@ -41,6 +42,8 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import de.clausfriedrich.virtualhousekeeper.climate.AirConditioner;
+import de.clausfriedrich.virtualhousekeeper.climate.ClimateService;
 import de.clausfriedrich.virtualhousekeeper.VirtualHousekeeperServer.Housekeeper;
 import de.clausfriedrich.virtualhousekeeper.astro.Location;
 import de.clausfriedrich.virtualhousekeeper.events.EventLog;
@@ -178,12 +181,21 @@ class AdminServerTest {
 				Clock.systemUTC(), new EventLog(Clock.systemUTC(), ZONE, AdminServerTest::appendEvent));
 		TriggerRepository triggers = TriggerRepository.open(dataDir, registry);
 		ZoneId zone = ZONE;
+		ClimateService climate = new ClimateService(() -> List.of(
+				new AirConditioner("a", "Büro <1>", true, true, "cool", new BigDecimal("22"), "C", "auto",
+						new BigDecimal("24.5"), new BigDecimal("48")),
+				new AirConditioner("b", "Bad", false, true, null, null, null, null, null, null)), Clock.systemUTC());
+		climate.start();
+		while (climate.status().lastSuccess() == null) {
+			Thread.sleep(5);
+		}
+		climate.close();
 		server = AdminServer.start(config, "virtual-housekeeper", "1.2.3", new Housekeeper(registry, triggers,
 				new TriggerScheduler(registry, triggers, date -> Optional.empty(), Clock.systemUTC(), zone,
 						new Random(1)),
 				zone, CCU, dataDir.resolve("logs"), CameraRepository.open(dataDir, registry), null, false, null, null, null, null, null, null, null, null,
 				null, new Location(52.52, 13.405), null, new PresenceService(() -> java.util.Set.of("AA-BB-CC-DD-EE-01"),
-						SENSORS, registry, dataDir, Clock.systemUTC())));
+						SENSORS, registry, dataDir, Clock.systemUTC()), climate));
 		httpsBase = "https://127.0.0.1:" + server.httpsPort();
 
 		KeyStore trustStore = KeyStore.getInstance("PKCS12");
@@ -348,6 +360,18 @@ class AdminServerTest {
 		assertTrue(body.contains("href=\"/help\""), body);
 		assertTrue(body.contains("<link rel=\"stylesheet\" href=\"/assets/pico.min.css\">"), body);
 		assertFalse(body.contains("class=\"layout\""), "no admin menu without login");
+	}
+
+	@Test
+	void overviewShowsTheAirConditionersAndTheStatusNoRoom() throws Exception {
+		String body = get(browser(), httpsBase + "/").body();
+		assertTrue(body.contains("<h3><span>Büro &lt;1&gt;</span>"), body);
+		assertTrue(body.contains("<span class=\"dot ok\"></span>24.5°</span><small class=\"muted\">"
+				+ "On · cool to 22 °C · 48 % humidity</small>"), body);
+		assertTrue(body.contains("<small class=\"muted\">Offline</small>"), body);
+		String status = get(browser(), httpsBase + "/status").body();
+		assertTrue(status.contains("1 device(s) offline"), status);
+		assertFalse(status.contains("Büro"), status);
 	}
 
 	@Test
