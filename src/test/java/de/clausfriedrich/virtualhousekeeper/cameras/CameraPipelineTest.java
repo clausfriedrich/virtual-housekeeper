@@ -270,6 +270,86 @@ class CameraPipelineTest {
 				clock.instant().plus(Duration.ofSeconds(60)))), pipeline.active());
 	}
 
+	// --- several assignments of one camera and category --------------------------------------------
+
+	private static CameraSettings.Assignment person(String variable, int hold, String counter, SwitchTime time) {
+		return new CameraSettings.Assignment("keller", CameraCategory.PERSON, variable, hold, counter, time);
+	}
+
+	private void saveAssignments(CameraSettings.Assignment... assignments) {
+		repository.save(new CameraSettings(List.of("keller"), repository.settings().types(), List.of(assignments),
+				true));
+	}
+
+	@Test
+	void oneDetectionSetsAllVariablesEachWithItsOwnHoldTime() {
+		saveAssignments(person("camera.keller_person", 300, null, SwitchTime.ALWAYS),
+				person("camera.person_outside", 120, null, SwitchTime.ALWAYS));
+		detect("keller", "PEOPLE");
+		assertEquals("true", value("camera.keller_person"));
+		assertEquals("true", value("camera.person_outside"));
+		assertEquals(2, pipeline.active().size());
+
+		clock.advance(120);
+		pipeline.tick();
+		assertEquals("true", value("camera.keller_person"));
+		assertEquals("false", value("camera.person_outside"));
+
+		detect("keller", "PEOPLE");
+		assertEquals("true", value("camera.person_outside"), "on again");
+		clock.advance(299);
+		pipeline.tick();
+		assertEquals("true", value("camera.keller_person"), "extended by the second detection");
+		clock.advance(1);
+		pipeline.tick();
+		assertEquals("false", value("camera.keller_person"));
+	}
+
+	@Test
+	void theSwitchTimeCountsPerAssignment() {
+		saveAssignments(person("camera.person_outside", 60, "camera.count", SwitchTime.DARK),
+				person("camera.keller_person", 60, null, SwitchTime.ALWAYS));
+		clock.now = Instant.parse("2026-12-22T11:00:00Z");
+		detect("keller", "PEOPLE");
+		assertEquals("true", value("camera.keller_person"));
+		assertFalse("true".equals(value("camera.person_outside")), "daylight");
+		assertFalse("1".equals(value("camera.count")), "not counted in daylight");
+
+		clock.now = Instant.parse("2026-12-22T20:00:00Z");
+		detect("keller", "PEOPLE");
+		assertEquals("true", value("camera.person_outside"));
+		assertEquals("1", value("camera.count"));
+	}
+
+	@Test
+	void removingOneAssignmentLeavesTheOtherRunning() {
+		CameraSettings.Assignment stays = person("camera.keller_person", 60, null, SwitchTime.ALWAYS);
+		saveAssignments(stays, person("camera.person_outside", 60, null, SwitchTime.ALWAYS));
+		detect("keller", "PEOPLE");
+		saveAssignments(stays);
+		assertEquals("true", value("camera.keller_person"));
+		assertEquals("false", value("camera.person_outside"));
+		assertEquals(List.of("camera.keller_person"),
+				pipeline.active().stream().map(CameraPipeline.ActiveHold::variable).toList());
+	}
+
+	@Test
+	void severalAssignmentsSurviveARestart() {
+		saveAssignments(person("camera.keller_person", 300, null, SwitchTime.ALWAYS),
+				person("camera.person_outside", 120, null, SwitchTime.DARK));
+		assertEquals(repository.settings(), CameraRepository.open(dataDir, registry).settings());
+	}
+
+	@Test
+	void sameVariableOrCounterTwiceForOneCameraAndCategoryIsRejected() {
+		assertThrows(IllegalArgumentException.class,
+				() -> saveAssignments(person("camera.keller_person", 60, null, SwitchTime.ALWAYS),
+						person("camera.keller_person", 90, null, SwitchTime.DARK)));
+		assertThrows(IllegalArgumentException.class,
+				() -> saveAssignments(person("camera.keller_person", 60, "camera.count", SwitchTime.ALWAYS),
+						person("camera.person_outside", 60, "camera.count", SwitchTime.ALWAYS)));
+	}
+
 	// --- counter -----------------------------------------------------------------------------------
 
 	private void saveWithCounter() {

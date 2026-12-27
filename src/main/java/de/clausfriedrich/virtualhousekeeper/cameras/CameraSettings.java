@@ -3,11 +3,13 @@ package de.clausfriedrich.virtualhousekeeper.cameras;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.regex.Pattern;
 
 /**
@@ -17,7 +19,8 @@ import java.util.regex.Pattern;
  * @param types       the camera's type name (upper case) to category. The empty name
  *                    ({@value #ANY_OTHER_TYPE}) catches every type not listed; without it, types not
  *                    listed are {@link CameraCategory#SONSTIGES}
- * @param assignments which variable a camera and category set, and for how long
+ * @param assignments which variables a camera and category set, and for how long; a camera and category
+ *                    may have several assignments with different variables
  * @param rawLog      whether every webhook request is also written to the raw log
  * @param keys        camera name to the key the camera must send as {@code ?key=} in the webhook URL
  */
@@ -56,10 +59,11 @@ public record CameraSettings(List<String> cameras, Map<String, CameraCategory> t
 
 	/**
 	 * A camera and a category set a boolean variable to true; after {@code holdSeconds} without a
-	 * further event of the same camera and category it falls back to false.
+	 * further event of the same camera and category it falls back to false. Several assignments of the
+	 * same camera and category are independent of each other.
 	 *
-	 * @param counterVariable optional number variable, raised by one every time the pair becomes
-	 *                        active (not on every message); {@code null} for none
+	 * @param counterVariable optional number variable, raised by one every time the assignment
+	 *                        becomes active (not on every message); {@code null} for none
 	 * @param switchTime      when detections count; outside of it they neither switch nor count nor
 	 *                        extend the hold time. {@code null} means {@link SwitchTime#ALWAYS}
 	 */
@@ -168,8 +172,14 @@ public record CameraSettings(List<String> cameras, Map<String, CameraCategory> t
 		return cameras.contains(name);
 	}
 
-	public Optional<Assignment> assignment(String camera, CameraCategory category) {
-		return assignments.stream().filter(a -> a.camera().equals(camera) && a.category() == category).findFirst();
+	/** All assignments of a camera and category, in the order of the settings. */
+	public List<Assignment> assignments(String camera, CameraCategory category) {
+		return assignments.stream().filter(a -> a.camera().equals(camera) && a.category() == category).toList();
+	}
+
+	/** The assignment of a camera and category that sets this variable; there is at most one. */
+	public Optional<Assignment> assignment(String camera, CameraCategory category, String variable) {
+		return assignments(camera, category).stream().filter(a -> a.variable().equals(variable)).findFirst();
 	}
 
 	/** Type names are compared in upper case without surrounding spaces. */
@@ -231,9 +241,19 @@ public record CameraSettings(List<String> cameras, Map<String, CameraCategory> t
 						+ MIN_KEY_LENGTH + " to " + MAX_KEY_LENGTH + " characters from A-Z, a-z and 0-9.");
 			}
 		}
-		long distinct = assignments.stream().map(a -> a.camera() + "/" + a.category()).distinct().count();
-		if (distinct != assignments.size()) {
-			throw new IllegalArgumentException("A camera and category can only be assigned once.");
+		Set<List<Object>> targets = new HashSet<>();
+		Set<List<Object>> counters = new HashSet<>();
+		for (Assignment a : assignments) {
+			if (!targets.add(List.of(a.camera(), a.category(), a.variable()))) {
+				throw new IllegalArgumentException("Variable '" + a.variable() + "' is assigned twice to " + a.camera()
+						+ " / " + a.category() + ".");
+			}
+			// Otherwise one visit would count more than once.
+			if (a.counterVariable() != null
+					&& !counters.add(List.of(a.camera(), a.category(), a.counterVariable()))) {
+				throw new IllegalArgumentException("The counter '" + a.counterVariable()
+						+ "' is already used by another assignment of " + a.camera() + " / " + a.category() + ".");
+			}
 		}
 		return new CameraSettings(cameras, cleanTypes, assignments, rawLog, keys);
 	}

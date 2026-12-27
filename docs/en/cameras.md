@@ -16,6 +16,12 @@ Set it up on **Cameras**:
 - **Assignments:** a camera and a category set an on/off variable for a hold time (default 60 s).
   Every further event starts the hold time again; after it the variable falls back to off.
   Optionally a number variable counts the visits.
+- **Several variables per camera:** save another assignment with the same camera and category but
+  another variable. Each has its own hold time and its own **Switches** setting. Example: a person in
+  the basement sets `presence.home` for 300 s and, only in the dark, a variable for the basement light
+  for 120 s. Saving the same camera, category and variable again replaces that assignment. To use
+  another variable instead, delete the old assignment. Two assignments of the same camera and category
+  cannot share a counter.
 - **Switches** (per assignment): *Always*, *Only in the dark* (sunset to sunrise) or *Only in
   daylight* (sunrise to sunset). Outside the chosen time a detection neither switches nor counts; a
   hold time already running ends normally. You can change it directly in the table. It needs the
