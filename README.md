@@ -133,7 +133,7 @@ Environment variables only, so that no addresses or keys end up in the repositor
 | `MAIL_MAX_ATTACHMENT_MB` | no | Largest attachment handed out in MB, default `5` |
 | `PUSHOVER_TOKEN`, `PUSHOVER_USER` | for messages to the phone | API token of the Pushover application and user key. Both or neither; without them no messages are sent. See [docs/en/phone-messages.md](docs/en/phone-messages.md) |
 | `OMADA_URL` | no | Address of the Omada controller for the presence detection, e.g. `https://omada.example`. Without it no phones are looked for. See [docs/en/presence.md](docs/en/presence.md) |
-| `OMADA_ID`, `OMADA_CLIENT_ID`, `OMADA_CLIENT_SECRET` | with `OMADA_URL` | Omada ID and an Open API application in mode "Client" with view rights |
+| `OMADA_ID`, `OMADA_CLIENT_ID`, `OMADA_CLIENT_SECRET` | with `OMADA_URL` | Omada ID and an Open API application in mode "Client" (German interface: "Endgerät") with view rights |
 | `OMADA_SITE` | if there are several sites | Name of the site |
 | `LOCATION_LATITUDE`, `LOCATION_LONGITUDE` | no | Location in degrees (north and east positive, decimal point) for the own sunrise and sunset calculation, the fallback for the astro data points of the CCU-Historian. Both or neither. Needed for triggers at sunrise or sunset; without it they are reported as "cannot be planned" |
 | `TZ` | no | Time zone of the triggers, the pages and the log files, e.g. `Europe/Berlin`. The setting on the admin page Settings takes precedence; without both, `Europe/Berlin` |

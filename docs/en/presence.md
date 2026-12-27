@@ -31,7 +31,8 @@ Read from the CCU-Historian (`HISTORIAN_MCP_URL`).
 
 ## Setup
 
-1. In the Omada controller, create an application for the **Open API** with the mode *Client*. The right
+1. In the Omada controller, create an application for the **Open API** with the mode *Client*
+   (called *Endgerät* in the German interface). The right
    to view the clients of the site is enough (*Site Clients Manager View Only*).
 2. Enter the values in the file `.env` next to `docker-compose.yml`:
 
@@ -65,6 +66,13 @@ Read from the CCU-Historian (`HISTORIAN_MCP_URL`).
 
 Each phone gets an on/off variable, e.g. `presence.phone_anna`. It is visible only behind the login and to
 the AI. Tick **Send to CCU** on **Variables** to have it in the CCU and the CCU-Historian.
+
+## If it does not work
+
+The page **Presence** and the operations log name the error of the controller.
+
+- `error -44106: The Client Id Or Client Secret is Invalid`: check the mode of the application (step 1),
+  then `OMADA_CLIENT_ID` and `OMADA_CLIENT_SECRET`. Run `docker compose up -d` after every change of `.env`.
 
 ## Good to know
 
