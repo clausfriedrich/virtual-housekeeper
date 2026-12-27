@@ -84,4 +84,26 @@ class McpHistorianClientTest {
 		assertNull(list.get(1).unit());
 	}
 
+	@Test
+	void readsTheCourseOfADataPoint() {
+		var samples = McpHistorianClient.parseTimeseries("""
+				{"totalValues":2,"values":[
+				{"timestamp":"2026-12-25T14:42:34.865+01:00","value":1,"label":"true","state":10},
+				{"timestamp":"2026-12-25T14:43:20.865+01:00","value":0,"label":"false","state":0}]}""");
+		assertEquals(java.time.Instant.parse("2026-12-25T13:42:34.865Z"), samples.get(0).time());
+		assertTrue(samples.get(0).good());
+		assertFalse(samples.get(1).good());
+		assertThrows(IllegalStateException.class, () -> McpHistorianClient.parseTimeseries("{}"));
+	}
+
+	@Test
+	void readsTheLatestValues() {
+		var latest = McpHistorianClient.parseLatest("""
+				{"dataPoints":[{"id":56,"iseName":"BidCos-RF.X:1.MOTION","displayName":"Flur OG","type":"BOOL",
+				"value":1,"timestamp":"2026-12-26T11:12:15.853+01:00"},{"id":57,"iseName":"BidCos-RF.Y:1.MOTION"}]}""");
+		assertEquals("Flur OG", latest.get(0).dataPoint().displayName());
+		assertEquals(1, latest.get(0).value().intValue());
+		assertEquals(null, latest.get(1).time());
+	}
+
 }

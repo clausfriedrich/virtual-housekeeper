@@ -146,7 +146,7 @@ public final class CameraPipeline implements Consumer<CameraDetection>, AutoClos
 	synchronized void resetAll() {
 		Set<String> variables = new LinkedHashSet<>();
 		for (CameraSettings.Assignment a : repository.settings().assignments()) {
-			// Neither the main switch nor a variable a trigger holds right now is touched.
+			// Neither the main switch nor a variable a trigger or the presence detection holds right now is touched.
 			if (Variables.blockedTarget(a.variable()) == null && !registry.holds().isHeld(a.variable())) {
 				variables.add(a.variable());
 			}
@@ -218,7 +218,7 @@ public final class CameraPipeline implements Consumer<CameraDetection>, AutoClos
 		}
 		registry.holds().hold(a.variable(), holder(key));
 		// Every event sets true again: if something else set false meanwhile, the event wins.
-		set(a.variable(), true);
+		set(a.variable(), true, "camera '" + event.camera() + "': " + event.category() + " detected");
 	}
 
 	void tickSafely() {
@@ -261,13 +261,15 @@ public final class CameraPipeline implements Consumer<CameraDetection>, AutoClos
 	 * it (shared hold rule, {@link de.clausfriedrich.virtualhousekeeper.variables.VariableHolds}).
 	 */
 	private void release(HoldTimers.Key key, String variable) {
-		if (registry.holds().release(variable, holder(key))) {
-			set(variable, false);
+		// Together, so that a source that starts to hold right now is not overwritten.
+		synchronized (registry) {
+			if (registry.holds().release(variable, holder(key))) {
+				set(variable, false, "camera '" + key.camera() + "': hold time over");
+				return;
+			}
 		}
-		else {
-			log.info("Camera '{}': '{}' stays on, still held by {}", key.camera(), variable,
-					registry.holds().holders(variable));
-		}
+		log.info("Camera '{}': '{}' stays on, still held by {}", key.camera(), variable,
+				registry.holds().holders(variable));
 	}
 
 	/** How a camera and category pair appears in the hold rule. */
@@ -275,9 +277,9 @@ public final class CameraPipeline implements Consumer<CameraDetection>, AutoClos
 		return "camera " + key;
 	}
 
-	private void set(String variable, boolean value) {
+	private void set(String variable, boolean value, String reason) {
 		try {
-			registry.set(variable, Boolean.toString(value), ChangeSource.CAMERA);
+			registry.setWithNote(variable, Boolean.toString(value), ChangeSource.CAMERA, reason);
 		}
 		catch (RuntimeException e) {
 			log.warn("Could not set camera variable '{}' to {}: {}", variable, value, e.getMessage());

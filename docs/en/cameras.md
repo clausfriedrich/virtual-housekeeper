@@ -23,3 +23,4 @@ Set it up on **Cameras**:
 
 The cameras repeat their message every 20 to 40 seconds while a detection lasts, so keep the hold
 time at 60 seconds or more. `presence.simulation` cannot be assigned.
+`presence.home` can: see [Presence](presence.md#good-to-know).

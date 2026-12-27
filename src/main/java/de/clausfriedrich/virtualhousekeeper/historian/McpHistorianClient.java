@@ -19,14 +19,17 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Calls the tools {@code get_statistics}, {@code get_counter_delta} and {@code search_datapoints} of the CCU-Historian's MCP server. The connection is made
- * when first needed and made again after an error.
+ * Calls the tools {@code get_statistics}, {@code get_counter_delta}, {@code get_timeseries} and
+ * {@code search_datapoints} of the CCU-Historian's MCP server. The connection is
+ * made when first needed and made again after an error.
  */
 public final class McpHistorianClient implements HistorianClient {
 
 	static final String TOOL = "get_statistics";
 
 	static final String COUNTER_TOOL = "get_counter_delta";
+
+	static final String TIMESERIES_TOOL = "get_timeseries";
 
 	static final String SEARCH_TOOL = "search_datapoints";
 
@@ -87,6 +90,51 @@ public final class McpHistorianClient implements HistorianClient {
 			}
 		}
 		return new ArrayList<>(all.values());
+	}
+
+	@Override
+	public synchronized List<Sample> timeseries(long id, Instant begin, int limit) {
+		String text = call(TIMESERIES_TOOL, Map.of("id", id, "begin", begin.toString(), "limit", limit));
+		return text == null ? List.of() : parseTimeseries(text);
+	}
+
+	/** Reads the answer of {@code get_timeseries}. */
+	static List<Sample> parseTimeseries(String json) {
+		JsonNode values = JSON.readTree(json).path("values");
+		if (!values.isArray()) {
+			throw new IllegalStateException("CCU-Historian: answer without values");
+		}
+		List<Sample> result = new ArrayList<>();
+		for (JsonNode v : values) {
+			result.add(new Sample(OffsetDateTime.parse(v.path("timestamp").asString()).toInstant(),
+					number(v.get("value")), v.path("state").asInt(0)));
+		}
+		return result;
+	}
+
+	@Override
+	public synchronized List<LatestValue> presenceSensors() {
+		Map<Long, LatestValue> all = new LinkedHashMap<>();
+		for (String kind : List.of("MOTION", "PRESENCE_DETECTION_STATE", "STATE")) {
+			parseLatest(nonNull(call(SEARCH_TOOL,
+					Map.of("text", kind, "includeLatestValue", true, "limit", SEARCH_LIMIT)))).stream()
+				.filter(l -> l.dataPoint().iseName().endsWith("." + kind) && !l.dataPoint().iseName().startsWith("SysVar."))
+				.forEach(l -> all.putIfAbsent(l.dataPoint().id(), l));
+		}
+		return List.copyOf(all.values());
+	}
+
+	/** Reads the answer of {@code search_datapoints} with {@code includeLatestValue}. */
+	static List<LatestValue> parseLatest(String json) {
+		JsonNode root = JSON.readTree(json);
+		Map<Long, JsonNode> nodes = new LinkedHashMap<>();
+		root.path("dataPoints").forEach(n -> nodes.put(n.path("id").asLong(), n));
+		return parseDataPoints(root).stream().map(d -> {
+			JsonNode n = nodes.get(d.id());
+			String time = text(n, "timestamp", null);
+			return new LatestValue(d, time == null ? null : OffsetDateTime.parse(time).toInstant(),
+					number(n.get("value")));
+		}).toList();
 	}
 
 	private static String iface(String iseName) {

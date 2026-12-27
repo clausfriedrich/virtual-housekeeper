@@ -17,7 +17,10 @@ public enum ChangeSource {
 	CALENDAR,
 
 	/** The rain logic of the weather (forecast and weather station). */
-	WEATHER;
+	WEATHER,
+
+	/** The presence detection (phones in the WLAN, motion and outer doors). */
+	PRESENCE;
 
 	/** The name as written to the event log, e.g. {@code "ai"}. */
 	public String id() {

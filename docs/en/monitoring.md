@@ -4,7 +4,7 @@
 
 The overview (`/`) is readable without login, in the home network only. On top it shows tiles:
 
-- **Presence:** at home or away (variable `presence.home`, e.g. from a CCU switch) and the day
+- **Presence:** at home or away (variable `presence.home`, see [Presence](presence.md)) and the day
   status of today from the calendar, e.g. *Urlaub*.
 - **Simulation:** whether `presence.simulation` is on.
 - **Weather forecast:** rain, minimum and maximum temperature and weather of today from Open-Meteo. Below
@@ -43,5 +43,5 @@ Kuma. It answers with HTTP 503 when the housekeeper is down.
 In `DATA_DIR/logs`:
 
 - **Operations log:** what the housekeeper does, errors and warnings.
-- **Event log:** every change of a variable, one file per day; shown on **Event log**.
+- **Event log:** every change of a variable, for cameras and presence with the reason, one file per day; shown on **Event log**.
 - **Camera log:** the raw camera messages.

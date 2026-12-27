@@ -326,7 +326,17 @@ public final class VariableRegistry {
 	 * Like {@link #set(String, String, ChangeSource)}, with the name of the trigger that caused the
 	 * change (for {@link ChangeSource#TRIGGER}), written to the event log.
 	 */
-	public synchronized Variable set(String key, String rawValue, ChangeSource source, String triggerName) {
+	public Variable set(String key, String rawValue, ChangeSource source, String triggerName) {
+		return set(key, rawValue, source, triggerName, null);
+	}
+
+	/** Like {@link #set(String, String, ChangeSource)}, with the reason of the change for the event log. */
+	public Variable setWithNote(String key, String rawValue, ChangeSource source, String note) {
+		return set(key, rawValue, source, null, note);
+	}
+
+	private synchronized Variable set(String key, String rawValue, ChangeSource source, String triggerName,
+			String note) {
 		Objects.requireNonNull(source, "source");
 		VariableDefinition definition = definitions.get(key);
 		if (definition == null) {
@@ -365,7 +375,8 @@ public final class VariableRegistry {
 			.withBy(source.id())
 			.withTrigger(triggerName)
 			.withVariable(key)
-			.withValues(secret && oldValue.value() != null ? MASKED : oldValue.value(), secret ? MASKED : newValue));
+			.withValues(secret && oldValue.value() != null ? MASKED : oldValue.value(), secret ? MASKED : newValue)
+			.withNote(note));
 		log.info("{} set '{}' to {}", triggerName == null ? source : source + " '" + triggerName + "'", key,
 				secret ? MASKED : newValue);
 		Variable result = snapshot(definition);

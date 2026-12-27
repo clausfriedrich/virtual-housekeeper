@@ -13,6 +13,7 @@ planned.
 
 - [Getting started](getting-started.md): first setup, variables, the CCU program
 - [Presence simulation](presence-simulation.md): triggers, random times and pauses, holiday
+- [Presence](presence.md): whether anybody is at home, by phones, motion and doors
 - [Calendar](calendar.md): day status, trigger entries, planning at 18:00
 - [Conditions and weather](conditions-and-weather.md): conditions, CCU-Historian values, rain logic, irrigation
 - [Messages to the phone](phone-messages.md): when a trigger starts, does not start or stops early
@@ -34,6 +35,7 @@ planned.
 | Weather | Forecast, rain balance, settings of the rain logic |
 | Trends | The trend tiles of the overview: small charts of CCU-Historian values and the rain forecast |
 | Triggers | The triggers, today's switching times, the last actions |
+| Presence | Whether anybody is at home and why; phones, motion sensors, outer doors |
 | Cameras | Cameras, camera types and which variable an event sets |
 | Settings | Switches for the AI, day status names, time zone, test message to the phone |
 | Event log | Every change of a variable, per day |

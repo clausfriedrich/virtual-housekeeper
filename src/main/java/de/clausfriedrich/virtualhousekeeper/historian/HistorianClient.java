@@ -86,6 +86,45 @@ public interface HistorianClient extends AutoCloseable {
 		throw new UnsupportedOperationException();
 	}
 
+	/**
+	 * One archived value.
+	 *
+	 * @param state status of the CCU-Historian; the two lowest bits are the quality (0 = bad, 2 = good),
+	 *              e.g. 2, or 10 for the first value after an interruption
+	 */
+	record Sample(Instant time, BigDecimal value, int state) {
+
+		public boolean good() {
+			return (state & 3) == 2;
+		}
+
+	}
+
+	/**
+	 * The archived values of a data point from {@code begin} up to now, oldest first, at most
+	 * {@code limit} ({@code get_timeseries}); empty if there are none.
+	 *
+	 * @throws RuntimeException if the CCU-Historian cannot be reached or answers with an error
+	 */
+	default List<Sample> timeseries(long id, Instant begin, int limit) {
+		throw new UnsupportedOperationException();
+	}
+
+	/** A data point with its latest archived value; time and value are {@code null} without one. */
+	record LatestValue(DataPoint dataPoint, Instant time, BigDecimal value) {
+	}
+
+	/**
+	 * The data points of motion sensors ({@code MOTION}), presence sensors
+	 * ({@code PRESENCE_DETECTION_STATE}) and contacts or switches ({@code STATE}) of devices, without
+	 * system variables.
+	 *
+	 * @throws RuntimeException if the CCU-Historian cannot be reached or answers with an error
+	 */
+	default List<LatestValue> presenceSensors() {
+		throw new UnsupportedOperationException();
+	}
+
 	@Override
 	void close();
 

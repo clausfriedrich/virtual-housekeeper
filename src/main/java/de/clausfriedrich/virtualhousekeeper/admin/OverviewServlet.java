@@ -24,6 +24,7 @@ import de.clausfriedrich.virtualhousekeeper.astro.SunCalculator;
 import de.clausfriedrich.virtualhousekeeper.astro.SunTimes;
 import de.clausfriedrich.virtualhousekeeper.ccu.CcuStatus;
 import de.clausfriedrich.virtualhousekeeper.ccu.CcuSync;
+import de.clausfriedrich.virtualhousekeeper.presence.PresenceService;
 import de.clausfriedrich.virtualhousekeeper.triggers.TriggerScheduler;
 import de.clausfriedrich.virtualhousekeeper.variables.Variable;
 import de.clausfriedrich.virtualhousekeeper.variables.VariableDefinition;
@@ -62,8 +63,8 @@ class OverviewServlet extends HttpServlet {
 
 	private static final DateTimeFormatter HOUR = DateTimeFormatter.ofPattern("HH:mm");
 
-	/** Presence at home, e.g. from a switch at the CCU; an own variable, shown if it exists. */
-	static final String PRESENCE_HOME = "presence.home";
+	/** Presence at home, set by the presence detection or e.g. a switch at the CCU; shown if it exists. */
+	static final String PRESENCE_HOME = PresenceService.TARGET;
 
 	private final String serverName;
 
@@ -346,7 +347,7 @@ class OverviewServlet extends HttpServlet {
 
 	private static final Map<String, String> PART_NAMES = Map.of("scheduler", "Trigger scheduler", "ccu", "CCU",
 			"webhook", "Camera webhook", "dataDirectory", "Data directory", "historian", "CCU-Historian", "calendar",
-			"Calendar", "openMeteo", "Open-Meteo");
+			"Calendar", "openMeteo", "Open-Meteo", "presence", "Presence detection");
 
 	/** State towards the CCU: empty if the variable is not sent to the CCU. */
 	private String ccuState(Variable v) {

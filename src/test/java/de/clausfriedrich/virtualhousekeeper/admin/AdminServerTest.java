@@ -51,6 +51,8 @@ import de.clausfriedrich.virtualhousekeeper.ccu.CcuSystemVariable;
 import de.clausfriedrich.virtualhousekeeper.triggers.TriggerRepository;
 import de.clausfriedrich.virtualhousekeeper.triggers.TriggerScheduler;
 import de.clausfriedrich.virtualhousekeeper.cameras.CameraRepository;
+import de.clausfriedrich.virtualhousekeeper.historian.HistorianClient;
+import de.clausfriedrich.virtualhousekeeper.presence.PresenceService;
 import de.clausfriedrich.virtualhousekeeper.variables.ChangeSource;
 import de.clausfriedrich.virtualhousekeeper.variables.VariableDefinition;
 import de.clausfriedrich.virtualhousekeeper.variables.VariableRegistry;
@@ -121,6 +123,33 @@ class AdminServerTest {
 
 	};
 
+	/** A CCU-Historian with two motion sensors, one of them silent, a door contact and a light. */
+	private static final HistorianClient SENSORS = new HistorianClient() {
+
+		@Override
+		public Map<Long, Statistics> statistics(List<Long> ids, int hours) {
+			return Map.of();
+		}
+
+		@Override
+		public List<LatestValue> presenceSensors() {
+			Instant now = Instant.now();
+			return List.of(latest(136, "X:1.MOTION", "BW Kueche", now),
+					latest(903, "Y:1.MOTION", "Flur EG", now.minusSeconds(300L * 86400)),
+					latest(94, "Z:1.STATE", "TK Haustuer:1", now), latest(58, "L:1.STATE", "Licht vorn", now));
+		}
+
+		private LatestValue latest(long id, String iseName, String name, Instant time) {
+			return new LatestValue(new DataPoint(id, "BidCos-RF." + iseName, name, null, null, null, "BOOL"), time,
+					java.math.BigDecimal.ONE);
+		}
+
+		@Override
+		public void close() {
+		}
+
+	};
+
 	private static final ZoneId ZONE = ZoneId.of("Europe/Berlin");
 
 	/** Stands in for Logback: appends the event to today's file, as the server's configuration does. */
@@ -153,7 +182,8 @@ class AdminServerTest {
 				new TriggerScheduler(registry, triggers, date -> Optional.empty(), Clock.systemUTC(), zone,
 						new Random(1)),
 				zone, CCU, dataDir.resolve("logs"), CameraRepository.open(dataDir, registry), null, false, null, null, null, null, null, null, null, null,
-				null, new Location(52.52, 13.405)));
+				null, new Location(52.52, 13.405), null, new PresenceService(() -> java.util.Set.of("AA-BB-CC-DD-EE-01"),
+						SENSORS, registry, dataDir, Clock.systemUTC())));
 		httpsBase = "https://127.0.0.1:" + server.httpsPort();
 
 		KeyStore trustStore = KeyStore.getInstance("PKCS12");
@@ -923,6 +953,39 @@ class AdminServerTest {
 		assertTrue(body.contains("<td>90 s</td>"), "the rest of the assignment stays");
 		assertEquals(303, post(client, url, "action=deleteCamera&camera=terrasse").statusCode());
 		registry.removeCustom("light.camera_test");
+	}
+
+	@Test
+	void presencePageKeepsPhonesAndSensorsBehindTheLogin() throws Exception {
+		HttpClient client = browser();
+		String url = httpsBase + "/presence";
+		assertEquals(303, get(client, url).statusCode());
+		login(client, USER, PASSWORD);
+		String page = get(client, url).body();
+		assertTrue(page.contains("BW Kueche"), page);
+		assertTrue(page.contains("TK Haustuer:1"), page);
+		assertFalse(page.contains("Licht vorn"), "a light is no door");
+		assertEquals(1, page.split("silent for more than", -1).length - 1);
+
+		assertEquals(400, post(client, url, "action=addPhone&name=A&macs=nonsense").statusCode());
+		assertEquals(303, post(client, url, "action=addPhone&name=Test%20%3Cphone%3E&macs=aa:bb:cc:dd:ee:01").statusCode());
+		assertEquals(400, post(client, url, "action=sensors&motion=136").statusCode());
+		assertEquals(303, post(client, url, "action=sensors&motion=136&door=94").statusCode());
+		assertEquals(303, post(client, url, "action=times&interval=60&phoneAway=20&quiet=30").statusCode());
+		page = get(client, url).body();
+		assertTrue(page.contains("Test &lt;phone&gt;"), page);
+		assertTrue(page.contains("AA-BB-CC-DD-EE-01"), page);
+		assertTrue(page.contains("presence.phone_test_phone"), page);
+
+		for (String open : List.of("/", "/status")) {
+			String body = get(browser(), httpsBase + open).body();
+			assertFalse(body.contains("AA-BB-CC-DD-EE-01") || body.contains("phone_test") || body.contains("Test &lt;"),
+					open);
+		}
+
+		assertEquals(303, post(client, url, "action=deletePhone&variable=presence.phone_test_phone").statusCode());
+		assertEquals(303, post(client, url, "action=sensors").statusCode());
+		assertTrue(registry.get("presence.phone_test_phone").isEmpty());
 	}
 
 }
