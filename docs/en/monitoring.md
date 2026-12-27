@@ -13,6 +13,8 @@ The overview (`/`) is readable without login, in the home network only. On top i
   `LOCATION_LONGITUDE` (without a location these lines are left out). A "–" means the moon does not
   rise or set that day, which happens about once a month.
 - **Weather station:** today's measured rain, if a station variable is set.
+- **Air conditioners:** one tile per Sensibo device with room temperature, mode and humidity, if set up
+  ([Air conditioners](climate.md)).
 
 For logged-in users, a section **Triggers** follows with the triggers that may be switched there
 (see [Presence simulation](presence-simulation.md#switching-triggers-on-the-overview)).
@@ -31,7 +33,8 @@ network sees the titles of these entries.
 ## Warnings
 
 Warnings appear on the overview and in the bar on top of the admin pages, e.g. CCU not
-reachable, calendar not readable, ignored calendar entries, Open-Meteo not readable.
+reachable, calendar not readable, ignored calendar entries, Open-Meteo or Sensibo not
+readable, a Sensibo device offline.
 
 ## Status for monitoring
 

@@ -54,6 +54,22 @@ class ConditionTest {
 	}
 
 	@Test
+	void parsesAndWritesClimateConditions() {
+		List<Condition> list = Condition.parseLines("climate:Wohnzimmer temp > 26\nCLIMATE: Büro oben humidity<60,5\n"
+				+ "climate:Temp power OFF\nclimate:Bad on temp < 5");
+		assertEquals("climate:Wohnzimmer temp > 26", list.get(0).toString());
+		assertEquals("climate:Büro oben humidity < 60.5", list.get(1).toString());
+		assertEquals("Büro oben", list.get(1).room());
+		assertEquals(new Condition("Temp", Condition.Climate.POWER, Condition.Operator.OFF, null), list.get(2));
+		assertEquals("Bad on", list.get(3).room());
+		assertEquals(list, Condition.parseLines(String.join("\n", list.stream().map(Condition::toString).toList())));
+		for (String wrong : List.of("climate:Bad power > 5", "climate:Bad temp on", "climate:temp > 5", "climate:Bad",
+				"climate:Bad temp >", "climate:Bad power on 5", "climate:Bad mode on")) {
+			assertThrows(IllegalArgumentException.class, () -> Condition.parse(wrong), wrong);
+		}
+	}
+
+	@Test
 	void compares() {
 		assertTrue(Condition.parse("a on").test(true));
 		assertTrue(Condition.parse("a off").test(false));

@@ -24,6 +24,8 @@ import de.clausfriedrich.virtualhousekeeper.astro.SunCalculator;
 import de.clausfriedrich.virtualhousekeeper.astro.SunTimes;
 import de.clausfriedrich.virtualhousekeeper.ccu.CcuStatus;
 import de.clausfriedrich.virtualhousekeeper.ccu.CcuSync;
+import de.clausfriedrich.virtualhousekeeper.climate.AirConditioner;
+import de.clausfriedrich.virtualhousekeeper.climate.ClimateService;
 import de.clausfriedrich.virtualhousekeeper.presence.PresenceService;
 import de.clausfriedrich.virtualhousekeeper.triggers.TriggerScheduler;
 import de.clausfriedrich.virtualhousekeeper.variables.Variable;
@@ -42,7 +44,7 @@ import jakarta.servlet.http.HttpServletResponse;
 /**
  * {@code GET /}: overview readable without login, meant for the home network only (never route
  * this port through the Cloudflare Tunnel). On top tiles for presence, simulation, weather
- * forecast and weather station, for logged-in users the trigger switches ({@link OverviewTriggerServlet}),
+ * forecast, weather station and air conditioners, for logged-in users the trigger switches ({@link OverviewTriggerServlet}),
  * below them the trend tiles (configured on {@code /trends}), the
  * calendar of yesterday, today and tomorrow (controlling calendar only), then today's plan (public variables only), the warnings, the
  * public variables grouped with their state towards the CCU, at the bottom the state of the parts
@@ -113,7 +115,7 @@ class OverviewServlet extends HttpServlet {
 
 	// --- tiles --------------------------------------------------------------------------------------
 
-	/** Presence, simulation, weather forecast and weather station. */
+	/** Presence, simulation, weather forecast, weather station and one tile per air conditioner. */
 	private String tiles() {
 		LocalDate today = LocalDate.now(zone);
 		StringBuilder html = new StringBuilder("<section class=\"tiles\">\n");
@@ -131,6 +133,7 @@ class OverviewServlet extends HttpServlet {
 				running ? "The presence simulation runs" : "The presence simulation is off"));
 		html.append(forecastTile(today));
 		html.append(stationTile());
+		html.append(climateTiles());
 		return html.append("</section>").toString();
 	}
 
@@ -187,6 +190,40 @@ class OverviewServlet extends HttpServlet {
 		BigDecimal rain = weather.status().rain().todayMeasured() ? weather.status().rain().todayMm() : null;
 		return tile("Weather station", "gauge", Html.escape(rain == null ? "–" : number(rain) + " mm"),
 				"Rain measured today");
+	}
+
+	/** One tile per air conditioner; nothing if Sensibo is not configured. */
+	private String climateTiles() {
+		ClimateService.Status s = housekeeper.climate() == null ? null : housekeeper.climate().status();
+		if (s == null || !s.configured()) {
+			return "";
+		}
+		if (s.devices().isEmpty()) {
+			return tile("Air conditioning", "air-vent", Html.dot("off") + "–", s.error() != null ? "Sensibo not readable"
+					: s.lastSuccess() == null ? "Not read yet" : "No device in the Sensibo account");
+		}
+		StringBuilder html = new StringBuilder();
+		for (AirConditioner d : s.devices()) {
+			html.append(d.online()
+					? tile(d.name(), "air-vent", Html.dot(Boolean.TRUE.equals(d.on()) ? "ok" : "off")
+							+ Html.escape(d.temperature() == null ? "–" : number(d.temperature()) + "°"), climateText(d))
+					: tile(d.name(), "air-vent", Html.dot("warn") + "–", "Offline"));
+		}
+		return html.toString();
+	}
+
+	/** E.g. {@code On · cool to 22 °C · 48 % humidity}. */
+	private static String climateText(AirConditioner d) {
+		List<String> parts = new ArrayList<>();
+		parts.add(d.on() == null ? "State unknown" : d.on() ? "On" : "Off");
+		if (Boolean.TRUE.equals(d.on()) && d.mode() != null) {
+			parts.add(d.mode() + (d.targetTemperature() == null ? "" : " to " + number(d.targetTemperature()) + " °"
+					+ (d.targetUnit() == null ? "" : d.targetUnit())));
+		}
+		if (d.humidity() != null) {
+			parts.add(number(d.humidity()) + " % humidity");
+		}
+		return String.join(" · ", parts);
 	}
 
 	private static String tile(String title, String icon, String bigHtml, String text) {
@@ -347,7 +384,7 @@ class OverviewServlet extends HttpServlet {
 
 	private static final Map<String, String> PART_NAMES = Map.of("scheduler", "Trigger scheduler", "ccu", "CCU",
 			"webhook", "Camera webhook", "dataDirectory", "Data directory", "historian", "CCU-Historian", "calendar",
-			"Calendar", "openMeteo", "Open-Meteo", "presence", "Presence detection");
+			"Calendar", "openMeteo", "Open-Meteo", "presence", "Presence detection", "sensibo", "Sensibo");
 
 	/** State towards the CCU: empty if the variable is not sent to the CCU. */
 	private String ccuState(Variable v) {

@@ -26,6 +26,7 @@ import org.eclipse.jetty.util.ssl.SslContextFactory;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import de.clausfriedrich.virtualhousekeeper.climate.ClimateService;
 import de.clausfriedrich.virtualhousekeeper.VirtualHousekeeperServer.Housekeeper;
 import de.clausfriedrich.virtualhousekeeper.http.TokenLockout;
 import de.clausfriedrich.virtualhousekeeper.status.StatusServlet;
@@ -153,6 +154,9 @@ public final class AdminServer implements AutoCloseable {
 		if (housekeeper.presence() != null) {
 			status.withCheck(() -> presenceCheck(housekeeper.presence().status()));
 		}
+		if (housekeeper.climate() != null) {
+			status.withCheck(() -> climateCheck(housekeeper.climate().status()));
+		}
 		Credentials credentials = new Credentials(config.user(), config.password());
 		context.addServlet(new ServletHolder(new LoginServlet(credentials, serverName, LOGIN_FAILURE_DELAY, loginLockout)),
 				AdminFilter.LOGIN_PATH);
@@ -221,6 +225,26 @@ public final class AdminServer implements AutoCloseable {
 		}
 		return new SystemStatus.Check("openMeteo", SystemStatus.Level.OK,
 				s.forecast() == null ? "not read yet" : "readable", details);
+	}
+
+	/** Names no room, because {@code /status} is readable without login. */
+	static SystemStatus.Check climateCheck(ClimateService.Status s) {
+		Map<String, Object> details = new LinkedHashMap<>();
+		details.put("enabled", s.configured());
+		details.put("lastSuccess", s.lastSuccess());
+		if (!s.configured()) {
+			return new SystemStatus.Check("sensibo", SystemStatus.Level.OK, "not configured", details);
+		}
+		if (s.error() != null) {
+			return new SystemStatus.Check("sensibo", SystemStatus.Level.WARN, "not readable: " + s.error(), details);
+		}
+		long offline = s.devices().stream().filter(d -> !d.online()).count();
+		details.put("devicesOffline", offline);
+		if (offline > 0) {
+			return new SystemStatus.Check("sensibo", SystemStatus.Level.WARN, offline + " device(s) offline", details);
+		}
+		return new SystemStatus.Check("sensibo", SystemStatus.Level.OK,
+				s.lastSuccess() == null ? "not read yet" : "readable", details);
 	}
 
 	/** Names no phone, address or reason, because {@code /status} is readable without login. */
