@@ -136,7 +136,7 @@ Environment variables only, so that no addresses or keys end up in the repositor
 | `OMADA_URL` | no | Address of the Omada controller for the presence detection, e.g. `https://omada.example`. Without it no phones are looked for. See [docs/en/presence.md](docs/en/presence.md) |
 | `OMADA_ID`, `OMADA_CLIENT_ID`, `OMADA_CLIENT_SECRET` | with `OMADA_URL` | Omada ID and an Open API application in mode "Client" (German interface: "Endgerät") with view rights |
 | `OMADA_SITE` | if there are several sites | Name of the site |
-| `SENSIBO_API_KEY` | no | API key of the Sensibo account, for the state of the air conditioners. Read only, but the key itself gives full control of the account. Without it they are not read. See [docs/en/climate.md](docs/en/climate.md) |
+| `SENSIBO_API_KEY` | no | API key of the Sensibo account, to show the air conditioners and switch them with triggers. The key gives full control of the account. Without it they are not read. See [docs/en/climate.md](docs/en/climate.md) |
 | `LOCATION_LATITUDE`, `LOCATION_LONGITUDE` | no | Location in degrees (north and east positive, decimal point) for the own sunrise and sunset calculation, the fallback for the astro data points of the CCU-Historian. Both or neither. Needed for triggers at sunrise or sunset; without it they are reported as "cannot be planned" |
 | `TZ` | no | Time zone of the triggers, the pages and the log files, e.g. `Europe/Berlin`. The setting on the admin page Settings takes precedence; without both, `Europe/Berlin` |
 | `LOG_LEVEL` | no | Level of the operations log: `TRACE`, `DEBUG`, `INFO` (default), `WARN`, `ERROR` or `OFF`. The event log is always written. Jetty (the web server) logs at most `INFO`, so that tokens and camera keys never reach the log |
@@ -410,15 +410,21 @@ Rules and setup: [docs/en/presence.md](docs/en/presence.md).
 ## Air conditioners (Sensibo)
 
 With `SENSIBO_API_KEY` the housekeeper reads all devices of the Sensibo account every 5 minutes with one call
-(`GET /api/v2/users/me/pods`, [API](https://support.sensibo.com/api/)); it never switches them. The state is
+(`GET /api/v2/users/me/pods`, [API](https://support.sensibo.com/api/)). The state is
 shown on the overview and in `get_climate_status`, and can be a trigger condition. If Sensibo cannot be
 reached, the last state counts for 16 minutes. Setup: [docs/en/climate.md](docs/en/climate.md).
+
+A trigger can switch a device (`POST /api/v2/pods/{id}/acStates`, always with the whole state): on with mode,
+temperature and fan level at the start, at the end off or first in fan-only mode for the run-on time. The runs
+are carried out by a thread of their own, repeated after a failure and kept in `DATA_DIR/climate-runs.json`, so
+that a device is switched off even after a restart. With a variable as second target, the variable follows the
+device. Versions before 0.22 cannot read a `triggers.json` with a trigger that has only an air conditioner.
 
 ## Triggers and presence simulation
 
 A trigger is a time window in which a variable gets a value: at the start it is set to the value,
-at the end to the end value. The housekeeper only sets variables; the CCU programs switch the
-devices.
+at the end to the end value. The housekeeper sets variables, and the CCU programs switch the
+devices. Instead or in addition a trigger can switch an [air conditioner](#air-conditioners-sensibo).
 
 - **Start and end:** each a clock time, sunrise or sunset, with an offset and a random scatter of
   up to ± the given minutes. If the end lies before the start, the window ends on the next day.
@@ -849,9 +855,10 @@ de.clausfriedrich.virtualhousekeeper
 ├── omada                      Omada controller
 │   ├── OmadaConfig            OMADA_*
 │   └── OmadaClient            token, site and connected devices over the Open API, read only
-├── climate                    air conditioners from Sensibo, read only
+├── climate                    air conditioners from Sensibo
 │   ├── SensiboConfig          SENSIBO_API_KEY
-│   ├── SensiboClient          all devices of the account with one call
+│   ├── SensiboClient          all devices of the account with one call, switches a device
+│   ├── ClimateRuns            switches for the triggers: on, run-on, off; the variable follows
 │   └── ClimateService         last state, values of the climate conditions
 ├── presence                   whether anybody is at home
 │   ├── PresenceService        asks both sources, sets presence.home and the phone variables

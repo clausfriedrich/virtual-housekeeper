@@ -55,6 +55,9 @@ public final class TriggerScheduler implements AutoCloseable {
 
 	static final int TICK_SECONDS = 10;
 
+	/** Result of a command that was handed over and whose outcome is not known yet. */
+	private static final String PENDING = "pending";
+
 	private static final DateTimeFormatter NOTE_TIME = DateTimeFormatter.ofPattern("HH:mm");
 
 	/**
@@ -66,14 +69,19 @@ public final class TriggerScheduler implements AutoCloseable {
 	/** How many executed actions the status keeps. */
 	static final int HISTORY_SIZE = 50;
 
-	/** A planned switching action of a window. */
+	/**
+	 * A planned switching action of a window.
+	 *
+	 * @param variable {@code null} if the trigger switches only an air conditioner
+	 * @param device   what happens to the air conditioner, {@code null} without one
+	 */
 	public record PlannedAction(Instant time, String triggerId, String triggerName, String variable, String value,
-			String kind, boolean done) {
+			String kind, boolean done, String device) {
 	}
 
 	/** An action that was carried out or skipped. */
 	public record ExecutedAction(Instant time, String triggerId, String triggerName, String variable, String value,
-			String kind, String result) {
+			String kind, String result, String device) {
 	}
 
 	/** A trigger that could not be planned for a day, with the reason. */
@@ -161,6 +169,9 @@ public final class TriggerScheduler implements AutoCloseable {
 
 	private PhoneMessages phone = PhoneMessages.NONE;
 
+	/** {@code null} if Sensibo is not configured. */
+	private ClimateSwitch climateSwitch;
+
 	/** The first tick after the start, which brings windows that are already running to their state. */
 	private boolean resuming;
 
@@ -239,6 +250,12 @@ public final class TriggerScheduler implements AutoCloseable {
 	/** Connects the messages to the phone, for the triggers that have them switched on. */
 	public synchronized void usePhone(PhoneMessages messages) {
 		this.phone = messages;
+	}
+
+	/** Connects the air conditioners; call before {@link #start()}. Without, triggers cannot switch them. */
+	public synchronized void useClimateSwitch(ClimateSwitch climate) {
+		this.climateSwitch = climate;
+		climate.addListener(this::climateEvent);
 	}
 
 	/** Plans yesterday and today, brings running windows to their state and starts the clock tick. */
@@ -338,6 +355,7 @@ public final class TriggerScheduler implements AutoCloseable {
 					// Today's actions, and those of yesterday's windows that reach into today
 					if (!LocalDate.ofInstant(a.time(), zone).isBefore(today)) {
 						plan.add(planned(w.trigger(), a, i < w.next));
+						runOnEnd(w.trigger(), a, now).ifPresent(plan::add);
 					}
 				}
 			}
@@ -641,32 +659,77 @@ public final class TriggerScheduler implements AutoCloseable {
 			}
 		}
 		// After a restart within a window the variable still has the value: no new start to report.
-		boolean resumed = resuming && action.kind().on() && hasValue(trigger.variable(), trigger.value());
+		boolean resumed = resuming && action.kind().on() && trigger.climate() == null && hasValue(trigger.variable(), trigger.value());
 		String result = set(w, action.kind().on(), kind, now);
+		if (result.equals(PENDING)) {
+			return;
+		}
 		if (action.kind().on()) {
-			if (!result.equals("ok")) {
-				if (!w.startNoted) {
-					w.startNoted = true;
-					note(w, now, "start failed: " + result + conditionValues(trigger), notStarted(w));
-					report(w, now, "ausgefallen: Einschalten fehlgeschlagen");
-				}
-			}
-			else if (!w.started || w.endNoted) {
-				// The first start, or a new one after the simulation was stopped in between
-				w.started = true;
-				w.startNoted = true;
-				w.endNoted = false;
-				if (w.slot != null) {
-					ranSlots.put(w.slot.key(), w.window.date());
-				}
-				note(w, now, "started" + conditionValues(trigger), CalendarSlots.Outcome.of(CalendarMark.NONE));
-				if (!resumed) {
-					report(w, now, "gestartet");
-				}
-			}
+			started(w, result, resumed || trigger.climate() != null, now);
 		}
 		else if (action.kind() == DayPlanner.Kind.END) {
 			noteEnd(w, now, "ended", result, null, false);
+		}
+	}
+
+	/** Notes and reports that the window was switched on, or that this failed. */
+	private void started(PlannedWindow w, String result, boolean resumed, Instant now) {
+		Trigger trigger = w.trigger();
+		if (!result.equals("ok")) {
+			if (!w.startNoted) {
+				w.startNoted = true;
+				note(w, now, "start failed: " + result + conditionValues(trigger), notStarted(w));
+				report(w, now, "ausgefallen: Einschalten fehlgeschlagen");
+			}
+		}
+		else if (!w.started || w.endNoted) {
+			// The first start, or a new one after the simulation was stopped in between
+			w.started = true;
+			w.startNoted = true;
+			w.endNoted = false;
+			if (w.slot != null) {
+				ranSlots.put(w.slot.key(), w.window.date());
+			}
+			note(w, now, "started" + conditionValues(trigger), CalendarSlots.Outcome.of(CalendarMark.NONE));
+			if (!resumed) {
+				report(w, now, "gestartet");
+			}
+		}
+	}
+
+	/** What became of a command to an air conditioner. */
+	private synchronized void climateEvent(ClimateSwitch.Event event) {
+		Instant now = clock.instant();
+		ClimateSwitch.Run run = event.run();
+		String value = event.kind() == ClimateSwitch.Kind.STARTED || event.kind() == ClimateSwitch.Kind.START_FAILED
+				? run.value() : run.endValue();
+		ClimateTarget target = run.target();
+		String device = target.room() + ": " + switch (event.kind()) {
+			case STARTED, START_FAILED -> target.describeSettings();
+			case RUN_ON -> "fan only";
+			case ENDED, END_FAILED -> "off";
+		};
+		String kind = switch (event.kind()) {
+			case STARTED, START_FAILED -> "start";
+			case RUN_ON -> "run-on";
+			case ENDED, END_FAILED -> "end";
+		};
+		boolean failed = event.kind() == ClimateSwitch.Kind.START_FAILED
+				|| event.kind() == ClimateSwitch.Kind.END_FAILED;
+		record(new ExecutedAction(now, run.triggerId(), run.triggerName(), run.variable(), value, kind,
+				failed ? "error: " + event.detail() : event.detail(), device));
+		if (event.kind() == ClimateSwitch.Kind.END_FAILED && run.notifyPhone()) {
+			phone.send(now, run.triggerName() + ": Klimagerät lässt sich nicht ausschalten, bitte prüfen");
+		}
+		if (event.kind() != ClimateSwitch.Kind.STARTED && event.kind() != ClimateSwitch.Kind.START_FAILED) {
+			return;
+		}
+		for (List<PlannedWindow> list : windows.values()) {
+			for (PlannedWindow w : list) {
+				if (w.holder().equals(run.holder()) && w.running(now) && w.aborted == null) {
+					started(w, failed ? "error: " + event.detail() : "ok", false, now);
+				}
+			}
 		}
 	}
 
@@ -882,6 +945,9 @@ public final class TriggerScheduler implements AutoCloseable {
 	 */
 	private String set(PlannedWindow w, boolean on, String kind, Instant now) {
 		Trigger trigger = w.trigger();
+		if (trigger.climate() != null) {
+			return switchClimate(w, on, kind, now);
+		}
 		String value = on ? trigger.value() : trigger.endValue();
 		VariableHolds holds = registry.holds();
 		String holder = w.holder();
@@ -918,12 +984,37 @@ public final class TriggerScheduler implements AutoCloseable {
 		}
 	}
 
+	/**
+	 * Hands the window over to the air conditioner, which also keeps the variable in step. Whether
+	 * switching on worked comes later as an event.
+	 */
+	private String switchClimate(PlannedWindow w, boolean on, String kind, Instant now) {
+		Trigger t = w.trigger();
+		if (climateSwitch == null) {
+			String result = "error: Sensibo is not configured";
+			record(t, on ? t.value() : t.endValue(), kind, result, now);
+			return result;
+		}
+		if (!on) {
+			log.info("Trigger '{}' ({}) ends the run of the air conditioner '{}'", t.id(), kind, t.climate().room());
+			climateSwitch.end(w.holder());
+			return "ok";
+		}
+		return climateSwitch.start(new ClimateSwitch.Run(w.holder(), t.id(), t.name(), t.notifyPhone(), t.climate(),
+				t.variable(), t.value(), t.endValue())) ? "ok" : PENDING;
+	}
+
 	private boolean allowed(Trigger trigger) {
 		return !trigger.onlyDuringSimulation() || simulationRunning;
 	}
 
 	private void record(Trigger trigger, String value, String kind, String result, Instant now) {
-		history.addFirst(new ExecutedAction(now, trigger.id(), trigger.name(), trigger.variable(), value, kind, result));
+		record(new ExecutedAction(now, trigger.id(), trigger.name(), trigger.variable(), value, kind, result,
+				trigger.climate() == null ? null : trigger.climate().room()));
+	}
+
+	private void record(ExecutedAction action) {
+		history.addFirst(action);
 		while (history.size() > HISTORY_SIZE) {
 			history.removeLast();
 		}
@@ -937,7 +1028,25 @@ public final class TriggerScheduler implements AutoCloseable {
 
 	private static PlannedAction planned(Trigger trigger, DayPlanner.Action action, boolean done) {
 		return new PlannedAction(action.time(), trigger.id(), trigger.name(), trigger.variable(),
-				action.kind().on() ? trigger.value() : trigger.endValue(), action.kind().name().toLowerCase(), done);
+				action.kind().on() ? trigger.value() : trigger.endValue(), action.kind().name().toLowerCase(), done,
+				device(trigger, action.kind().on()));
+	}
+
+	private static String device(Trigger trigger, boolean on) {
+		ClimateTarget c = trigger.climate();
+		return c == null ? null
+				: c.room() + ": " + (on ? c.describeSettings() : c.runOnMinutes() > 0 ? "fan only" : "off");
+	}
+
+	/** The end of the run-on, which follows the end of the window. */
+	private static Optional<PlannedAction> runOnEnd(Trigger trigger, DayPlanner.Action action, Instant now) {
+		ClimateTarget c = trigger.climate();
+		if (c == null || c.runOnMinutes() == 0 || action.kind() != DayPlanner.Kind.END) {
+			return Optional.empty();
+		}
+		Instant time = action.time().plus(Duration.ofMinutes(c.runOnMinutes()));
+		return Optional.of(new PlannedAction(time, trigger.id(), trigger.name(), trigger.variable(),
+				trigger.endValue(), "run-on end", !time.isAfter(now), c.room() + ": off"));
 	}
 
 }

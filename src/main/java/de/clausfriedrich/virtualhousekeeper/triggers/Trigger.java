@@ -18,7 +18,8 @@ import java.util.stream.Collectors;
  * @param aiMayEdit            the AI may later change times and values over MCP (stored only for now)
  * @param onlyDuringSimulation fires only while the presence simulation is running
  * @param weekdays             days on which the window starts; not empty
- * @param variable             key of the target variable
+ * @param variable             key of the target variable, {@code null} if the trigger switches only an
+ *                             air conditioner; with both, the variable follows the device
  * @param value                value at the start of the window and of every on phase
  * @param endValue             value at the end of the window and during pauses
  * @param start                start of the window
@@ -37,11 +38,13 @@ import java.util.stream.Collectors;
  * @param temperatureDuration  adjusts the length of the entries planned at 18:00 to the temperature,
  *                             only for calendar triggers; {@code null} for the normal duration
  * @param notifyPhone          reports to the phone when the trigger starts, does not start or stops early
+ * @param climate              the air conditioner it switches, {@code null} for none
  */
 public record Trigger(String id, String name, boolean active, boolean aiMayEdit, boolean onlyDuringSimulation,
 		Set<DayOfWeek> weekdays, String variable, String value, String endValue, TimePoint start, TimePoint end,
 		Pauses pauses, List<Condition> conditions, boolean calendar, boolean onOverview,
-		CalendarSymbol symbol, TemperatureDuration temperatureDuration, boolean notifyPhone) {
+		CalendarSymbol symbol, TemperatureDuration temperatureDuration, boolean notifyPhone,
+		ClimateTarget climate) {
 
 	private static final Pattern ID = Pattern.compile("[a-z0-9]+(-[a-z0-9]+)*");
 
@@ -68,16 +71,35 @@ public record Trigger(String id, String name, boolean active, boolean aiMayEdit,
 		}
 		weekdays = Set.copyOf(EnumSet.copyOf(weekdays));
 		if (variable == null || variable.isBlank()) {
-			throw new IllegalArgumentException("A target variable is required.");
+			if (climate == null) {
+				throw new IllegalArgumentException("A target variable is required.");
+			}
+			variable = null;
+			value = null;
+			endValue = null;
 		}
-		Objects.requireNonNull(value, "value");
-		Objects.requireNonNull(endValue, "endValue");
+		else {
+			Objects.requireNonNull(value, "value");
+			Objects.requireNonNull(endValue, "endValue");
+		}
+		if (climate != null && pauses != null) {
+			throw new IllegalArgumentException("Random pauses are not possible with an air conditioner.");
+		}
 		Objects.requireNonNull(start, "start");
 		Objects.requireNonNull(end, "end");
 		if (start.duration()) {
 			throw new IllegalArgumentException("Only the end can be a duration.");
 		}
 		conditions = conditions == null ? List.of() : List.copyOf(conditions);
+	}
+
+	/** A trigger that switches no air conditioner. */
+	public Trigger(String id, String name, boolean active, boolean aiMayEdit, boolean onlyDuringSimulation,
+			Set<DayOfWeek> weekdays, String variable, String value, String endValue, TimePoint start, TimePoint end,
+			Pauses pauses, List<Condition> conditions, boolean calendar, boolean onOverview, CalendarSymbol symbol,
+			TemperatureDuration temperatureDuration, boolean notifyPhone) {
+		this(id, name, active, aiMayEdit, onlyDuringSimulation, weekdays, variable, value, endValue, start, end, pauses,
+				conditions, calendar, onOverview, symbol, temperatureDuration, notifyPhone, null);
 	}
 
 	/** A trigger without messages to the phone. */
@@ -124,13 +146,14 @@ public record Trigger(String id, String name, boolean active, boolean aiMayEdit,
 	/** The same trigger with other start and end, e.g. the times of a calendar entry. */
 	public Trigger withTimes(TimePoint newStart, TimePoint newEnd, Set<DayOfWeek> newWeekdays) {
 		return new Trigger(id, name, active, aiMayEdit, onlyDuringSimulation, newWeekdays, variable, value, endValue,
-				newStart, newEnd, pauses, conditions, calendar, onOverview, symbol, temperatureDuration, notifyPhone);
+				newStart, newEnd, pauses, conditions, calendar, onOverview, symbol, temperatureDuration, notifyPhone,
+				climate);
 	}
 
 	/** The same trigger switched active or inactive. */
 	public Trigger withActive(boolean newActive) {
 		return new Trigger(id, name, newActive, aiMayEdit, onlyDuringSimulation, weekdays, variable, value, endValue,
-				start, end, pauses, conditions, calendar, onOverview, symbol, temperatureDuration, notifyPhone);
+				start, end, pauses, conditions, calendar, onOverview, symbol, temperatureDuration, notifyPhone, climate);
 	}
 
 	/** The title of its calendar entries, e.g. {@code 💧 BEW Kreis 1} or {@code TR: BEW Kreis 1}. */

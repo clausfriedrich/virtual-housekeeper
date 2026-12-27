@@ -142,4 +142,19 @@ class TriggerRepositoryTest {
 		assertEquals(List.of("light", "light"), changed);
 	}
 
+	@Test
+	void keepsTheAirConditioner() {
+		ClimateTarget target = new ClimateTarget("a", "Bad", "cool", new java.math.BigDecimal("24"), "auto", 15);
+		Trigger t = trigger("ac", "light.living", "true", "", null);
+		for (String variable : new String[] { null, "light.living" }) {
+			Trigger saved = triggers.save(new Trigger(t.id(), t.name(), true, false, false, t.weekdays(), variable, "true",
+					"", t.start(), t.end(), null, List.of(), false, false, null, null, false, target));
+			assertEquals(variable, saved.variable());
+			assertEquals(saved, TriggerRepository.open(dataDir, registry).get("ac").orElseThrow());
+		}
+		assertThrows(IllegalArgumentException.class,
+				() -> new Trigger(t.id(), t.name(), true, false, false, t.weekdays(), null, null, null, t.start(), t.end(),
+						new Pauses(20, 60, 5, 15), List.of(), false, false, null, null, false, target));
+	}
+
 }

@@ -9,6 +9,7 @@ import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.EnumSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
@@ -19,8 +20,11 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import de.clausfriedrich.virtualhousekeeper.VirtualHousekeeperServer.Housekeeper;
+import de.clausfriedrich.virtualhousekeeper.climate.AirConditioner;
+import de.clausfriedrich.virtualhousekeeper.climate.SensiboDevice;
 import de.clausfriedrich.virtualhousekeeper.trends.TrendService;
 import de.clausfriedrich.virtualhousekeeper.triggers.CalendarSymbol;
+import de.clausfriedrich.virtualhousekeeper.triggers.ClimateTarget;
 import de.clausfriedrich.virtualhousekeeper.triggers.Condition;
 import de.clausfriedrich.virtualhousekeeper.triggers.Pauses;
 import de.clausfriedrich.virtualhousekeeper.triggers.TemperatureDuration;
@@ -54,19 +58,22 @@ class TriggersServlet extends HttpServlet {
 			String endDuration, String endRandom, boolean pauses, String minOn, String maxOn, String minPause, String maxPause,
 			String conditions, boolean calendar, boolean onOverview, String symbol,
 			boolean byTemperature, String tempBase, String tempPercent, String tempMin, String tempMax,
-			boolean notifyPhone) {
+			boolean notifyPhone, boolean ccu, boolean sensibo, String device, String mode, String fanLevel,
+			String temperature, boolean runOn, String runOnMinutes) {
 
 		static Form empty() {
 			return new Form("", "", true, false, true, EnumSet.allOf(DayOfWeek.class), "", "true", "", "sunset",
 					"", "0", "0", "time", "22:30", "0", "60", "0", false, "20", "60", "5", "15", "", false, false, "",
-					false, "20", "5", "", "", false);
+					false, "20", "5", "", "", false, true, false, "", "", "", "", false, "15");
 		}
 
 		static Form of(Trigger t) {
 			Pauses p = t.pauses();
 			TemperatureDuration d = t.temperatureDuration();
+			ClimateTarget c = t.climate();
 			return new Form(t.id(), t.name(), t.active(), t.aiMayEdit(), t.onlyDuringSimulation(), t.weekdays(),
-					t.variable(), t.value(), t.endValue(), kind(t.start()), time(t.start()),
+					t.variable() == null ? "" : t.variable(), t.variable() == null ? "true" : t.value(),
+					t.variable() == null ? "" : t.endValue(), kind(t.start()), time(t.start()),
 					Integer.toString(t.start().offsetMinutes()), Integer.toString(t.start().randomMinutes()),
 					kind(t.end()), time(t.end()), t.end().duration() ? "0" : text(t.end().offsetMinutes()),
 					t.end().duration() ? text(t.end().offsetMinutes()) : "60", text(t.end().randomMinutes()), p != null, p == null ? "20" : text(p.minOnMinutes()),
@@ -76,7 +83,11 @@ class TriggersServlet extends HttpServlet {
 					t.onOverview(), t.symbol() == null ? "" : t.symbol().name(), d != null,
 					d == null ? "20" : d.baseC().toPlainString(), d == null ? "5" : d.percentPerDegree().toPlainString(),
 					d == null ? "" : text(d.minMinutes()), d == null ? "" : text(d.maxMinutes()),
-					t.notifyPhone());
+					t.notifyPhone(), t.variable() != null, c != null, c == null ? "" : c.deviceId(),
+					c == null ? "" : c.mode(), c == null || c.fanLevel() == null ? "" : c.fanLevel(),
+					c == null || c.temperature() == null ? "" : c.temperature().toPlainString(),
+					c != null && c.runOnMinutes() > 0,
+					c == null || c.runOnMinutes() == 0 ? "15" : text(c.runOnMinutes()));
 		}
 
 		static Form of(HttpServletRequest r) {
@@ -95,7 +106,11 @@ class TriggersServlet extends HttpServlet {
 							p(r, "hcStatistic"), p(r, "hcHours"), p(r, "hcOperator"), p(r, "hcValue")),
 					r.getParameter("calendar") != null, r.getParameter("onOverview") != null,
 					p(r, "symbol"), r.getParameter("byTemperature") != null, p(r, "tempBase"), p(r, "tempPercent"),
-					p(r, "tempMin"), p(r, "tempMax"), r.getParameter("notifyPhone") != null);
+					p(r, "tempMin"), p(r, "tempMax"), r.getParameter("notifyPhone") != null,
+					// Without the marker the form had no choice of the target: the CCU
+					r.getParameter("targets") == null || r.getParameter("targetCcu") != null,
+					r.getParameter("targetSensibo") != null, p(r, "acDevice"), p(r, "acMode"), p(r, "acFanLevel"),
+					p(r, "acTemperature"), "runOn".equals(p(r, "acEnd")), p(r, "acRunOn"));
 		}
 
 		/**
@@ -128,16 +143,73 @@ class TriggersServlet extends HttpServlet {
 			return s.matches(".*[A-Za-z]") ? s : s + "h";
 		}
 
-		Trigger toTrigger(String newId) {
+		/** @param devices the known air conditioners, empty if Sensibo cannot be read right now */
+		Trigger toTrigger(String newId, List<AirConditioner> devices, ClimateTarget before) {
+			if (!ccu && !sensibo) {
+				throw new IllegalArgumentException("Choose at least one target.");
+			}
 			return new Trigger(id.isBlank() ? newId : id, name, active, aiMayEdit, onlyDuringSimulation, weekdays,
-					variable, value, endValue, timePoint("start", startKind, startTime, startOffset, startRandom),
+					ccu ? variable : null, value, endValue, timePoint("start", startKind, startTime, startOffset, startRandom),
 					timePoint("end", endKind, endTime, "duration".equals(endKind) ? endDuration : endOffset, endRandom),
 					pauses ? new Pauses(number("shortest on phase", minOn), number("longest on phase", maxOn),
 							number("shortest pause", minPause), number("longest pause", maxPause)) : null,
 					Condition.parseLines(conditions), calendar, onOverview, CalendarSymbol.parse(symbol),
 					byTemperature ? new TemperatureDuration(decimal("base temperature", tempBase),
 							decimal("percentage per degree", tempPercent), number("shortest duration", tempMin),
-							number("longest duration", tempMax)) : null, notifyPhone);
+							number("longest duration", tempMax)) : null, notifyPhone,
+					sensibo ? climate(devices, before) : null);
+		}
+
+		/** The settings, checked against what the device offers, as far as Sensibo says it. */
+		private ClimateTarget climate(List<AirConditioner> devices, ClimateTarget before) {
+			AirConditioner d = devices.stream().filter(a -> a.id().equals(device)).findFirst().orElse(null);
+			String temp = temperature.strip();
+			ClimateTarget target = new ClimateTarget(device,
+					d != null ? d.name() : before != null && before.deviceId().equals(device) ? before.room() : null, mode,
+					temp.isEmpty() ? null : decimal("target temperature", temp), fanLevel,
+					runOn ? number("run-on time", runOnMinutes) : 0);
+			if (runOn && target.runOnMinutes() == 0) {
+				throw new IllegalArgumentException("The run-on time must be between 1 and "
+						+ ClimateTarget.MAX_RUN_ON_MINUTES + " minutes.");
+			}
+			if (d == null) {
+				if (target.equals(before)) {
+					return target;
+				}
+				throw new IllegalArgumentException(devices.isEmpty()
+						? "Sensibo is not readable right now, so the air conditioner cannot be checked. Try again later."
+						: "This air conditioner is not in the Sensibo account.");
+			}
+			if (d.device().modes().isEmpty()) {
+				throw new IllegalArgumentException("Sensibo does not say what '" + d.name() + "' offers.");
+			}
+			SensiboDevice.Mode offered = d.device().modes().get(mode);
+			if (offered == null) {
+				throw new IllegalArgumentException("'" + d.name() + "' offers these modes: "
+						+ String.join(", ", d.device().modes().keySet()) + ".");
+			}
+			if (offered.temperatures().isEmpty()) {
+				target = new ClimateTarget(target.deviceId(), target.room(), target.mode(), null, target.fanLevel(),
+						target.runOnMinutes());
+			}
+			else if (target.temperature() == null || offered.temperatures()
+				.stream()
+				.noneMatch(t -> BigDecimal.valueOf(t).compareTo(new BigDecimal(temp.replace(',', '.'))) == 0)) {
+				throw new IllegalArgumentException("'" + d.name() + "' offers these target temperatures in mode " + mode
+						+ ": " + range(offered.temperatures()) + ".");
+			}
+			if (offered.fanLevels().isEmpty()) {
+				target = new ClimateTarget(target.deviceId(), target.room(), target.mode(), target.temperature(), null,
+						target.runOnMinutes());
+			}
+			else if (!offered.fanLevels().contains(fanLevel)) {
+				throw new IllegalArgumentException("'" + d.name() + "' offers these fan levels in mode " + mode + ": "
+						+ String.join(", ", offered.fanLevels()) + ".");
+			}
+			if (runOn && !d.device().modes().containsKey(ClimateTarget.FAN)) {
+				throw new IllegalArgumentException("'" + d.name() + "' has no fan-only mode, so it cannot run on.");
+			}
+			return target;
 		}
 
 		/** A decimal number, with point or comma. */
@@ -238,7 +310,9 @@ class TriggersServlet extends HttpServlet {
 				housekeeper.triggers().delete(form.id());
 			}
 			else {
-				housekeeper.triggers().save(form.toTrigger(housekeeper.triggers().newId(form.name())));
+				housekeeper.triggers()
+					.save(form.toTrigger(housekeeper.triggers().newId(form.name()), devices(),
+							housekeeper.triggers().get(form.id()).map(Trigger::climate).orElse(null)));
 			}
 		}
 		catch (IllegalArgumentException e) {
@@ -279,11 +353,11 @@ class TriggersServlet extends HttpServlet {
 		StringBuilder rows = new StringBuilder();
 		for (Trigger t : housekeeper.triggers().list()) {
 			rows.append("""
-					<tr><td>%s<a href="%s?edit=%s">%s</a>%s</td><td>%s</td><td>%s</td><td>%s → %s</td><td>%s</td>\
+					<tr><td>%s<a href="%s?edit=%s">%s</a>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td>\
 					<td>%s</td><td>%s</td><td>%s</td></tr>
 					""".formatted(Html.dot(t.active() ? "ok" : "off"), PATH, Html.escape(t.id()), Html.escape(t.name()),
 					t.active() ? "" : " <span class=\"muted\">(inactive)</span>", Html.escape(t.describeWeekdays()),
-					Html.escape(t.variable()), Html.escape(t.value()), Html.escape(t.endValue()),
+					targets(t), t.variable() == null ? "" : Html.escape(t.value()) + " → " + Html.escape(t.endValue()),
 					Html.escape(t.start().describe()), Html.escape(t.end().describe()),
 					t.pauses() == null ? "" : Html.escape(t.pauses().describe()),
 					switches(t)));
@@ -293,9 +367,31 @@ class TriggersServlet extends HttpServlet {
 		}
 		return """
 				<table>
-				<tr><th>Trigger</th><th>Days</th><th>Variable</th><th>Value</th><th>Start</th><th>End</th>\
+				<tr><th>Trigger</th><th>Days</th><th>Target</th><th>Value</th><th>Start</th><th>End</th>\
 				<th>Pauses</th><th>Switches</th></tr>
 				%s</table>""".formatted(rows);
+	}
+
+	private static String targets(Trigger t) {
+		List<String> parts = new ArrayList<>();
+		if (t.variable() != null) {
+			parts.add(Html.escape(t.variable()));
+		}
+		if (t.climate() != null) {
+			parts.add(Html.escape(t.climate().room() + ": " + t.climate().describeSettings() + "; at the end "
+					+ t.climate().describeEnd()));
+		}
+		return String.join("<br>", parts);
+	}
+
+	/** What an action sets: variable, air conditioner or both. */
+	private static String sets(String variable, String value, String device) {
+		String v = variable == null ? "" : Html.escape(variable) + " = " + Html.escape(value);
+		return device == null ? v : Html.escape(device) + (v.isEmpty() ? "" : "<br>" + v);
+	}
+
+	private List<AirConditioner> devices() {
+		return housekeeper.climate() == null ? List.of() : housekeeper.climate().status().devices();
 	}
 
 	private static String switches(Trigger t) {
@@ -322,7 +418,7 @@ class TriggersServlet extends HttpServlet {
 		for (TriggerScheduler.PlannedAction a : s.plan()) {
 			rows.append("<tr><td>").append(TIME.format(a.time().atZone(zone))).append("</td><td>")
 				.append(Html.escape(a.triggerName())).append("</td><td>").append(Html.escape(a.kind()))
-				.append("</td><td>").append(Html.escape(a.variable())).append(" = ").append(Html.escape(a.value()))
+				.append("</td><td>").append(sets(a.variable(), a.value(), a.device()))
 				.append("</td><td>").append(a.done() ? "done" : "planned").append("</td></tr>\n");
 		}
 		sb.append(rows.isEmpty() ? "<p class=\"muted\">Nothing planned today.</p>" : """
@@ -340,7 +436,7 @@ class TriggersServlet extends HttpServlet {
 		for (TriggerScheduler.ExecutedAction a : s.history()) {
 			rows.append("<tr><td>").append(TIME.format(a.time().atZone(zone))).append("</td><td>")
 				.append(Html.escape(a.triggerName())).append("</td><td>").append(Html.escape(a.kind()))
-				.append("</td><td>").append(Html.escape(a.variable())).append(" = ").append(Html.escape(a.value()))
+				.append("</td><td>").append(sets(a.variable(), a.value(), a.device()))
 				.append("</td><td>").append(Html.escape(a.result())).append("</td></tr>\n");
 		}
 		return rows.isEmpty() ? "<p class=\"muted\">None since the start.</p>" : """
@@ -398,12 +494,17 @@ class TriggersServlet extends HttpServlet {
 				<label class="check"><input type="checkbox" name="aiMayEdit"%s> \
 				The AI may edit times and values (stored for later; no MCP tool edits triggers yet)</label>
 				<fieldset><legend>Weekdays (the day the window starts)</legend><div class="row">%s</div></fieldset>
-				<div class="row">
+				%s
+				<fieldset class="target-ccu"><legend>Variable</legend><div class="row">
 				<label>Variable<select name="variable">%s</select></label>
 				<label>Value<input name="value" value="%s"></label>
 				<label>End value<input name="endValue" value="%s" placeholder="boolean: opposite of the value">\
 				</label>
 				</div>
+				<p class="muted target-sensibo">With both targets the variable follows the air conditioner: it gets the \
+				value once Sensibo has switched the device on, and the end value when the run-on starts or the device is \
+				off, also if it was switched off by hand.</p></fieldset>
+				%s
 				%s
 				%s
 				<fieldset><legend>Random pauses</legend>
@@ -442,14 +543,114 @@ class TriggersServlet extends HttpServlet {
 				Html.escape(f.id()), Html.escape(f.name()), Html.checked(f.active()),
 				Html.checked(f.onlyDuringSimulation()), Html.checked(f.calendar()), symbolOptions(f.symbol()), Html.checked(f.onOverview()),
 				Html.checked(f.notifyPhone()), Html.checked(f.aiMayEdit()), days,
-				variables,
+				climateFields(f), variables,
 				Html.escape(f.value()), Html.escape(f.endValue()),
 				timeFields("start", "Start", f.startKind(), f.startTime(), f.startOffset(), null, f.startRandom()),
 				timeFields("end", "End", f.endKind(), f.endTime(), f.endOffset(), f.endDuration(), f.endRandom()),
-				Html.checked(f.pauses()), Html.escape(f.minOn()), Html.escape(f.maxOn()), Html.escape(f.minPause()),
+				climateEnd(f), Html.checked(f.pauses()), Html.escape(f.minOn()), Html.escape(f.maxOn()), Html.escape(f.minPause()),
 				Html.escape(f.maxPause()), Html.escape(f.conditions()), historianCondition(f.conditions()),
 				Html.checked(f.byTemperature()), Html.escape(f.tempBase()), Html.escape(f.tempPercent()),
 				Html.escape(f.tempMin()), Html.escape(f.tempMax()), delete);
+	}
+
+	private boolean sensiboShown(Form f) {
+		return f.sensibo() || housekeeper.climate() != null && housekeeper.climate().status().configured();
+	}
+
+	/** The choice of the targets and the settings of the air conditioner; nothing without Sensibo. */
+	private String climateFields(Form f) {
+		if (!sensiboShown(f)) {
+			return "";
+		}
+		List<AirConditioner> devices = devices();
+		StringBuilder options = new StringBuilder();
+		StringBuilder offers = new StringBuilder();
+		Set<String> modes = new LinkedHashSet<>();
+		Set<String> fanLevels = new LinkedHashSet<>();
+		for (AirConditioner d : devices) {
+			options.append(option(d.id(), d.name(), f.device()));
+			d.device().modes().forEach((mode, offered) -> {
+				modes.add(mode);
+				fanLevels.addAll(offered.fanLevels());
+				offers.append("<tr><td>").append(Html.escape(d.name())).append("</td><td>").append(Html.escape(mode))
+					.append("</td><td>").append(Html.escape(range(offered.temperatures()))).append("</td><td>")
+					.append(Html.escape(String.join(", ", offered.fanLevels()))).append("</td></tr>");
+			});
+		}
+		if (!f.device().isEmpty() && devices.stream().noneMatch(d -> d.id().equals(f.device()))) {
+			String room = housekeeper.triggers()
+				.get(f.id())
+				.map(Trigger::climate)
+				.map(ClimateTarget::room)
+				.orElse(f.device());
+			options.append(option(f.device(), room, f.device()));
+		}
+		addIfMissing(modes, f.mode());
+		addIfMissing(fanLevels, f.fanLevel());
+		return """
+				<input type="hidden" name="targets" value="1">
+				<fieldset><legend>Targets (one or both)</legend><div class="segments">
+				<label><input type="checkbox" name="targetCcu"%s>CCU</label>
+				<label><input type="checkbox" name="targetSensibo"%s>Sensibo</label>
+				</div></fieldset>
+				<fieldset class="target-sensibo"><legend>Air conditioner</legend>
+				%s<div class="row">
+				<label>Device<select name="acDevice">%s</select></label>
+				<label>Mode<select name="acMode">%s</select></label>
+				<label>Fan level<select name="acFanLevel">%s</select></label>
+				<label>Target temperature (°C)<input name="acTemperature" value="%s" inputmode="decimal"></label>
+				</div>
+				%s</fieldset>
+				""".formatted(Html.checked(f.ccu()), Html.checked(f.sensibo()),
+				devices.isEmpty() ? "<p class=\"warning\">Sensibo is not readable right now.</p>\n" : "", options,
+				options(modes, f.mode()), options(fanLevels, f.fanLevel()), Html.escape(f.temperature()),
+				offers.isEmpty() ? "" : """
+						<details><summary>▸ What your devices offer</summary><div class="scroll"><table>\
+						<tr><th>Device</th><th>Mode</th><th>Temperatures</th><th>Fan levels</th></tr>%s</table></div></details>
+						""".formatted(offers));
+	}
+
+	private String climateEnd(Form f) {
+		if (!sensiboShown(f)) {
+			return "";
+		}
+		return """
+				<fieldset class="target-sensibo"><legend>Air conditioner at the end</legend><div class="segments">
+				<label><input type="radio" name="acEnd" value="off"%s>Switch off</label>
+				<label><input type="radio" name="acEnd" value="runOn"%s>Run on</label>
+				</div>
+				<div class="run-on"><label>Run-on time (min)<input name="acRunOn" value="%s" inputmode="numeric"></label>
+				<p class="muted">The device runs on in fan-only mode for this time and is then switched off. The run-on \
+				does not count as running time: the variable gets its end value when the run-on starts.</p></div></fieldset>
+				""".formatted(Html.checked(!f.runOn()), Html.checked(f.runOn()), Html.escape(f.runOnMinutes()));
+	}
+
+	private static void addIfMissing(Set<String> values, String value) {
+		if (!value.isEmpty()) {
+			values.add(value);
+		}
+	}
+
+	private static String options(Set<String> values, String selected) {
+		StringBuilder options = new StringBuilder();
+		values.forEach(v -> options.append(option(v, v, selected)));
+		return options.toString();
+	}
+
+	private static String option(String value, String label, String selected) {
+		return "<option value=\"" + Html.escape(value) + "\"" + (value.equals(selected) ? " selected" : "") + ">"
+				+ Html.escape(label) + "</option>";
+	}
+
+	/** E.g. {@code 16 to 30}, or all values if there are gaps. */
+	private static String range(List<Integer> values) {
+		if (values.isEmpty()) {
+			return "–";
+		}
+		int first = values.getFirst();
+		int last = values.getLast();
+		return values.size() > 2 && last - first == values.size() - 1 ? first + " to " + last
+				: String.join(", ", values.stream().map(String::valueOf).toList());
 	}
 
 	private static String symbolOptions(String selected) {
@@ -472,7 +673,7 @@ class TriggersServlet extends HttpServlet {
 		TrendService.DataPoints points = HistorianDataPoints.of(housekeeper.trends());
 		StringBuilder names = new StringBuilder();
 		Matcher m = HISTORIAN_ID.matcher(conditions);
-		Set<Long> seen = new java.util.LinkedHashSet<>();
+		Set<Long> seen = new LinkedHashSet<>();
 		while (m.find()) {
 			try {
 				seen.add(Long.parseLong(m.group(1)));

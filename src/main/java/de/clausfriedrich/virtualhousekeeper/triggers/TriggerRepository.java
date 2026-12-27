@@ -73,16 +73,8 @@ public final class TriggerRepository {
 	 * @throws IllegalArgumentException with a message for the admin if the trigger does not fit
 	 */
 	public Trigger check(Trigger trigger) {
-		Variable variable = registry.get(trigger.variable())
-			.orElseThrow(() -> new IllegalArgumentException("Unknown variable '" + trigger.variable() + "'."));
-		VariableDefinition d = variable.definition();
-		if (!d.writable()) {
-			throw new IllegalArgumentException("Variable '" + d.key() + "' is read-only.");
-		}
-		String blocked = Variables.blockedTarget(d.key());
-		if (blocked != null) {
-			throw new IllegalArgumentException(blocked);
-		}
+		// Without a variable the trigger switches only an air conditioner
+		VariableDefinition d = trigger.variable() == null ? null : target(trigger.variable());
 		if (trigger.calendar() && trigger.conditions()
 			.stream()
 			.noneMatch(c -> c.variable() != null && c.operator() == Condition.Operator.ON)) {
@@ -92,18 +84,36 @@ public final class TriggerRepository {
 		if (trigger.temperatureDuration() != null && !trigger.calendar()) {
 			throw new IllegalArgumentException("Only a calendar trigger can adjust its duration to the temperature.");
 		}
-		String value = normalize(d, "value", trigger.value());
+		String value = d == null ? null : normalize(d, "value", trigger.value());
 		String endValue;
-		if (trigger.endValue().isBlank() && d.type() == VariableType.BOOLEAN) {
+		if (d == null) {
+			endValue = null;
+		}
+		else if (trigger.endValue().isBlank() && d.type() == VariableType.BOOLEAN) {
 			endValue = Boolean.toString(!Boolean.parseBoolean(value));
 		}
 		else {
 			endValue = normalize(d, "end value", trigger.endValue());
 		}
 		return new Trigger(trigger.id(), trigger.name(), trigger.active(), trigger.aiMayEdit(),
-				trigger.onlyDuringSimulation(), trigger.weekdays(), d.key(), value, endValue, trigger.start(),
+				trigger.onlyDuringSimulation(), trigger.weekdays(), d == null ? null : d.key(), value, endValue, trigger.start(),
 				trigger.end(), trigger.pauses(), checkConditions(trigger.conditions()), trigger.calendar(),
-				trigger.onOverview(), trigger.symbol(), trigger.temperatureDuration(), trigger.notifyPhone());
+				trigger.onOverview(), trigger.symbol(), trigger.temperatureDuration(), trigger.notifyPhone(),
+				trigger.climate());
+	}
+
+	private VariableDefinition target(String key) {
+		Variable variable = registry.get(key)
+			.orElseThrow(() -> new IllegalArgumentException("Unknown variable '" + key + "'."));
+		VariableDefinition d = variable.definition();
+		if (!d.writable()) {
+			throw new IllegalArgumentException("Variable '" + d.key() + "' is read-only.");
+		}
+		String blocked = Variables.blockedTarget(d.key());
+		if (blocked != null) {
+			throw new IllegalArgumentException(blocked);
+		}
+		return d;
 	}
 
 	/**

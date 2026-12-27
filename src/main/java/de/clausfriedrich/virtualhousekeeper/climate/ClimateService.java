@@ -18,8 +18,8 @@ import de.clausfriedrich.virtualhousekeeper.triggers.Condition;
 import de.clausfriedrich.virtualhousekeeper.triggers.ConditionValues;
 
 /**
- * Keeps the state of the air conditioners from Sensibo, read every {@link #FETCH}; it never switches
- * them. It also gives the values of the climate conditions of the triggers, e.g.
+ * Keeps the state of the air conditioners from Sensibo, read every {@link #FETCH}, and
+ * soon after the housekeeper has switched one ({@link ClimateRuns}). It also gives the values of the climate conditions of the triggers, e.g.
  * {@code climate:Wohnzimmer temp > 26}.
  * <p>
  * After an error the last state counts for up to {@link #MAX_AGE}. Then, and for a device that is
@@ -51,6 +51,12 @@ public final class ClimateService implements ConditionValues.Climate, AutoClosea
 	private volatile Status last;
 
 	private Instant nextFetch;
+
+	/** Whether Sensibo itself asked to wait until {@link #nextFetch}. */
+	private boolean askedToWait;
+
+	/** An additional reading, {@code null} for none. */
+	private volatile Instant refreshAt;
 
 	private ScheduledExecutorService executor;
 
@@ -84,10 +90,16 @@ public final class ClimateService implements ConditionValues.Climate, AutoClosea
 	/** Reads the devices if it is time. Runs in one thread only. */
 	void tick() {
 		Instant now = clock.instant();
-		if (source == null || nextFetch != null && now.isBefore(nextFetch)) {
+		Instant refresh = refreshAt;
+		boolean refreshDue = refresh != null && !now.isBefore(refresh);
+		if (source == null || nextFetch != null && now.isBefore(nextFetch) && (!refreshDue || askedToWait)) {
 			return;
 		}
+		if (refreshDue) {
+			refreshAt = null;
+		}
 		Duration wait = FETCH;
+		askedToWait = false;
 		Status before = last;
 		try {
 			List<AirConditioner> devices = source.get();
@@ -104,9 +116,15 @@ public final class ClimateService implements ConditionValues.Climate, AutoClosea
 			last = new Status(true, before.devices(), before.lastSuccess(), message);
 			if (e instanceof SensiboException s && s.retryAfter() != null && s.retryAfter().compareTo(wait) > 0) {
 				wait = s.retryAfter();
+				askedToWait = true;
 			}
 		}
 		nextFetch = now.plus(wait);
+	}
+
+	/** Reads the devices again at this time, unless Sensibo asked to wait longer. */
+	void refreshAt(Instant time) {
+		refreshAt = time;
 	}
 
 	public Status status() {

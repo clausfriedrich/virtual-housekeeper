@@ -88,9 +88,25 @@ final class TriggerStore {
 				m.put("symbol", t.symbol().name().toLowerCase(Locale.ROOT));
 			}
 			m.put("weekdays", EnumSet.copyOf(t.weekdays()).stream().map(d -> d.name().toLowerCase(Locale.ROOT)).toList());
-			m.put("variable", t.variable());
-			m.put("value", t.value());
-			m.put("endValue", t.endValue());
+			if (t.variable() != null) {
+				m.put("variable", t.variable());
+				m.put("value", t.value());
+				m.put("endValue", t.endValue());
+			}
+			if (t.climate() != null) {
+				Map<String, Object> c = new LinkedHashMap<>();
+				c.put("deviceId", t.climate().deviceId());
+				c.put("room", t.climate().room());
+				c.put("mode", t.climate().mode());
+				if (t.climate().temperature() != null) {
+					c.put("temperature", t.climate().temperature().toPlainString());
+				}
+				if (t.climate().fanLevel() != null) {
+					c.put("fanLevel", t.climate().fanLevel());
+				}
+				c.put("runOnMinutes", t.climate().runOnMinutes());
+				m.put("climate", c);
+			}
 			m.put("start", timePoint(t.start()));
 			m.put("end", timePoint(t.end()));
 			if (t.pauses() != null) {
@@ -141,7 +157,17 @@ final class TriggerStore {
 				conditions(t.get("conditions")), JsonFiles.bool(t, "calendar", false, file),
 				JsonFiles.bool(t, "onOverview", false, file), CalendarSymbol.parse(JsonFiles.string(t, "symbol", file)),
 				temperatureDuration(JsonFiles.object(t, "temperatureDuration", file)),
-				JsonFiles.bool(t, "notifyPhone", false, file));
+				JsonFiles.bool(t, "notifyPhone", false, file), climate(JsonFiles.object(t, "climate", file)));
+	}
+
+	private ClimateTarget climate(Map<String, Object> c) {
+		if (c.isEmpty()) {
+			return null;
+		}
+		String temperature = JsonFiles.string(c, "temperature", file);
+		return new ClimateTarget(JsonFiles.string(c, "deviceId", file), JsonFiles.string(c, "room", file),
+				JsonFiles.string(c, "mode", file), temperature == null ? null : new BigDecimal(temperature),
+				JsonFiles.string(c, "fanLevel", file), required(c, "runOnMinutes"));
 	}
 
 	private TemperatureDuration temperatureDuration(Map<String, Object> d) {

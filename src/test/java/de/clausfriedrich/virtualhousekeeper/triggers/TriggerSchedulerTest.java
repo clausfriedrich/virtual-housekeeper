@@ -121,6 +121,82 @@ class TriggerSchedulerTest {
 		assertEquals(local(DAY, 13, 0), scheduler.lastTick());
 	}
 
+	/** Notes what the scheduler asks for. */
+	private static final class FakeClimate implements ClimateSwitch {
+
+		final List<String> calls = new java.util.ArrayList<>();
+
+		java.util.function.Consumer<Event> listener;
+
+		Run run;
+
+		@Override
+		public boolean start(Run newRun) {
+			run = newRun;
+			calls.add("start " + newRun.target().describeSettings());
+			return false;
+		}
+
+		@Override
+		public void end(String holder) {
+			calls.add("end " + holder);
+		}
+
+		@Override
+		public void addListener(java.util.function.Consumer<Event> newListener) {
+			listener = newListener;
+		}
+
+	}
+
+	private static Trigger climateTrigger(int runOn) {
+		return new Trigger("ac", "Kühlen", true, false, false, EnumSet.allOf(DayOfWeek.class), null, null, null,
+				DayPlannerTest.at(14, 0, 0), DayPlannerTest.at(18, 0, 0), null, List.of(), false, false, null, null, true,
+				new ClimateTarget("a", "Schlafzimmer", "cool", new java.math.BigDecimal("24"), "auto", runOn));
+	}
+
+	@Test
+	void handsAnAirConditionerOverAndReportsWhatBecameOfIt() {
+		FakeClimate climate = new FakeClimate();
+		List<String> phone = new java.util.ArrayList<>();
+		scheduler.useClimateSwitch(climate);
+		scheduler.usePhone((time, text) -> phone.add(text));
+		triggers.save(climateTrigger(15));
+		scheduler.tick();
+		assertEquals(List.of("Schlafzimmer: cool, 24 °, fan auto", "Schlafzimmer: fan only", "Schlafzimmer: off"),
+				scheduler.status().plan().stream().map(TriggerScheduler.PlannedAction::device).toList());
+		assertEquals(local(DAY, 18, 15), scheduler.status().plan().getLast().time());
+
+		at(14, 0);
+		assertEquals(List.of("start cool, 24 °, fan auto"), climate.calls);
+		assertTrue(phone.isEmpty(), "not known yet");
+		climate.listener.accept(new ClimateSwitch.Event(climate.run, ClimateSwitch.Kind.STARTED, "ok"));
+		assertEquals(List.of("Kühlen gestartet"), phone);
+		assertEquals("ok", scheduler.status().history().getFirst().result());
+		at(16, 0);
+		at(18, 0);
+		assertEquals(List.of("start cool, 24 °, fan auto", "end trigger ac"), climate.calls);
+		climate.listener.accept(new ClimateSwitch.Event(climate.run, ClimateSwitch.Kind.END_FAILED, "offline"));
+		assertEquals("Kühlen: Klimagerät lässt sich nicht ausschalten, bitte prüfen", phone.getLast());
+	}
+
+	@Test
+	void deletingATriggerEndsItsAirConditioner() {
+		FakeClimate climate = new FakeClimate();
+		scheduler.useClimateSwitch(climate);
+		triggers.save(climateTrigger(0));
+		at(14, 0);
+		triggers.delete("ac");
+		assertEquals("end trigger ac", climate.calls.getLast());
+	}
+
+	@Test
+	void withoutSensiboTheTriggerFails() {
+		triggers.save(climateTrigger(0));
+		at(14, 0);
+		assertEquals("error: Sensibo is not configured", scheduler.status().history().getFirst().result());
+	}
+
 	@Test
 	void switchesAtStartAndEnd() {
 		triggers.save(window(18, 22, false));

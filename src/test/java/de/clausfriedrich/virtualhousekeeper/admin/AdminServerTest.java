@@ -44,6 +44,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 import de.clausfriedrich.virtualhousekeeper.climate.AirConditioner;
 import de.clausfriedrich.virtualhousekeeper.climate.ClimateService;
+import de.clausfriedrich.virtualhousekeeper.climate.SensiboDevice;
 import de.clausfriedrich.virtualhousekeeper.VirtualHousekeeperServer.Housekeeper;
 import de.clausfriedrich.virtualhousekeeper.astro.Location;
 import de.clausfriedrich.virtualhousekeeper.events.EventLog;
@@ -183,7 +184,10 @@ class AdminServerTest {
 		ZoneId zone = ZONE;
 		ClimateService climate = new ClimateService(() -> List.of(
 				new AirConditioner("a", "Büro <1>", true, true, "cool", new BigDecimal("22"), "C", "auto",
-						new BigDecimal("24.5"), new BigDecimal("48")),
+						new BigDecimal("24.5"), new BigDecimal("48"),
+						new SensiboDevice(Map.of(), Map.of(
+								"cool", new SensiboDevice.Mode(List.of(18, 19, 20), List.of("low", "auto"), Map.of()),
+								"fan", new SensiboDevice.Mode(List.of(), List.of("low"), Map.of())))),
 				new AirConditioner("b", "Bad", false, true, null, null, null, null, null, null)), Clock.systemUTC());
 		climate.start();
 		while (climate.status().lastSuccess() == null) {
@@ -820,6 +824,41 @@ class AdminServerTest {
 		HttpResponse<String> deleted = post(client, httpsBase + "/triggers", "action=delete&id=terrace-evening");
 		assertEquals(303, deleted.statusCode());
 		assertFalse(get(client, httpsBase + "/triggers").body().contains("Terrace evening"));
+	}
+
+	@Test
+	void aTriggerCanSwitchAnAirConditioner() throws Exception {
+		HttpClient client = browser();
+		login(client, USER, PASSWORD);
+		String url = httpsBase + "/triggers";
+		String page = get(client, url).body();
+		assertTrue(page.contains("<td>cool</td><td>18 to 20</td><td>low, auto</td>"), page);
+		String form = "action=save&id=&name=Cool+office&active=on&day%3AMONDAY=on&targets=1&variable=presence.away"
+				+ "&value=true&endValue=&startKind=time&startTime=14%3A00&endKind=time&endTime=18%3A00";
+		String cool = "&targetSensibo=on&acDevice=a&acMode=cool&acFanLevel=auto&acTemperature=19&acEnd=runOn&acRunOn=15";
+
+		assertTrue(post(client, url, form).body().contains("Choose at least one target."));
+		String hot = post(client, url, form + cool.replace("=19", "=25")).body();
+		assertTrue(hot.contains("offers these target temperatures in mode cool: 18 to 20."), hot);
+		assertTrue(hot.contains("name=\"acTemperature\" value=\"25\""), "the form keeps what was entered");
+		assertTrue(post(client, url, form + cool.replace("=cool", "=fan")).body().contains("offers these fan levels"));
+		assertTrue(post(client, url, form + cool.replace("acRunOn=15", "acRunOn=0")).body().contains("run-on time must"));
+		assertEquals(400, post(client, url, form + cool + "&pauses=on&minOn=20&maxOn=60&minPause=5&maxPause=15")
+			.statusCode());
+
+		HttpResponse<String> saved = post(client, url, form + cool);
+		assertEquals(303, saved.statusCode(), saved.body());
+		assertTrue(get(client, url).body()
+			.contains("<td>Büro &lt;1&gt;: cool, 19 °, fan auto; at the end fan only for 15 min, then off</td><td></td>"));
+		String edit = get(client, url + "?edit=cool-office").body();
+		assertTrue(edit.contains("name=\"targetCcu\">CCU"), edit);
+		assertTrue(edit.contains("name=\"targetSensibo\" checked>Sensibo"), edit);
+		assertTrue(edit.contains("name=\"acRunOn\" value=\"15\""), edit);
+
+		saved = post(client, url, form.replace("id=&", "id=cool-office&") + cool + "&targetCcu=on");
+		assertEquals(303, saved.statusCode(), saved.body());
+		assertTrue(get(client, url).body().contains("<td>presence.away<br>Büro"));
+		post(client, url, "action=delete&id=cool-office");
 	}
 
 	@Test
