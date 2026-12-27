@@ -134,7 +134,7 @@ Environment variables only, so that no addresses or keys end up in the repositor
 | `MAIL_MAX_ATTACHMENT_MB` | no | Largest attachment handed out in MB, default `5` |
 | `PUSHOVER_TOKEN`, `PUSHOVER_USER` | for messages to the phone | API token of the Pushover application and user key. Both or neither; without them no messages are sent. See [docs/en/phone-messages.md](docs/en/phone-messages.md) |
 | `OMADA_URL` | no | Address of the Omada controller for the presence detection, e.g. `https://omada.example`. Without it no phones are looked for. See [docs/en/presence.md](docs/en/presence.md) |
-| `OMADA_ID`, `OMADA_CLIENT_ID`, `OMADA_CLIENT_SECRET` | with `OMADA_URL` | Omada ID and an Open API application in mode "Client" with view rights |
+| `OMADA_ID`, `OMADA_CLIENT_ID`, `OMADA_CLIENT_SECRET` | with `OMADA_URL` | Omada ID and an Open API application in mode "Client" (German interface: "Endgerät") with view rights |
 | `OMADA_SITE` | if there are several sites | Name of the site |
 | `SENSIBO_API_KEY` | no | API key of the Sensibo account, for the state of the air conditioners. Read only, but the key itself gives full control of the account. Without it they are not read. See [docs/en/climate.md](docs/en/climate.md) |
 | `LOCATION_LATITUDE`, `LOCATION_LONGITUDE` | no | Location in degrees (north and east positive, decimal point) for the own sunrise and sunset calculation, the fallback for the astro data points of the CCU-Historian. Both or neither. Needed for triggers at sunrise or sunset; without it they are reported as "cannot be planned" |
@@ -326,6 +326,10 @@ The admin page **Cameras** (`/cameras`) holds everything, stored in `DATA_DIR/ca
   turns true (per visit, not per message) and is never reset; the CCU-Historian evaluates it like a
   meter reading. The cameras send no end message and repeat about every 20–40 s while a detection
   lasts, so the hold time must be longer than that.
+- A camera and category may have **several assignments**, one per variable, each with its own hold
+  time, switch time and counter; they do not affect each other. Saving the same camera, category and
+  variable again replaces the assignment. Files from older versions stay valid; versions before
+  0.20.0 do not start with a `cameras.json` that holds several assignments of one camera and category.
 - The hold time should be longer than the CCU-Historian's cycle for system variables
   (`devices.device1.sysVarDataCycle`, default 30 s), otherwise short pulses are missing in the
   history; the page warns below 60 s.

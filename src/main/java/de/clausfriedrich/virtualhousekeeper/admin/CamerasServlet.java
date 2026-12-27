@@ -27,7 +27,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 
 /**
- * {@code /cameras}: the cameras, the table camera type → category, which variable a camera and
+ * {@code /cameras}: the cameras, the table camera type → category, which variables a camera and
  * category set with which hold time, the raw log switch, and what is active right now. Every form
  * saves the whole settings; if they are invalid, nothing is saved.
  */
@@ -122,7 +122,7 @@ class CamerasServlet extends HttpServlet {
 				}
 				CameraSettings.Assignment assignment = new CameraSettings.Assignment(camera, category,
 						p(r, "variable"), hold, p(r, "counterVariable"), switchTime(p(r, "switchTime")));
-				int index = indexOf(assignments, camera, category);
+				int index = indexOf(assignments, camera, category, assignment.variable());
 				if (index >= 0) {
 					assignments.set(index, assignment);
 				}
@@ -131,14 +131,14 @@ class CamerasServlet extends HttpServlet {
 				}
 			}
 			case "setSwitchTime" -> {
-				int index = indexOf(assignments, p(r, "camera"), category(p(r, "category")));
+				int index = indexOf(assignments, p(r, "camera"), category(p(r, "category")), p(r, "variable"));
 				if (index < 0) {
 					throw new IllegalArgumentException("This assignment no longer exists.");
 				}
 				assignments.set(index, assignments.get(index).withSwitchTime(switchTime(p(r, "switchTime"))));
 			}
 			case "deleteAssignment" -> {
-				int index = indexOf(assignments, p(r, "camera"), category(p(r, "category")));
+				int index = indexOf(assignments, p(r, "camera"), category(p(r, "category")), p(r, "variable"));
 				if (index >= 0) {
 					assignments.remove(index);
 				}
@@ -156,9 +156,11 @@ class CamerasServlet extends HttpServlet {
 		return name;
 	}
 
-	private static int indexOf(List<CameraSettings.Assignment> list, String camera, CameraCategory category) {
+	private static int indexOf(List<CameraSettings.Assignment> list, String camera, CameraCategory category,
+			String variable) {
 		for (int i = 0; i < list.size(); i++) {
-			if (list.get(i).camera().equals(camera) && list.get(i).category() == category) {
+			CameraSettings.Assignment a = list.get(i);
+			if (a.camera().equals(camera) && a.category() == category && a.variable().equals(variable)) {
 				return i;
 			}
 		}
@@ -317,18 +319,19 @@ class CamerasServlet extends HttpServlet {
 					: v.settings().sendToCcu() ? "" : " <span class=\"muted\">(not sent to the CCU)</span>";
 			shortHold |= a.holdSeconds() < CameraSettings.DEFAULT_HOLD_SECONDS;
 			needsSun |= a.switchTime() != SwitchTime.ALWAYS;
-			String pair = "<input type=\"hidden\" name=\"camera\" value=\"" + Html.escape(a.camera())
-					+ "\"><input type=\"hidden\" name=\"category\" value=\"" + a.category() + "\">";
+			String assignment = "<input type=\"hidden\" name=\"camera\" value=\"" + Html.escape(a.camera())
+					+ "\"><input type=\"hidden\" name=\"category\" value=\"" + a.category()
+					+ "\"><input type=\"hidden\" name=\"variable\" value=\"" + Html.escape(a.variable()) + "\">";
 			rows.append("<tr><td>").append(Html.escape(a.camera())).append("</td><td>").append(a.category())
 				.append("</td><td>").append(Html.escape(a.variable())).append(note).append("</td><td>")
 				.append(a.holdSeconds()).append(" s</td><td>")
 				.append(a.counterVariable() == null ? "<span class=\"muted\">none</span>"
 						: Html.escape(a.counterVariable()))
 				.append("</td><td>")
-				.append(hidden("setSwitchTime", pair + "<select name=\"switchTime\" aria-label=\"Switches\">"
+				.append(hidden("setSwitchTime", assignment + "<select name=\"switchTime\" aria-label=\"Switches\">"
 						+ switchTimeOptions(a.switchTime()) + "</select>", "Save"))
 				.append("</td><td>")
-				.append(hidden("deleteAssignment", pair, "Delete"))
+				.append(hidden("deleteAssignment", assignment, "Delete"))
 				.append("</td></tr>\n");
 		}
 		StringBuilder sb = new StringBuilder();
@@ -391,8 +394,10 @@ class CamerasServlet extends HttpServlet {
 				<p class="muted">The variable is set to true on a detection and falls back to false after the hold \
 				time without a further detection of the same camera and category. The counter goes up by one every time \
 				the variable turns true (per visit, not per message) and is never reset. "Only in the dark" is from sunset to \
-				sunrise; outside the chosen time a detection neither switches nor counts. An existing assignment of the \
-				same camera and category is replaced.</p>
+				sunrise; outside the chosen time a detection neither switches nor counts. A camera and category \
+				can have several assignments, one per variable, each with its own hold time and switch time. Saving the \
+				same camera, category and variable again replaces that assignment; to use another variable instead, \
+				delete the old assignment.</p>
 				<button type="submit">Save assignment</button></form>""".formatted(PATH, cameras, categories,
 				variables, CameraSettings.DEFAULT_HOLD_SECONDS, counters, switchTimeOptions(SwitchTime.ALWAYS)));
 		return sb.toString();
