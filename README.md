@@ -323,6 +323,10 @@ The admin page **Cameras** (`/cameras`) holds everything, stored in `DATA_DIR/ca
   turns true (per visit, not per message) and is never reset; the CCU-Historian evaluates it like a
   meter reading. The cameras send no end message and repeat about every 20–40 s while a detection
   lasts, so the hold time must be longer than that.
+- A camera and category may have **several assignments**, one per variable, each with its own hold
+  time, switch time and counter; they do not affect each other. Saving the same camera, category and
+  variable again replaces the assignment. Files from older versions stay valid; versions before
+  0.20.0 do not start with a `cameras.json` that holds several assignments of one camera and category.
 - The hold time should be longer than the CCU-Historian's cycle for system variables
   (`devices.device1.sysVarDataCycle`, default 30 s), otherwise short pulses are missing in the
   history; the page warns below 60 s.

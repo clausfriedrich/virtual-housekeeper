@@ -933,6 +933,41 @@ class AdminServerTest {
 	}
 
 	@Test
+	void aCameraAndCategoryCanSetSeveralVariables() throws Exception {
+		for (String key : List.of("light.camera_a", "light.camera_b")) {
+			registry.addCustom(VariableDefinition.custom(key, "Lights", VariableType.BOOLEAN, Visibility.PUBLIC, null));
+		}
+		HttpClient client = browser();
+		login(client, USER, PASSWORD);
+		String url = httpsBase + "/cameras";
+		assertEquals(303, post(client, url, "action=addCamera&camera=keller").statusCode());
+		String pair = "&camera=keller&category=PERSON&variable=";
+		String save = "action=saveAssignment&counterVariable=&switchTime=ALWAYS" + pair;
+		assertEquals(303, post(client, url, save + "light.camera_a&holdSeconds=301").statusCode());
+		assertEquals(303, post(client, url, save + "light.camera_b&holdSeconds=121").statusCode());
+		String body = get(client, url).body();
+		assertTrue(body.contains("<td>301 s</td>") && body.contains("<td>121 s</td>"), body);
+
+		// The same variable again replaces only its own assignment.
+		assertEquals(303, post(client, url, save + "light.camera_b&holdSeconds=122").statusCode());
+		body = get(client, url).body();
+		assertTrue(body.contains("<td>301 s</td>") && body.contains("<td>122 s</td>"), body);
+		assertFalse(body.contains("<td>121 s</td>"), body);
+
+		assertEquals(303,
+				post(client, url, "action=setSwitchTime&switchTime=DARK" + pair + "light.camera_b").statusCode());
+		assertEquals(303, post(client, url, "action=deleteAssignment" + pair + "light.camera_a").statusCode());
+		body = get(client, url).body();
+		assertFalse(body.contains("<td>301 s</td>"), body);
+		assertTrue(body.contains("<td>122 s</td>"), body);
+		assertTrue(body.contains("<option value=\"DARK\" selected>"), "the change hit the second assignment");
+
+		assertEquals(303, post(client, url, "action=deleteCamera&camera=keller").statusCode());
+		registry.removeCustom("light.camera_a");
+		registry.removeCustom("light.camera_b");
+	}
+
+	@Test
 	void switchTimeOfACameraAssignmentCanBeChangedInTheTable() throws Exception {
 		registry.addCustom(VariableDefinition.custom("light.camera_test", "Lights", VariableType.BOOLEAN,
 				Visibility.PUBLIC, null));
@@ -944,7 +979,8 @@ class AdminServerTest {
 				+ "&variable=light.camera_test&holdSeconds=90&counterVariable=&switchTime=ALWAYS").statusCode());
 		assertTrue(get(client, url).body().contains("<option value=\"ALWAYS\" selected>Always</option>"));
 
-		String change = "action=setSwitchTime&camera=terrasse&category=PERSON&switchTime=";
+		String change = "action=setSwitchTime&camera=terrasse&category=PERSON"
+				+ "&variable=light.camera_test&switchTime=";
 		assertEquals(303, post(client, url, change + "DARK").statusCode());
 		assertEquals(400, post(client, url, change + "NIGHT").statusCode());
 

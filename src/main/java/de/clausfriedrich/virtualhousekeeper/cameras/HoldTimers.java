@@ -9,15 +9,16 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Hold times of the active camera and category pairs. Pure logic without threads or clock: the
+ * Hold times of the active camera assignments. Pure logic without threads or clock: the
  * caller passes the time, so tests need no real waiting. Not thread-safe; the pipeline uses it from
  * one thread only.
  */
 final class HoldTimers {
 
-	/** A camera and a category. */
-	record Key(String camera, CameraCategory category) {
+	/** An assignment: a camera, a category and the variable they set. */
+	record Key(String camera, CameraCategory category, String variable) {
 
+		/** Without the variable: holds are kept per variable, so this names the source. */
 		@Override
 		public String toString() {
 			return camera + "/" + category;
@@ -25,22 +26,22 @@ final class HoldTimers {
 
 	}
 
-	/** An active pair and when it ends without a further event. */
+	/** An active assignment and when it ends without a further event. */
 	record Active(Key key, Instant until) {
 	}
 
 	private final Map<Key, Instant> deadlines = new LinkedHashMap<>();
 
 	/**
-	 * An event: the pair becomes active, or its hold time starts again.
+	 * An event: the assignment becomes active, or its hold time starts again.
 	 *
-	 * @return {@code true} if the pair was not active before
+	 * @return {@code true} if the assignment was not active before
 	 */
 	boolean event(Key key, Instant now, Duration hold) {
 		return deadlines.put(key, now.plus(hold)) == null;
 	}
 
-	/** Ends and returns all pairs whose hold time is over at {@code now}. */
+	/** Ends and returns all assignments whose hold time is over at {@code now}. */
 	List<Key> expire(Instant now) {
 		List<Key> ended = new ArrayList<>();
 		for (Iterator<Map.Entry<Key, Instant>> it = deadlines.entrySet().iterator(); it.hasNext();) {
@@ -53,7 +54,7 @@ final class HoldTimers {
 		return ended;
 	}
 
-	/** Ends a pair at once, e.g. when its assignment was removed. */
+	/** Ends an assignment at once, e.g. when it was removed from the settings. */
 	boolean remove(Key key) {
 		return deadlines.remove(key) != null;
 	}

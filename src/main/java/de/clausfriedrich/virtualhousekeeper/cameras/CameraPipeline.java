@@ -8,10 +8,8 @@ import java.time.ZoneId;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
-import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.Executor;
@@ -36,6 +34,8 @@ import de.clausfriedrich.virtualhousekeeper.variables.Variables;
  * settings. Unknown types become {@link CameraCategory#SONSTIGES} and are logged, not dropped
  * silently. The time of receipt counts; the camera's own time is only carried along.</li>
  * <li><b>Filter</b>: only PERSON, FAHRZEUG and TIER go on.</li>
+ * <li><b>Assignments</b>: a camera and category may have several, each with its own variable, switch
+ * time, hold time and counter; they do not affect each other.</li>
  * <li><b>Switch time</b>: an assignment may be limited to darkness or daylight ({@link SwitchTime}).
  * Outside of it a detection is only remembered; a running hold time ends normally.</li>
  * <li><b>Hold</b>: the assigned boolean variable is set to true. After the hold time without a
@@ -44,7 +44,7 @@ import de.clausfriedrich.virtualhousekeeper.variables.Variables;
  * none of them holds it any more (shared hold rule). The main switch of the presence simulation is
  * never set.</li>
  * <li><b>Count</b>: an optional number variable of the assignment is raised by one every time the
- * pair becomes active, i.e. per visit, not per message. It is never reset.</li>
+ * assignment becomes active, i.e. per visit, not per message. It is never reset.</li>
  * </ol>
  * The registry changes a value only if it differs, so the CCU is written only on a change of state.
  * Writing to the CCU happens on the CCU sync's own thread; errors there are logged and never reach
@@ -60,7 +60,7 @@ public final class CameraPipeline implements Consumer<CameraDetection>, AutoClos
 	/** How many events the admin page shows. */
 	static final int RECENT_EVENTS = 20;
 
-	/** A pair that is active right now, for the admin page. */
+	/** An assignment that is active right now, for the admin page. */
 	public record ActiveHold(String camera, CameraCategory category, String variable, Instant until) {
 	}
 
@@ -80,9 +80,6 @@ public final class CameraPipeline implements Consumer<CameraDetection>, AutoClos
 	private ScheduledExecutorService scheduler;
 
 	private final HoldTimers timers = new HoldTimers();
-
-	/** The variable each active pair set; it may differ from the settings after a change. */
-	private final Map<HoldTimers.Key, String> activeVariables = new HashMap<>();
 
 	private final Deque<CameraEvent> recent = new ArrayDeque<>();
 
@@ -183,32 +180,35 @@ public final class CameraPipeline implements Consumer<CameraDetection>, AutoClos
 					event.category());
 			return;
 		}
-		Optional<CameraSettings.Assignment> assignment = settings.assignment(event.camera(), event.category());
-		if (assignment.isEmpty()) {
+		List<CameraSettings.Assignment> assignments = settings.assignments(event.camera(), event.category());
+		if (assignments.isEmpty()) {
 			log.info("Camera '{}': {} detected, no variable assigned.", event.camera(), event.category());
 			return;
 		}
-		CameraSettings.Assignment a = assignment.get();
-		HoldTimers.Key key = new HoldTimers.Key(event.camera(), event.category());
+		for (CameraSettings.Assignment a : assignments) {
+			apply(event, a);
+		}
+	}
+
+	/** One assignment of the event's camera and category; the others do not matter to it. */
+	private void apply(CameraEvent event, CameraSettings.Assignment a) {
 		String blocked = Variables.blockedTarget(a.variable());
 		if (blocked != null) {
-			log.warn("Camera '{}': {} detected, nothing is set: {}", event.camera(), event.category(), blocked);
+			log.warn("Camera '{}': {} detected, '{}' is not set: {}", event.camera(), event.category(), a.variable(),
+					blocked);
 			return;
 		}
 		Optional<Boolean> allowed = a.switchTime().allows(event.receivedAt(), zone, sun);
 		if (allowed.isEmpty()) {
-			log.warn("Camera '{}': sunrise and sunset are unknown, '{}' is ignored for {}.", event.camera(),
-					a.switchTime().label(), event.category());
+			log.warn("Camera '{}': sunrise and sunset are unknown, '{}' is ignored for {} and '{}'.", event.camera(),
+					a.switchTime().label(), event.category(), a.variable());
 		}
 		else if (!allowed.get()) {
-			log.info("Camera '{}': {} detected, nothing is set: {}.", event.camera(), event.category(),
+			log.info("Camera '{}': {} detected, '{}' is not set: {}.", event.camera(), event.category(), a.variable(),
 					a.switchTime().label());
 			return;
 		}
-		String previous = activeVariables.put(key, a.variable());
-		if (previous != null && !previous.equals(a.variable())) {
-			release(key, previous);
-		}
+		HoldTimers.Key key = new HoldTimers.Key(event.camera(), event.category(), a.variable());
 		if (timers.event(key, event.receivedAt(), Duration.ofSeconds(a.holdSeconds()))) {
 			log.info("Camera '{}': {} detected, '{}' on for {} s.", event.camera(), event.category(), a.variable(),
 					a.holdSeconds());
@@ -233,34 +233,28 @@ public final class CameraPipeline implements Consumer<CameraDetection>, AutoClos
 	/** Ends the hold times that are over. */
 	synchronized void tick() {
 		for (HoldTimers.Key key : timers.expire(clock.instant())) {
-			String variable = activeVariables.remove(key);
-			if (variable != null) {
-				log.info("Camera '{}': no {} for the hold time.", key.camera(), key.category());
-				release(key, variable);
-			}
+			log.info("Camera '{}': no {} for the hold time of '{}'.", key.camera(), key.category(), key.variable());
+			release(key);
 		}
 	}
 
-	/** After a change of the settings, pairs whose assignment is gone or changed end at once. */
+	/** After a change of the settings, active assignments that are gone end at once. */
 	synchronized void settingsChanged(CameraSettings settings) {
-		for (HoldTimers.Key key : new ArrayList<>(activeVariables.keySet())) {
-			String variable = activeVariables.get(key);
-			boolean unchanged = settings.assignment(key.camera(), key.category())
-				.map(a -> a.variable().equals(variable))
-				.orElse(false);
-			if (!unchanged) {
+		for (HoldTimers.Active active : timers.active()) {
+			HoldTimers.Key key = active.key();
+			if (settings.assignment(key.camera(), key.category(), key.variable()).isEmpty()) {
 				timers.remove(key);
-				activeVariables.remove(key);
-				release(key, variable);
+				release(key);
 			}
 		}
 	}
 
 	/**
-	 * The pair lets its variable go; it becomes false unless another pair or a trigger still holds
-	 * it (shared hold rule, {@link de.clausfriedrich.virtualhousekeeper.variables.VariableHolds}).
+	 * The assignment lets its variable go; it becomes false unless another assignment or a trigger
+	 * still holds it (shared hold rule, {@link de.clausfriedrich.virtualhousekeeper.variables.VariableHolds}).
 	 */
-	private void release(HoldTimers.Key key, String variable) {
+	private void release(HoldTimers.Key key) {
+		String variable = key.variable();
 		// Together, so that a source that starts to hold right now is not overwritten.
 		synchronized (registry) {
 			if (registry.holds().release(variable, holder(key))) {
@@ -308,11 +302,11 @@ public final class CameraPipeline implements Consumer<CameraDetection>, AutoClos
 
 	// --- for the admin page --------------------------------------------------------------------
 
-	/** The pairs active right now. */
+	/** The assignments active right now. */
 	public synchronized List<ActiveHold> active() {
 		List<ActiveHold> result = new ArrayList<>();
 		for (HoldTimers.Active a : timers.active()) {
-			result.add(new ActiveHold(a.key().camera(), a.key().category(), activeVariables.get(a.key()), a.until()));
+			result.add(new ActiveHold(a.key().camera(), a.key().category(), a.key().variable(), a.until()));
 		}
 		return result;
 	}
