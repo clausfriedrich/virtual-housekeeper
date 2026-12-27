@@ -143,6 +143,9 @@ public class PresenceTools {
 				m.put("variable", t.variable());
 				m.put("value", t.value());
 				m.put("endValue", t.endValue());
+				m.put("airConditioner", t.climate() == null ? null
+						: t.climate().room() + ": " + t.climate().describeSettings() + "; at the end "
+								+ t.climate().describeEnd());
 				m.put("start", t.start().describe());
 				m.put("end", t.end().describe());
 				m.put("pauses", t.pauses() == null ? null : t.pauses().describe());
@@ -165,6 +168,7 @@ public class PresenceTools {
 			m.put("trigger", a.triggerName());
 			m.put("variable", a.variable());
 			m.put("value", a.value());
+			m.put("airConditioner", a.device());
 			m.put("action", a.kind());
 			m.put("done", a.done());
 			plan.add(m);
@@ -176,6 +180,7 @@ public class PresenceTools {
 			m.put("trigger", a.triggerName());
 			m.put("variable", a.variable());
 			m.put("value", a.value());
+			m.put("airConditioner", a.device());
 			m.put("action", a.kind());
 			m.put("result", a.result());
 			history.add(m);

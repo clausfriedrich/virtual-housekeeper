@@ -14,8 +14,17 @@ import java.math.BigDecimal;
  * @param fanLevel          e.g. {@code auto}
  * @param temperature       of the room, °C
  * @param humidity          of the room, %
+ * @param device            what is needed to switch it
  */
 public record AirConditioner(String id, String name, boolean online, Boolean on, String mode,
 		BigDecimal targetTemperature, String targetUnit, String fanLevel, BigDecimal temperature,
-		BigDecimal humidity) {
+		BigDecimal humidity, SensiboDevice device) {
+
+	/** A device that is only shown. */
+	public AirConditioner(String id, String name, boolean online, Boolean on, String mode, BigDecimal targetTemperature,
+			String targetUnit, String fanLevel, BigDecimal temperature, BigDecimal humidity) {
+		this(id, name, online, on, mode, targetTemperature, targetUnit, fanLevel, temperature, humidity,
+				SensiboDevice.UNKNOWN);
+	}
+
 }

@@ -1,7 +1,7 @@
 # Air conditioners
 
-The housekeeper reads the state of your air conditioners from **Sensibo**. It only reads: it cannot
-switch them or change anything in Sensibo.
+The housekeeper reads the state of your air conditioners from **Sensibo**, and triggers can switch them.
+It switches a device only for a trigger that has it as target.
 
 ## Setup
 
@@ -33,6 +33,42 @@ tiles, including the room names, are readable without login in the home network.
 - It is the state that Sensibo reports.
 - If a room sensor is the main sensor of the device in Sensibo, its values are shown.
 
+## Switching with a trigger
+
+On the page **Triggers** choose the targets of a trigger: **CCU** (a variable), **Sensibo** (an air
+conditioner) or both.
+
+- **At the start** the device is switched on with the mode, fan level and target temperature you set.
+  "What your devices offer" lists the possible values; others are refused on saving.
+- **At the end** it is either switched off, or it **runs on**: it changes to fan-only mode for the given
+  minutes and is then switched off. The same happens if the trigger ends early, e.g. because a condition is
+  no longer met.
+- Weekdays, times, conditions and the calendar work as for other triggers. Random pauses are not possible.
+
+### Both targets: recording the running time
+
+With both targets the variable follows the device and not the plan:
+
+- It gets its value once Sensibo has switched the device on.
+- It gets its end value when the run-on starts. The run-on does not count as running time.
+- If you switch the device off by hand, the variable follows with the next reading, after up to 5 minutes.
+- While Sensibo is not reachable it keeps its last value, so the running time is then not exact.
+
+Only the time within the trigger is recorded, not when you switch the device on yourself at other times. For
+a record over time, the variable must be sent to the CCU and archived there, e.g. by the CCU-Historian.
+
+### Good to know
+
+- **By hand:** a device you switch off stays off until the next start of a trigger. A device you set to
+  another mode during the run-on is left on. If you only change the temperature, the trigger still ends it.
+- **Failures:** a command that fails is repeated until it works, switching off for up to 12 hours. After three
+  attempts it is shown under "Last actions" and, with messages to the phone switched on for the trigger, reported.
+- **Without internet** the housekeeper cannot switch the device off, because Sensibo works over its cloud.
+  The same applies while the housekeeper itself is off; it catches up after its start.
+- **Two triggers for one device** should not overlap: the later one takes over, and at its end the device goes
+  off even if the earlier window still runs.
+- Do not use the condition `climate:... power off` for the device the trigger switches: it would end itself.
+
 ## Conditions
 
 Triggers can use the values, one condition per line on the Triggers page:
@@ -54,4 +90,4 @@ A value that is not known counts as fulfilled, so the trigger runs as planned. T
 
 ## Claude
 
-With MCP access switched on in **Settings**, the tool `get_climate_status` gives Claude the same values.
+With MCP access switched on in **Settings**, the tool `get_climate_status` gives Claude the same values. It cannot switch a device.

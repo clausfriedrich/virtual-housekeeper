@@ -31,6 +31,7 @@ import de.clausfriedrich.virtualhousekeeper.calendar.CalendarConfig;
 import de.clausfriedrich.virtualhousekeeper.calendar.CalendarService;
 import de.clausfriedrich.virtualhousekeeper.calendar.ExtraCalendarConfig;
 import de.clausfriedrich.virtualhousekeeper.calendar.ExtraCalendars;
+import de.clausfriedrich.virtualhousekeeper.climate.ClimateRuns;
 import de.clausfriedrich.virtualhousekeeper.climate.ClimateService;
 import de.clausfriedrich.virtualhousekeeper.climate.SensiboClient;
 import de.clausfriedrich.virtualhousekeeper.climate.SensiboConfig;
@@ -367,8 +368,8 @@ public final class VirtualHousekeeperServer {
 					Clock.systemUTC(), zone.zone());
 			shutdown.add("weather", weather::close);
 			scheduler.useWeather(weather);
-			ClimateService climate = new ClimateService(
-					sensiboConfig.enabled() ? new SensiboClient(sensiboConfig)::read : null, Clock.systemUTC());
+			SensiboClient sensibo = sensiboConfig.enabled() ? new SensiboClient(sensiboConfig) : null;
+			ClimateService climate = new ClimateService(sensibo == null ? null : sensibo::read, Clock.systemUTC());
 			shutdown.add("air conditioners", climate::close);
 			scheduler.useClimate(climate);
 			calendar.useTemperatures(weather::maxTemperature);
@@ -378,6 +379,14 @@ public final class VirtualHousekeeperServer {
 			shutdown.add("trends", trends::close);
 			CameraRepository cameras = CameraRepository.open(adminConfig.dataDir(), registry);
 			CcuStatus ccu = startCcuSync(ccuConfig, registry, shutdown);
+			if (sensibo != null) {
+				// After the CCU sync, so that the variables of the runs reach the CCU.
+				ClimateRuns climateRuns = ClimateRuns.open(sensibo, climate, registry, adminConfig.dataDir(),
+						Clock.systemUTC());
+				shutdown.add("air conditioner runs", climateRuns::close);
+				scheduler.useClimateSwitch(climateRuns);
+				climateRuns.start();
+			}
 			weather.useCcu(ccu);
 			// Shares the connection to the CCU-Historian. Before the cameras, so that they do not reset
 			// presence.home while the stored state says that somebody is at home.

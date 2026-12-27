@@ -53,12 +53,15 @@ class SensiboClientTest {
 
 	private String key;
 
+	private String sent;
+
 	@BeforeEach
 	void start() throws IOException {
 		server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
 		server.createContext("/", exchange -> {
 			method = exchange.getRequestMethod();
 			uri = exchange.getRequestURI();
+			sent = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
 			key = exchange.getRequestHeaders().getFirst("X-Api-Key");
 			byte[] body = answer.getBytes(StandardCharsets.UTF_8);
 			if (gzip) {
@@ -84,9 +87,51 @@ class SensiboClientTest {
 		server.stop(0);
 	}
 
-	private List<AirConditioner> read() {
+	private SensiboClient client() {
 		return new SensiboClient(new SensiboConfig("secret-key"),
-				URI.create("http://127.0.0.1:" + server.getAddress().getPort())).read();
+				URI.create("http://127.0.0.1:" + server.getAddress().getPort()));
+	}
+
+	private List<AirConditioner> read() {
+		return client().read();
+	}
+
+	private static final String DEVICE = """
+			{"status":"success","result":{"id":"a1","room":{"name":"Wohnzimmer"},"temperatureUnit":"C",
+			 "connectionStatus":{"isAlive":true},
+			 "acState":{"timestamp":{"secondsAgo":3},"on":true,"mode":"cool","targetTemperature":22,
+			  "temperatureUnit":"C","fanLevel":"auto","swing":"rangeFull","light":"on"},
+			 "remoteCapabilities":{"modes":{
+			  "cool":{"temperatures":{"C":{"isNative":true,"values":[18,19,20]},"F":{"values":[64]}},
+			   "fanLevels":["low","auto"],"swing":["stopped","rangeFull"],"light":["on","off"]},
+			  "fan":{"temperatures":{},"fanLevels":["low"],"swing":["stopped"],"light":["on","off"]}}}}}""";
+
+	@Test
+	void readsWhatADeviceOffers() {
+		answer = DEVICE;
+		AirConditioner d = client().read("a1");
+		assertEquals("/api/v2/pods/a1", uri.getPath());
+		SensiboDevice.Mode cool = d.device().modes().get("cool");
+		assertEquals(List.of(18, 19, 20), cool.temperatures());
+		assertEquals(List.of("low", "auto"), cool.fanLevels());
+		assertTrue(d.device().modes().get("fan").temperatures().isEmpty());
+	}
+
+	@Test
+	void sendsTheWholeState() {
+		answer = DEVICE;
+		AirConditioner d = client().read("a1");
+		answer = "{\"status\":\"success\",\"result\":{\"status\":\"Success\",\"acState\":{\"on\":true}}}";
+		client().send(d, true, "fan", null, "low");
+		assertEquals("POST", method);
+		assertEquals("/api/v2/pods/a1/acStates", uri.getPath());
+		assertEquals("secret-key", key);
+		assertEquals("{\"acState\":{\"on\":true,\"mode\":\"fan\",\"targetTemperature\":22,\"temperatureUnit\":\"C\","
+				+ "\"fanLevel\":\"low\",\"light\":\"on\"}}", sent, "a swing the mode does not offer is left out");
+		client().send(d, true, "cool", new BigDecimal("19"), "auto");
+		assertTrue(sent.contains("\"targetTemperature\":19,") && sent.contains("\"swing\":\"rangeFull\""), sent);
+		assertThrows(SensiboException.class, () -> client().send(d, false, null, null, null),
+				"the answer says it is still on");
 	}
 
 	@Test
@@ -97,9 +142,9 @@ class SensiboClientTest {
 		assertFalse(uri.toString().contains("secret-key"), "the key is not in the address");
 		assertEquals("secret-key", key);
 		assertEquals(new AirConditioner("a1", "Wohnzimmer", true, true, "cool", new BigDecimal("22"), "C", "auto",
-				new BigDecimal("24.5"), new BigDecimal("48.2")), list.get(0));
+				new BigDecimal("24.5"), new BigDecimal("48.2"), list.get(0).device()), list.get(0));
 		assertEquals(new AirConditioner("b2", "Büro", false, false, null, null, "F", null, new BigDecimal("20.1"),
-				new BigDecimal("55")), list.get(1), "the main sensor counts");
+				new BigDecimal("55"), list.get(1).device()), list.get(1), "the main sensor counts");
 		assertEquals("c3", list.get(2).name(), "without a room the id");
 		assertNull(list.get(2).on());
 	}

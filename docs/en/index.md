@@ -17,7 +17,7 @@ planned.
 - [Calendar](calendar.md): day status, trigger entries, planning at 18:00
 - [Conditions and weather](conditions-and-weather.md): conditions, CCU-Historian values, rain logic, irrigation
 - [Messages to the phone](phone-messages.md): when a trigger starts, does not start or stops early
-- [Air conditioners](climate.md): state from Sensibo on the overview and as a condition
+- [Air conditioners](climate.md): state from Sensibo, as a condition, and switched by triggers
 - [Trends](trends.md): small charts on the overview
 - [Cameras](cameras.md): variables from camera events
 - [Mail](mail.md): reading the inbox for the AI

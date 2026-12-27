@@ -239,7 +239,7 @@ class OverviewServlet extends HttpServlet {
 		return value.stripTrailingZeros().toPlainString();
 	}
 
-	/** Today's upcoming switching times of public variables. */
+	/** Today's upcoming switching times of public variables and of the air conditioners. */
 	private String dayPlan() {
 		if (housekeeper.scheduler() == null) {
 			return "";
@@ -254,7 +254,7 @@ class OverviewServlet extends HttpServlet {
 			.status()
 			.plan()
 			.stream()
-			.filter(a -> !a.done() && keys.contains(a.variable())
+			.filter(a -> !a.done() && (a.device() != null || keys.contains(a.variable()))
 					&& LocalDate.ofInstant(a.time(), zone).equals(today))
 			.sorted(Comparator.comparing(TriggerScheduler.PlannedAction::time))
 			.toList();
@@ -262,16 +262,16 @@ class OverviewServlet extends HttpServlet {
 		if (plan.isEmpty()) {
 			return html.append("<p class=\"muted\">Nothing more planned today.</p>\n").toString();
 		}
-		html.append("<table><tr><th>Time</th><th>Trigger</th><th>Variable</th><th>Value</th></tr>");
+		html.append("<table><tr><th>Time</th><th>Trigger</th><th>Switches</th><th>Value</th></tr>");
 		for (TriggerScheduler.PlannedAction a : plan) {
 			html.append("<tr><td>")
 				.append(Html.escape(HOUR.format(a.time().atZone(zone))))
 				.append("</td><td>")
 				.append(Html.escape(a.triggerName()))
 				.append("</td><td>")
-				.append(Html.escape(a.variable()))
+				.append(Html.escape(a.device() == null ? a.variable() : a.device()))
 				.append("</td><td>")
-				.append(Html.escape(a.value()))
+				.append(Html.escape(a.device() == null ? a.value() : ""))
 				.append("</td></tr>");
 		}
 		return html.append("</table>\n").toString();

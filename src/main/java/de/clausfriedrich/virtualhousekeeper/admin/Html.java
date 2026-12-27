@@ -44,6 +44,14 @@ final class Html {
 			.row>*{flex:1;min-width:8rem}
 			.inline{display:inline}
 			label.check{display:flex;gap:.5rem;align-items:center}
+			.segments{display:flex;gap:.25rem;padding:.25rem;background:var(--pico-muted-border-color);border-radius:var(--pico-border-radius);margin-bottom:.75rem;max-width:26rem}
+			.segments label{flex:1;margin:0;padding:.5rem .4rem;text-align:center;border-radius:.45rem;cursor:pointer;color:var(--pico-muted-color);font-weight:500}
+			.segments input{position:absolute;opacity:0;pointer-events:none}
+			.segments label:has(:checked){background:var(--pico-primary-background);color:var(--pico-primary-inverse);font-weight:600}
+			.segments label:has([type=checkbox]:checked)::before{content:"✓ "}
+			.segments label:has(:focus-visible){outline:2px solid var(--pico-primary);outline-offset:2px}
+			form:has([name=targetCcu]:not(:checked)) .target-ccu,form:has([name=targetSensibo]:not(:checked)) .target-sensibo,form:has([name=acEnd][value=off]:checked) .run-on{display:none}
+			form:not(:has([name=targetSensibo])) .target-sensibo{display:none}
 			td input,td select{margin-bottom:0;padding:.25rem .5rem;min-width:4rem;height:auto}
 			/* Pico's arrow is a data: image, which the Content-Security-Policy blocks: draw it with gradients. */
 			select:not([multiple],[size]){background-image:linear-gradient(45deg,transparent 50%,currentColor 50%),linear-gradient(-45deg,transparent 50%,currentColor 50%);background-position:right 1rem center,right .65rem center;background-size:.35rem .35rem;background-repeat:no-repeat}
