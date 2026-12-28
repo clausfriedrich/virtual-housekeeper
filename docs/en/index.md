@@ -39,7 +39,7 @@ planned.
 | Triggers | The triggers, today's switching times, the last actions |
 | Presence | Whether anybody is at home and why; phones, motion sensors, outer doors |
 | Cameras | Cameras, camera types and which variable an event sets |
-| News | The news feeds for the AI and their state; interval and retention |
+| News | The news feeds for the AI and their state; article texts and cleanup of the database |
 | Settings | Switches for the AI, day status names, time zone, test message to the phone |
 | Event log | Every change of a variable, per day |
 

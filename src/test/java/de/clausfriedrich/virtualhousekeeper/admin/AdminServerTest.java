@@ -202,7 +202,7 @@ class AdminServerTest {
 						SENSORS, registry, dataDir, Clock.systemUTC()), climate,
 				de.clausfriedrich.virtualhousekeeper.news.NewsServiceAccess.withFeed(dataDir,
 						new de.clausfriedrich.virtualhousekeeper.news.NewsFeed("Test <1>", "Inland", "https://a.example/rss",
-								true),
+								true, true),
 						"<rss><channel><item><link>https://a.example/1</link></item></channel></rss>", Clock.systemUTC(),
 						zone)));
 		httpsBase = "https://127.0.0.1:" + server.httpsPort();
@@ -510,7 +510,7 @@ class AdminServerTest {
 		HttpResponse<String> page = get(client, httpsBase + "/news");
 		assertTrue(page.body().contains("href=\"/news\" aria-current=\"page\"><svg class=\"icon\""), page.body());
 		assertTrue(page.body().contains("Test &lt;1&gt;"), page.body());
-		assertTrue(page.body().contains("1 item(s) in the archive"), page.body());
+		assertTrue(page.body().contains("1 item(s) in the archive") && page.body().contains(">Top</small>"), page.body());
 
 		String url = httpsBase + "/news";
 		String second = "source=FAZ&section=Politik&active=true&url=";
@@ -528,10 +528,21 @@ class AdminServerTest {
 		assertEquals(303, post(client, url, "action=delete&url=https%3A%2F%2Fb.example%2F").statusCode());
 		assertFalse(get(client, url).body().contains("b.example"));
 
-		assertEquals(400, post(client, url, "action=settings&intervalMinutes=1&retentionDays=7").statusCode());
-		assertEquals(303, post(client, url, "action=settings&intervalMinutes=15&retentionDays=7").statusCode());
+		assertEquals(400, post(client, url, "action=settings&intervalMinutes=1&pauseSeconds=5").statusCode());
+		assertEquals(303, post(client, url, "action=settings&intervalMinutes=15&pauseSeconds=7").statusCode());
 		assertTrue(get(client, url).body().contains("name=\"intervalMinutes\" value=\"15\""));
 		assertEquals(303, post(client, url, "action=fetch").statusCode());
+
+		assertTrue(get(client, url).body().contains("would now delete <strong>0 text(s)</strong> and <strong>0 item(s)"));
+		assertEquals(400, post(client, url, "action=cleanupSettings&cleanupTime=04%3A15&deleteTexts=true").statusCode());
+		assertEquals(303, post(client, url, "action=cleanupSettings&cleanupTime=04%3A15&deleteTexts=true"
+				+ "&deleteTextsAfterDays=30&deleteAllAfterDays=365").statusCode());
+		String settings = get(client, url).body();
+		assertTrue(settings.contains("type=\"time\" value=\"04:15\""), settings);
+		assertTrue(settings.contains("name=\"deleteTexts\" value=\"true\" checked"), settings);
+		assertFalse(settings.contains("name=\"deleteAll\" value=\"true\" checked"), "not ticked: never");
+		assertEquals(303, post(client, url, "action=cleanup").statusCode());
+		assertTrue(get(client, url).body().contains("The cleanup is running"));
 	}
 
 	@Test

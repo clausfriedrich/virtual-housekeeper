@@ -57,16 +57,22 @@ RUN useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin mcp 
 WORKDIR /app
 COPY --from=jar /virtual-housekeeper.jar /app/virtual-housekeeper.jar
 
+# The native library of SQLite (news archive). Otherwise it would be unpacked to /tmp at every start,
+# where Docker does not allow executable files (tmpfs is mounted noexec by default).
+RUN java -cp /app/virtual-housekeeper.jar de.clausfriedrich.virtualhousekeeper.news.SqliteLibrary /app/sqlite
+
 # MCP endpoint on 8766. Admin interface (starts only with ADMIN_PASSWORD) on 8080 (HTTP, redirects
 # only) and 8443 (HTTPS): an unprivileged user cannot always bind 80/443, so map them with
 # "-p 80:8080 -p 443:8443". ADMIN_PUBLIC_HTTPS_PORT is the port the redirect sends browsers to.
+# SQLITE_TMPDIR: compacting the news archive needs a temporary copy, too large for /tmp in memory.
 ENV MCP_TRANSPORT=http \
     MCP_PORT=8766 \
     MCP_BIND_ADDRESS=0.0.0.0 \
     ADMIN_HTTP_PORT=8080 \
     ADMIN_HTTPS_PORT=8443 \
     ADMIN_PUBLIC_HTTPS_PORT=443 \
-    DATA_DIR=/data
+    DATA_DIR=/data \
+    SQLITE_TMPDIR=/data
 
 USER mcp
 # Camera webhook (plain HTTP, home network only) on 8768, only when REOLINK_WEBHOOK_PORT is set.
@@ -80,4 +86,4 @@ HEALTHCHECK --interval=30s --timeout=10s --start-period=30s --retries=3 \
          "de.clausfriedrich.virtualhousekeeper.http.HealthCheck"]
 
 # The base image's ENTRYPOINT (/__cacert_entrypoint.sh) stays in place and runs this command.
-CMD ["java", "-jar", "/app/virtual-housekeeper.jar"]
+CMD ["java", "-Dorg.sqlite.lib.path=/app/sqlite", "-jar", "/app/virtual-housekeeper.jar"]

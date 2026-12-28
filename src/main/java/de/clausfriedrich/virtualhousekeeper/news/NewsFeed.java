@@ -10,8 +10,9 @@ import java.net.URISyntaxException;
  * @param section feed or section of the source, e.g. {@code Ausland}
  * @param url     address of the RSS or Atom feed, http or https
  * @param active  whether the feed is fetched
+ * @param top     whether the items of this feed are marked as top news
  */
-public record NewsFeed(String source, String section, String url, boolean active) {
+public record NewsFeed(String source, String section, String url, boolean active, boolean top) {
 
 	static final int MAX_NAME = 60;
 

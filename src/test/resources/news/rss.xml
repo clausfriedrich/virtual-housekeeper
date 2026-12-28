@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<rss xmlns:atom="http://www.w3.org/2005/Atom" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:content="http://purl.org/rss/1.0/modules/content/" xmlns:media="http://search.yahoo.com/mrss/" version="2.0">
+<rss xmlns:dcterms="http://purl.org/dc/terms/" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:content="http://purl.org/rss/1.0/modules/content/" xmlns:media="http://search.yahoo.com/mrss/" version="2.0">
   <channel>
     <title>Beispiel-Nachrichten</title>
     <link>https://news.example/</link>
@@ -11,7 +11,7 @@
       <guid isPermaLink="false">li.100</guid>
       <media:title>Bildtitel</media:title>
       <content:encoded><![CDATA[<p>Der ganze Artikel</p>]]></content:encoded>
-      <pubDate>Mon, 28 Dec 2026 03:23:03 GMT</pubDate>
+      <pubDate>Mon, 28 Dec 2026 03:23:03 GMT</pubDate><dcterms:modified>2026-12-28T05:00:00+01:00</dcterms:modified>
     </item>
     <item>
       <title>Mit Offset</title>

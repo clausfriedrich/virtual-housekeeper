@@ -27,8 +27,9 @@ The user guide is in [docs/en](docs/en/index.md) and in the admin interface unde
 | `get_mail_attachments` | The attachments of one mail, limited in number and size |
 | `list_birthdays_and_anniversaries` | Birthdays and anniversaries of the contacts for a period of up to 12 months: name, day, label, and year and age if known; nothing else of the contacts. Only with `CONTACTS_DATES=true` |
 | `get_climate_status` | The air conditioners as Sensibo reports them: on or off, mode, target temperature, room temperature and humidity; switches nothing. Only with `SENSIBO_API_KEY` |
-| `list_news` | News items of the last days from the configured RSS and Atom feeds, newest first; filters: period, source, section, text, number of items |
-| `list_news_feeds` | The configured feeds with last successful fetch, last error and number of stored items |
+| `search_news` | News items from the archive, newest first, without the article text; filters: period, source, section, top news, words (full-text search), number of items |
+| `get_news_article` | One news item with the text of the article and the status of the text |
+| `list_news_feeds` | The configured feeds with last successful fetch, last error and number of stored items; article texts per source, size of the database, last cleanup |
 | `get_logs` | Last lines of the operations log, the event log (per day) or the raw camera log, filtered by level or text; needs its own switch |
 
 All tools except `get_version` answer with an error until MCP access is switched on in the admin
@@ -424,13 +425,24 @@ device. Versions before 0.22 cannot read a `triggers.json` with a trigger that h
 
 ## Newsreader
 
-Fetches RSS 2.0 and Atom feeds every 30 minutes for the AI (`list_news`, `list_news_feeds`) and keeps the
-items for 7 days. Feeds, interval and retention are edited on `/news` and stored in `DATA_DIR/news.json`,
-which is created at the first start from `news-default.json` in the JAR. Conditional requests (ETag,
-If-Modified-Since) are used where the server supports them. The archive is one JSON file per day of
-publication in `DATA_DIR/news/`, held in memory for the search; `news/state.json` holds the state of the
-feeds. The feeds are read with the StAX parser of the JDK, without DTDs and external entities. An item is
-recognised by source and guid/id (else its link). Details: [docs/en/news.md](docs/en/news.md).
+Fetches RSS 2.0 and Atom feeds every 30 minutes and the articles behind new items, for the AI
+(`search_news`, `get_news_article`, `list_news_feeds`). Feeds, interval, pause and cleanup are edited on
+`/news` and stored in `DATA_DIR/news.json`, which is created at the first start from `news-default.json`
+in the JAR. Conditional requests (ETag, If-Modified-Since) are used where the server supports them. The
+feeds are read with the StAX parser of the JDK, without DTDs and external entities.
+
+- **Archive:** SQLite database `DATA_DIR/news/news.db` with a full-text index (FTS5); the schema version is in
+  `user_version`. An item is recognised by source and guid/id (else its link).
+- **Article texts:** one after another with a pause per source, following `robots.txt` (as
+  `virtual-housekeeper`), without login. The text comes from `articleBody` in the JSON-LD data of the page, else
+  from the paragraphs of the article. Of articles behind a paywall only the visible beginning is stored.
+- **Cleanup:** every night (default 3:00) items older than 365 days are deleted, optionally article texts
+  earlier; then `VACUUM` makes the file smaller.
+- **Container:** the image holds the native SQLite library in `/app/sqlite`, because `/tmp` is usually mounted
+  `noexec`. `SQLITE_TMPDIR` puts the temporary copy for `VACUUM` into `/data`.
+
+If the database cannot be opened, the housekeeper logs an error and runs without the newsreader. Details:
+[docs/en/news.md](docs/en/news.md).
 
 ## Triggers and presence simulation
 
@@ -854,7 +866,7 @@ de.clausfriedrich.virtualhousekeeper
 │   ├── PresenceTools          start/stop_presence_simulation, get_presence_simulation_status, list_triggers
 │   ├── LogTools               get_logs
 │   ├── ClimateTools           get_climate_status
-│   ├── NewsTools              list_news, list_news_feeds
+│   ├── NewsTools              search_news, get_news_article, list_news_feeds
 │   └── ContactDateTools       list_birthdays_and_anniversaries
 ├── contacts                   birthdays and anniversaries from the contacts (CardDAV, read only)
 │   ├── ContactsConfig         CONTACTS_DATES, CONTACTS_URL, login of the calendar
@@ -874,10 +886,15 @@ de.clausfriedrich.virtualhousekeeper
 │   ├── ClimateRuns            switches for the triggers: on, run-on, off; the variable follows
 │   └── ClimateService         last state, values of the climate conditions
 ├── news                       newsreader for RSS and Atom feeds
-│   ├── NewsConfig, NewsFeed   news.json: feeds, interval, retention
+│   ├── NewsConfig, NewsFeed   news.json: feeds, interval, pause, cleanup
 │   ├── FeedClient             HTTP GET with time limit, ETag and If-Modified-Since
 │   ├── FeedParser             RSS 2.0 and Atom with StAX
-│   ├── NewsArchive, NewsItem  one file per day, duplicates, search, deletion
+│   ├── NewsDatabase, NewsItem SQLite database: duplicates, search, deletion
+│   ├── ArticleFetcher         article pages: pauses, retries
+│   ├── ArticleExtractor       text from JSON-LD or the paragraphs (jsoup)
+│   ├── RobotsRules            robots.txt
+│   ├── NewsCleanup            deletes old texts and items, VACUUM
+│   ├── SqliteLibrary          unpacks the native library for the Docker image
 │   └── NewsService            runs at the interval, state per feed
 ├── presence                   whether anybody is at home
 │   ├── PresenceService        asks both sources, sets presence.home and the phone variables

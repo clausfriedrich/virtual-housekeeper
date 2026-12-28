@@ -29,12 +29,12 @@ class FeedParserTest {
 	void readsRss() throws Exception {
 		assertEquals(List.of(
 				new FeedParser.Entry("li.100", "Brücke & Tunnel: Bau beginnt", "https://news.example/a",
-						"Der Bau beginnt im Januar.", Instant.parse("2026-12-28T03:23:03Z")),
+						"Der Bau beginnt im Januar.", Instant.parse("2026-12-28T03:23:03Z"), Instant.parse("2026-12-28T04:00:00Z")),
 				new FeedParser.Entry("https://news.example/b", "Mit Offset", "https://news.example/b", null,
-						Instant.parse("2026-12-27T19:00:00Z")),
+						Instant.parse("2026-12-27T19:00:00Z"), null),
 				new FeedParser.Entry("https://news.example/c", "Ohne guid, Zeit nach ISO 8601", "https://news.example/c",
-						null, Instant.parse("2026-12-28T05:38:00Z")),
-				new FeedParser.Entry("https://news.example/d", "Ohne Zeit", "https://news.example/d", null, null)),
+						null, Instant.parse("2026-12-28T05:38:00Z"), null),
+				new FeedParser.Entry("https://news.example/d", "Ohne Zeit", "https://news.example/d", null, null, null)),
 				FeedParser.parse(file("rss.xml")), "the item without guid and link is left out");
 	}
 
@@ -42,9 +42,9 @@ class FeedParserTest {
 	void readsAtom() throws Exception {
 		assertEquals(List.of(
 				new FeedParser.Entry("urn:1", "Wahl & Ergebnis", "https://atom.example/1", "Kurz gesagt",
-						Instant.parse("2026-12-28T04:00:00Z")),
+						Instant.parse("2026-12-28T04:00:00Z"), Instant.parse("2026-12-28T05:00:00Z")),
 				new FeedParser.Entry("urn:2", "a < b", "https://atom.example/2", "Text mit Auszeichnung",
-						Instant.parse("2026-12-27T12:00:00Z"))),
+						Instant.parse("2026-12-27T12:00:00Z"), Instant.parse("2026-12-27T12:00:00Z"))),
 				FeedParser.parse(file("atom.xml")));
 	}
 

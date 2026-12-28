@@ -29,13 +29,16 @@ final class FeedParser {
 	 *
 	 * @param id        guid or id, else the link; never {@code null}
 	 * @param published {@code null} if missing or not readable
+	 * @param modified  time of the last change, {@code null} if the feed names none
 	 */
-	record Entry(String id, String title, String link, String summary, Instant published) {
+	record Entry(String id, String title, String link, String summary, Instant published, Instant modified) {
 	}
 
 	private static final String ATOM = "http://www.w3.org/2005/Atom";
 
 	private static final String DUBLIN_CORE = "http://purl.org/dc/elements/1.1/";
+
+	private static final String DUBLIN_CORE_TERMS = "http://purl.org/dc/terms/";
 
 	private static final Pattern WEEKDAY = Pattern.compile("^\\p{L}+\\.?,\\s*");
 
@@ -91,6 +94,7 @@ final class FeedParser {
 		String summary = null;
 		Instant published = null;
 		Instant dcDate = null;
+		Instant modified = null;
 		while (r.next() != XMLStreamConstants.END_ELEMENT) {
 			if (r.getEventType() != XMLStreamConstants.START_ELEMENT) {
 				continue;
@@ -114,6 +118,9 @@ final class FeedParser {
 			else if ("date".equals(r.getLocalName()) && DUBLIN_CORE.equals(r.getNamespaceURI())) {
 				dcDate = time(text(r));
 			}
+			else if ("modified".equals(r.getLocalName()) && DUBLIN_CORE_TERMS.equals(r.getNamespaceURI())) {
+				modified = time(text(r));
+			}
 			else {
 				text(r);
 			}
@@ -121,7 +128,8 @@ final class FeedParser {
 		if (link == null && guid != null && permaLink && guid.startsWith("http")) {
 			link = guid;
 		}
-		return new Entry(guid == null ? link : guid, title, link, summary, published == null ? dcDate : published);
+		return new Entry(guid == null ? link : guid, title, link, summary, published == null ? dcDate : published,
+				modified);
 	}
 
 	private static Entry atomEntry(XMLStreamReader r) throws XMLStreamException {
@@ -161,7 +169,8 @@ final class FeedParser {
 				text(r);
 			}
 		}
-		return new Entry(id == null ? link : id, title, link, summary, published == null ? updated : published);
+		return new Entry(id == null ? link : id, title, link, summary, published == null ? updated : published,
+				updated);
 	}
 
 	/** Only {@code type="html"} holds escaped HTML; "text" (default) and "xhtml" are taken as they are. */

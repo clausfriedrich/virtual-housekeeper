@@ -3,19 +3,17 @@ package de.clausfriedrich.virtualhousekeeper.news;
 import java.net.URI;
 import java.nio.file.Path;
 import java.time.Clock;
-import java.time.DateTimeException;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
+import java.time.ZonedDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -25,24 +23,21 @@ import java.util.concurrent.TimeUnit;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import de.clausfriedrich.virtualhousekeeper.variables.JsonFiles;
+import de.clausfriedrich.virtualhousekeeper.news.NewsDatabase.FeedState;
 
 /**
- * The newsreader: fetches the configured feeds at a fixed interval, puts new items into the
- * {@link NewsArchive} and deletes those older than the retention. The servers are asked in parallel,
- * the feeds of one server one after the other. A feed that fails is tried again at the next run and
- * does not affect the others.
- * <p>
- * The state per feed (last success, last error, values for conditional requests) is kept in
- * {@code news/state.json}.
+ * The newsreader: fetches the configured feeds at a fixed interval and puts new items into the
+ * {@link NewsDatabase}. A second thread fetches the text of the articles ({@link ArticleFetcher}). Every night, and on
+ * request, the {@link NewsCleanup} runs. The feed servers are asked in parallel, the feeds of one server one after the
+ * other. A feed that fails is tried again at the next run and does not affect the others.
  */
 public final class NewsService implements AutoCloseable {
 
 	private static final Logger log = LoggerFactory.getLogger(NewsService.class);
 
-	static final String STATE_FILE = "state.json";
-
 	private static final Duration TICK = Duration.ofSeconds(5);
+
+	private static final Duration ARTICLE_TICK = Duration.ofMillis(500);
 
 	/** From this number of items on, a feed with only new items may have dropped some in between. */
 	private static final int GAP_MIN_ITEMS = 5;
@@ -61,27 +56,20 @@ public final class NewsService implements AutoCloseable {
 			boolean failing, Instant possibleGap, long items) {
 	}
 
-	/** Items found: the newest ones up to the limit, and how many match in all. */
-	public record Found(int total, List<NewsItem> items) {
+	/** Items found, without their texts: the newest ones up to the limit, and how many match in all. */
+	public record Found(long total, List<NewsItem> items) {
+	}
+
+	/** @param freedBytes by how much the database became smaller */
+	public record CleanupResult(Instant at, long texts, long items, long freedBytes) {
+	}
+
+	/** What a cleanup would delete now: texts of items that stay, and whole items. */
+	public record CleanupPreview(long texts, long items) {
 	}
 
 	/** Numbers of one run, for the log. */
-	record Summary(int fetched, int unchanged, int added, int updated, int duplicates, int deleted, int errors) {
-	}
-
-	/**
-	 * @param undated first fetch of the items without a time, as long as the feed delivers them; without
-	 *                it they would come back as new after their deletion
-	 */
-	private record State(String etag, String lastModified, Instant lastSuccess, String lastError, Instant lastErrorAt,
-			boolean failing, Instant possibleGap, Map<String, Instant> undated) {
-
-		static final State NONE = new State(null, null, null, null, null, false, null, Map.of());
-
-		State unconditional() {
-			return new State(null, null, lastSuccess, lastError, lastErrorAt, failing, possibleGap, undated);
-		}
-
+	record Summary(int fetched, int unchanged, int added, int updated, int duplicates, int errors) {
 	}
 
 	/** @param error {@code null} if the fetch succeeded */
@@ -94,86 +82,138 @@ public final class NewsService implements AutoCloseable {
 
 	private final FeedClient.Source source;
 
-	private final NewsArchive archive;
+	private final ZoneId zone;
 
-	private final Map<String, State> states = new ConcurrentHashMap<>();
+	private final NewsDatabase database;
+
+	private final ArticleFetcher articles;
+
+	private final NewsCleanup cleanup;
+
+	private final Map<String, FeedState> states = new ConcurrentHashMap<>();
 
 	private volatile NewsConfig config;
 
 	private volatile boolean runRequested;
 
+	private volatile boolean cleanupRequested;
+
+	private volatile boolean cleaning;
+
 	private Instant nextRun;
+
+	private volatile Instant nextCleanup;
 
 	private FeedClient client;
 
-	private ScheduledExecutorService executor;
+	private final List<ScheduledExecutorService> executors = new ArrayList<>();
 
 	/**
-	 * Loads settings, archive and state.
+	 * Loads the settings and opens the database.
 	 *
 	 * @param version of the housekeeper, for the User-Agent
-	 * @throws IllegalStateException if {@code news.json} is not valid
+	 * @throws IllegalStateException if {@code news.json} is not valid or the database cannot be opened
 	 */
 	public static NewsService open(Path dataDir, String version, Clock clock, ZoneId zone) {
 		FeedClient client = new FeedClient(version);
-		NewsService service = new NewsService(dataDir, client::fetch, clock, zone);
-		service.client = client;
-		return service;
+		try {
+			NewsService service = new NewsService(dataDir, client::fetch, client::fetchPage, clock, zone);
+			service.client = client;
+			return service;
+		}
+		catch (RuntimeException | LinkageError e) {
+			client.close();
+			throw e;
+		}
 	}
 
-	NewsService(Path dataDir, FeedClient.Source source, Clock clock, ZoneId zone) {
+	NewsService(Path dataDir, FeedClient.Source source, FeedClient.Pages pages, Clock clock, ZoneId zone) {
 		this.dataDir = dataDir;
 		this.source = source;
 		this.clock = clock;
+		this.zone = zone;
 		this.config = NewsConfig.load(dataDir);
-		this.archive = new NewsArchive(dataDir, zone);
-		loadState();
-		if (archive.damaged()) {
-			states.replaceAll((url, s) -> s.unconditional());
-		}
+		this.database = new NewsDatabase(dataDir, zone);
+		this.articles = new ArticleFetcher(database, pages, () -> Duration.ofSeconds(config.pauseSeconds()), clock);
+		this.cleanup = new NewsCleanup(database, clock);
+		states.putAll(database.feedStates());
 	}
 
 	public synchronized void start() {
-		executor = Executors.newSingleThreadScheduledExecutor(r -> {
-			Thread thread = new Thread(r, "news");
+		schedule("news", this::tick, TICK);
+		schedule("news-articles", this::fetchArticle, ARTICLE_TICK);
+	}
+
+	private void schedule(String name, Runnable task, Duration delay) {
+		ScheduledExecutorService executor = Executors.newSingleThreadScheduledExecutor(r -> {
+			Thread thread = new Thread(r, name);
 			thread.setDaemon(true);
 			return thread;
 		});
-		executor.scheduleWithFixedDelay(this::tick, 0, TICK.toSeconds(), TimeUnit.SECONDS);
+		executor.scheduleWithFixedDelay(task, 0, delay.toMillis(), TimeUnit.MILLISECONDS);
+		executors.add(executor);
 	}
 
 	@Override
-	public void close() {
-		ScheduledExecutorService e;
-		synchronized (this) {
-			e = executor;
-			executor = null;
-		}
-		if (e != null) {
-			e.shutdownNow();
-		}
+	public synchronized void close() {
+		executors.forEach(ScheduledExecutorService::shutdownNow);
 		if (client != null) {
 			client.close();
 		}
+		try {
+			for (ScheduledExecutorService e : executors) {
+				e.awaitTermination(5, TimeUnit.SECONDS);
+			}
+		}
+		catch (InterruptedException e) {
+			Thread.currentThread().interrupt();
+		}
+		executors.clear();
+		database.close();
 	}
 
-	/** Runs if it is time or was asked for. In one thread only. */
+	/** Runs what is due or was asked for: the feeds, the cleanup. In one thread only. */
 	void tick() {
 		Instant now = clock.instant();
-		if (!runRequested && nextRun != null && now.isBefore(nextRun)) {
-			return;
+		if (runRequested || nextRun == null || !now.isBefore(nextRun)) {
+			runRequested = false;
+			nextRun = now.plus(Duration.ofMinutes(config.intervalMinutes()));
+			attempt("run", this::run);
 		}
-		runRequested = false;
-		nextRun = now.plus(Duration.ofMinutes(config.intervalMinutes()));
-		try {
-			run();
+		if (nextCleanup == null) {
+			nextCleanup = nextCleanup(now);
 		}
-		catch (RuntimeException e) {
-			log.error("News: run failed, next try at the next interval: {}", e.getMessage(), e);
+		if (cleanupRequested || !now.isBefore(nextCleanup)) {
+			nextCleanup = nextCleanup(now);
+			cleaning = true;
+			cleanupRequested = false;
+			attempt("cleanup", () -> cleanup.run(config));
+			cleaning = false;
 		}
 	}
 
-	/** Fetches all active feeds once, stores new items, deletes old ones. */
+	/** Fetches one article page if one is due. In one thread only. */
+	void fetchArticle() {
+		attempt("article", articles::fetchNext);
+	}
+
+	private static void attempt(String what, Runnable task) {
+		try {
+			task.run();
+		}
+		catch (RuntimeException e) {
+			if (!Thread.currentThread().isInterrupted()) {
+				log.error("News: {} failed: {}", what, e.getMessage(), e);
+			}
+		}
+	}
+
+	private Instant nextCleanup(Instant now) {
+		ZonedDateTime next = now.atZone(zone).with(config.cleanupTime());
+		return (next.toInstant().isAfter(now) ? next : next.plusDays(1).with(config.cleanupTime())).toInstant();
+	}
+
+	/** Fetches all active feeds once and stores new items. */
 	Summary run() {
 		NewsConfig c = config;
 		List<NewsFeed> feeds = c.feeds().stream().filter(NewsFeed::active).toList();
@@ -182,15 +222,14 @@ public final class NewsService implements AutoCloseable {
 			return null; // shutting down
 		}
 		Instant now = clock.instant().truncatedTo(ChronoUnit.SECONDS);
-		Instant limit = now.minus(Duration.ofDays(c.retentionDays()));
+		Instant limit = cleanup.before(c.deleteAllAfterDays());
+		Instant textLimit = cleanup.before(c.deleteTextsAfterDays());
 		int unchanged = 0;
 		int errors = 0;
-		int[] results = new int[NewsArchive.Result.values().length];
-		// Sections of a source may word an item differently: within a run the first one counts.
-		Set<List<String>> seen = new HashSet<>();
-		Map<String, State> after = new HashMap<>();
+		int[] results = new int[NewsDatabase.Result.values().length];
+		Map<String, FeedState> after = new HashMap<>();
 		for (NewsFeed feed : feeds) {
-			State before = states.getOrDefault(feed.url(), State.NONE);
+			FeedState before = states.getOrDefault(feed.url(), FeedState.NONE);
 			Answer answer = answers.get(feed.url());
 			List<FeedParser.Entry> entries = List.of();
 			String error = answer.error();
@@ -211,7 +250,7 @@ public final class NewsService implements AutoCloseable {
 				else {
 					log.warn("News: {} not readable: {}", feed.label(), error);
 				}
-				after.put(feed.url(), new State(before.etag(), before.lastModified(), before.lastSuccess(), error, now,
+				after.put(feed.url(), new FeedState(before.etag(), before.lastModified(), before.lastSuccess(), error, now,
 						true, before.possibleGap(), before.undated()));
 				continue;
 			}
@@ -222,6 +261,8 @@ public final class NewsService implements AutoCloseable {
 			Instant gap = before.possibleGap();
 			if (changed) {
 				undated = new HashMap<>();
+				List<FeedParser.Entry> wanted = new ArrayList<>();
+				List<Instant> firstFetched = new ArrayList<>();
 				for (FeedParser.Entry e : entries) {
 					Instant fetched = now;
 					if (e.published() == null) {
@@ -229,16 +270,13 @@ public final class NewsService implements AutoCloseable {
 						undated.put(e.id(), fetched);
 					}
 					Instant time = e.published() == null ? fetched : e.published();
-					if (time.isBefore(limit)) {
-						continue;
+					if (limit == null || !time.isBefore(limit)) {
+						wanted.add(e);
+						firstFetched.add(fetched);
 					}
-					if (seen.add(List.of(feed.source(), e.id()))) {
-						results[archive.add(feed, e, fetched).ordinal()]++;
-					}
-					else {
-						archive.addSection(feed, e.id());
-						results[NewsArchive.Result.KNOWN.ordinal()]++;
-					}
+				}
+				for (NewsDatabase.Result result : database.add(feed, wanted, firstFetched, now, textLimit)) {
+					results[result.ordinal()]++;
 				}
 				if (mayMissItems(entries, before.lastSuccess())) {
 					gap = now;
@@ -248,18 +286,18 @@ public final class NewsService implements AutoCloseable {
 			else {
 				unchanged++;
 			}
-			after.put(feed.url(), new State(answer.response().etag(), answer.response().lastModified(), now,
+			after.put(feed.url(), new FeedState(answer.response().etag(), answer.response().lastModified(), now,
 					before.lastError(), before.lastErrorAt(), false, gap, undated));
 		}
-		int deleted = archive.deleteBefore(limit);
-		// First the items: a state saved without them would skip them as unchanged after a restart.
-		archive.save();
 		saveState(c, after);
-		Summary s = new Summary(feeds.size() - errors, unchanged, results[NewsArchive.Result.NEW.ordinal()],
-				results[NewsArchive.Result.UPDATED.ordinal()], results[NewsArchive.Result.KNOWN.ordinal()], deleted,
-				errors);
-		log.info("News: {} of {} feeds fetched ({} unchanged), {} new, {} updated, {} duplicates, {} deleted, {} errors.",
-				s.fetched(), feeds.size(), s.unchanged(), s.added(), s.updated(), s.duplicates(), s.deleted(), s.errors());
+		Summary s = new Summary(feeds.size() - errors, unchanged, results[NewsDatabase.Result.NEW.ordinal()],
+				results[NewsDatabase.Result.UPDATED.ordinal()], results[NewsDatabase.Result.KNOWN.ordinal()], errors);
+		Map<TextStatus, Integer> texts = articles.takeCounts();
+		log.info("News: {} of {} feeds fetched ({} unchanged), {} new, {} updated, {} duplicates, {} errors. Articles since "
+				+ "the last run: {} texts, {} behind a paywall, {} not allowed, {} errors.", s.fetched(), feeds.size(),
+				s.unchanged(), s.added(), s.updated(), s.duplicates(), s.errors(), texts.getOrDefault(TextStatus.COMPLETE, 0),
+				texts.getOrDefault(TextStatus.PAYWALL, 0), texts.getOrDefault(TextStatus.NOT_ALLOWED, 0),
+				texts.getOrDefault(TextStatus.ERROR, 0));
 		return s;
 	}
 
@@ -280,7 +318,7 @@ public final class NewsService implements AutoCloseable {
 	}
 
 	private Answer fetch(NewsFeed feed) {
-		State s = states.getOrDefault(feed.url(), State.NONE);
+		FeedState s = states.getOrDefault(feed.url(), FeedState.NONE);
 		try {
 			return new Answer(source.fetch(feed.url(), s.etag(), s.lastModified()), null);
 		}
@@ -293,25 +331,29 @@ public final class NewsService implements AutoCloseable {
 		return config;
 	}
 
-	/** Saves new settings and fetches the feeds soon. */
+	/** Saves new settings. If the feeds changed, they are fetched soon. */
 	public synchronized void save(NewsConfig changed) {
 		changed.save(dataDir);
 		NewsConfig before = config;
 		config = changed;
+		nextCleanup = null;
 		dropOutdated(before, changed);
-		requestRun();
+		if (!before.feeds().equals(changed.feeds())) {
+			requestRun();
+		}
 	}
 
 	/**
-	 * After a change of names or retention a feed has to be read in full once, because "unchanged" would
-	 * hide its items from the archive. The state of removed feeds is dropped.
+	 * After a change of names or of the top mark a feed has to be read in full once, because "unchanged" would hide
+	 * its items. The same goes for a longer retention. The state of removed feeds is dropped.
 	 */
 	private void dropOutdated(NewsConfig before, NewsConfig now) {
 		states.keySet().removeIf(url -> now.feed(url) == null);
 		states.replaceAll((url, s) -> {
 			NewsFeed old = before.feed(url);
-			boolean same = old != null && old.label().equals(now.feed(url).label())
-					&& before.retentionDays() == now.retentionDays();
+			NewsFeed feed = now.feed(url);
+			boolean same = old != null && old.label().equals(feed.label()) && old.top() == feed.top()
+					&& Objects.equals(before.deleteAllAfterDays(), now.deleteAllAfterDays());
 			return same ? s : s.unconditional();
 		});
 	}
@@ -323,16 +365,27 @@ public final class NewsService implements AutoCloseable {
 
 	/** All configured feeds with their state, in the configured order. */
 	public List<FeedStatus> feeds() {
+		Map<String, Long> counts = database.feedCounts();
 		return config.feeds().stream().map(f -> {
-			State s = states.getOrDefault(f.url(), State.NONE);
+			FeedState s = states.getOrDefault(f.url(), FeedState.NONE);
 			return new FeedStatus(f, s.lastSuccess(), s.lastError(), s.lastErrorAt(), s.failing(), s.possibleGap(),
-					archive.count(f));
+					counts.getOrDefault(f.source() + "\n" + f.section(), 0L));
 		}).toList();
 	}
 
 	/** Number of items in the archive. */
-	public int size() {
-		return archive.size();
+	public long size() {
+		return database.size();
+	}
+
+	/** Size of the database in bytes. */
+	public long databaseBytes() {
+		return database.bytes();
+	}
+
+	/** Number of items per source and state of their text. */
+	public Map<String, Map<TextStatus, Long>> textCounts() {
+		return database.textCounts();
 	}
 
 	/**
@@ -340,72 +393,46 @@ public final class NewsService implements AutoCloseable {
 	 *
 	 * @param from inclusive
 	 * @param to   exclusive
-	 * @param text part of title or summary, case-insensitive
+	 * @param text words for the full-text search, see {@link NewsDatabase#match}
+	 * @throws IllegalArgumentException if the text contains no word
 	 */
-	public Found find(Instant from, Instant to, String source, String section, String text, int limit) {
-		List<NewsItem> all = archive.find(new NewsArchive.Query(from, to, source, section, text));
-		return new Found(all.size(), all.subList(0, Math.min(limit, all.size())));
+	public Found find(Instant from, Instant to, String source, String section, boolean topOnly, String text, int limit) {
+		NewsDatabase.Found f = database.find(new NewsDatabase.Query(from, to, source, section, topOnly, text), limit);
+		return new Found(f.total(), f.items());
 	}
 
-	private void loadState() {
-		Path file = stateFile();
-		try {
-			Map<String, Object> root = JsonFiles.read(file);
-			if (root == null) {
-				return;
-			}
-			for (String url : root.keySet()) {
-				Map<String, Object> m = JsonFiles.object(root, url, file);
-				Map<String, Instant> undated = new HashMap<>();
-				Map<String, Object> times = JsonFiles.object(m, "undated", file);
-				times.keySet().forEach(id -> undated.put(id, instant(times, id, file)));
-				states.put(url, new State(JsonFiles.string(m, "etag", file), JsonFiles.string(m, "lastModified", file),
-						instant(m, "lastSuccess", file), JsonFiles.string(m, "lastError", file),
-						instant(m, "lastErrorAt", file), JsonFiles.bool(m, "failing", false, file),
-						instant(m, "possibleGap", file), undated));
-			}
-		}
-		catch (IllegalStateException | DateTimeException e) {
-			// Only means that every feed is read in full once.
-			states.clear();
-			log.warn("News: state of the feeds not readable, starting without it: {}", e.getMessage());
-		}
+	/** An item with its text, {@code null} if there is none with this number. */
+	public NewsItem get(long id) {
+		return database.get(id);
 	}
 
-	private static Instant instant(Map<String, Object> m, String name, Path file) {
-		String s = JsonFiles.string(m, name, file);
-		return s == null ? null : Instant.parse(s);
+	/** Runs the cleanup within a few seconds. */
+	public void requestCleanup() {
+		cleanupRequested = true;
+	}
+
+	/** Whether a cleanup runs or was asked for. */
+	public boolean cleaning() {
+		return cleaning || cleanupRequested;
+	}
+
+	/** What a cleanup would delete now with the saved settings. */
+	public CleanupPreview cleanupPreview() {
+		NewsDatabase.Affected a = cleanup.preview(config);
+		return new CleanupPreview(a.texts(), a.articles());
+	}
+
+	/** {@code null} if there was none yet. */
+	public CleanupResult lastCleanup() {
+		NewsCleanup.Result r = database.lastCleanup();
+		return r == null ? null : new CleanupResult(r.at(), r.texts(), r.articles(), r.freedBytes());
 	}
 
 	/** @param used the settings of the run; they may have changed in the meantime */
-	private synchronized void saveState(NewsConfig used, Map<String, State> after) {
+	private synchronized void saveState(NewsConfig used, Map<String, FeedState> after) {
 		states.putAll(after);
 		dropOutdated(used, config);
-		Map<String, Object> root = new LinkedHashMap<>();
-		states.forEach((url, s) -> {
-			Map<String, Object> m = new LinkedHashMap<>();
-			m.put("etag", s.etag());
-			m.put("lastModified", s.lastModified());
-			m.put("lastSuccess", text(s.lastSuccess()));
-			m.put("lastError", s.lastError());
-			m.put("lastErrorAt", text(s.lastErrorAt()));
-			m.put("failing", s.failing());
-			m.put("possibleGap", text(s.possibleGap()));
-			Map<String, Object> undated = new LinkedHashMap<>();
-			s.undated().forEach((id, t) -> undated.put(id, t.toString()));
-			m.put("undated", undated.isEmpty() ? null : undated);
-			m.values().removeIf(Objects::isNull);
-			root.put(url, m);
-		});
-		JsonFiles.write(stateFile(), root);
-	}
-
-	private static String text(Instant t) {
-		return t == null ? null : t.toString();
-	}
-
-	private Path stateFile() {
-		return dataDir.resolve(NewsArchive.DIRECTORY).resolve(STATE_FILE);
+		database.saveFeedStates(states);
 	}
 
 }

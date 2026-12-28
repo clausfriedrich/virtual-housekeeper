@@ -7,45 +7,59 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.sql.DriverManager;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalTime;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Random;
 import java.util.concurrent.ConcurrentHashMap;
 
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+/** The newsreader with a real database, but without network and with a clock of its own. */
 class NewsServiceTest {
 
 	private static final ZoneId ZONE = ZoneId.of("Europe/Berlin");
 
+	/** 7:00 in Berlin. */
 	private static final Instant START = Instant.parse("2026-12-28T06:00:00Z");
 
-	private static final NewsFeed ALL = new NewsFeed("Tagesschau", "Alle", "https://a.example/all", true);
+	private static final NewsFeed ALL = new NewsFeed("Tagesschau", "Alle", "https://a.example/all", true, false);
 
-	private static final NewsFeed INLAND = new NewsFeed("Tagesschau", "Inland", "https://a.example/inland", true);
+	private static final NewsFeed INLAND = new NewsFeed("Tagesschau", "Inland", "https://a.example/inland", true, true);
 
-	private static final NewsFeed OTHER = new NewsFeed("FAZ", "Politik", "https://b.example/politik", true);
+	private static final NewsFeed OTHER = new NewsFeed("FAZ", "Politik", "https://b.example/politik", true, false);
 
 	@TempDir
 	Path dataDir;
 
 	private Instant now = START;
 
-	/** What the servers answer: a feed, an {@link IllegalStateException}, or nothing for HTTP 304. */
+	/** What the servers answer to feeds: the feed, an {@link IllegalStateException}, or nothing for HTTP 304. */
 	private final Map<String, Object> web = new ConcurrentHashMap<>();
 
-	/** The ETag sent with the last request, "-" for none. */
+	/** Article pages; an unknown one gives HTTP 404. */
+	private final Map<String, FeedClient.Page> pages = new ConcurrentHashMap<>();
+
+	private final List<String> requestedPages = new ArrayList<>();
+
 	private final Map<String, String> sentEtags = new ConcurrentHashMap<>();
+
+	private NewsService service;
 
 	private final Clock clock = new Clock() {
 
@@ -68,13 +82,23 @@ class NewsServiceTest {
 
 	@BeforeEach
 	void setUp() {
-		new NewsConfig(30, 7, List.of(ALL, INLAND, OTHER)).save(dataDir);
-		web.put(ALL.url(), rss());
-		web.put(INLAND.url(), rss());
-		web.put(OTHER.url(), rss());
+		config(null, 365).save(dataDir);
+		for (NewsFeed f : List.of(ALL, INLAND, OTHER)) {
+			web.put(f.url(), rss());
+		}
+		service = open();
 	}
 
-	private NewsService service() {
+	@AfterEach
+	void close() {
+		service.close();
+	}
+
+	private static NewsConfig config(Integer texts, Integer all) {
+		return new NewsConfig(30, 5, LocalTime.of(3, 0), texts, all, List.of(ALL, INLAND, OTHER));
+	}
+
+	private NewsService open() {
 		return new NewsService(dataDir, (url, etag, modified) -> {
 			sentEtags.put(url, etag == null ? "-" : etag);
 			Object answer = web.get(url);
@@ -83,7 +107,34 @@ class NewsServiceTest {
 			}
 			return answer == null ? new FeedClient.Response(null, etag, modified)
 					: new FeedClient.Response(answer.toString().getBytes(StandardCharsets.UTF_8), "\"1\"", null);
-		}, clock, ZONE);
+		}, null, clock, ZONE);
+	}
+
+	private void reopen() {
+		service.close();
+		service = open();
+	}
+
+	private FeedClient.Page fetchPage(URI uri) {
+		requestedPages.add(uri.toString());
+		return pages.getOrDefault(uri.toString(), answer(404, "", null));
+	}
+
+	/** The article fetcher on the same database, without real pauses. */
+	private ArticleFetcher fetcher() {
+		return new ArticleFetcher(new NewsDatabase(dataDir, ZONE), this::fetchPage, () -> Duration.ofSeconds(5), clock) {
+			@Override
+			void pause(Duration wait) {
+			}
+		};
+	}
+
+	private static FeedClient.Page answer(int status, String body, String location) {
+		return new FeedClient.Page(status, body.getBytes(StandardCharsets.UTF_8), "utf-8", location, null);
+	}
+
+	private static FeedClient.Page article(String text) {
+		return answer(200, "<article><p>" + text + " " + "Und so weiter. ".repeat(10) + "</p></article>", null);
 	}
 
 	private static String rss(String... items) {
@@ -91,14 +142,23 @@ class NewsServiceTest {
 	}
 
 	private static String item(String id, String title, Instant published) {
-		return "<item><guid>" + id + "</guid><title>" + title + "</title><description>Text zu " + id + "</description>"
-				+ (published == null ? "" : "<pubDate>"
+		return "<item><guid>" + id + "</guid><title>" + title + "</title><description>Text zu " + id + "</description><link>"
+				+ "https://a.example/" + id + "</link>" + (published == null ? "" : "<pubDate>"
 						+ DateTimeFormatter.RFC_1123_DATE_TIME.format(published.atOffset(ZoneOffset.UTC)) + "</pubDate>")
 				+ "</item>";
 	}
 
-	private static List<NewsItem> all(NewsService s) {
-		return s.find(null, null, null, null, null, 1000).items();
+	private List<NewsItem> all() {
+		return service.find(null, null, null, null, false, null, 1000).items();
+	}
+
+	private NewsItem only() {
+		assertEquals(1, all().size());
+		return service.get(all().getFirst().id());
+	}
+
+	private long hits(String text) {
+		return service.find(null, null, null, null, false, text, 10).total();
 	}
 
 	@Test
@@ -107,88 +167,226 @@ class NewsServiceTest {
 		web.put(ALL.url(), rss(item("1", "Eins", t), item("2", "Zwei", t.minusSeconds(60))));
 		web.put(INLAND.url(), rss(item("1", "Eins", t)));
 		web.put(OTHER.url(), rss(item("1", "Eins", t)));
-		NewsService s = service();
-		assertEquals(new NewsService.Summary(3, 0, 3, 0, 1, 0, 0), s.run());
-		List<NewsItem> found = s.find(null, null, "tagesschau", null, null, 10).items();
-		assertEquals(List.of("1", "2"), found.stream().map(NewsItem::id).toList(), "newest first");
+		assertEquals(new NewsService.Summary(3, 0, 3, 0, 1, 0), service.run());
+		List<NewsItem> found = service.find(null, null, "tagesschau", null, false, null, 10).items();
+		assertEquals(List.of("1", "2"), found.stream().map(NewsItem::guid).toList(), "newest first");
 		assertEquals(List.of("Alle", "Inland"), found.getFirst().sections());
 		assertEquals("2026-12-28T06:50+01:00", found.getFirst().published().toString());
 		assertEquals("2026-12-28T07:00+01:00", found.getFirst().fetched().toString());
-		assertEquals(1, s.find(null, null, "FAZ", null, null, 10).total(), "another source is another item");
+		assertTrue(found.getFirst().top(), "it was in the top feed too");
+		assertFalse(found.getLast().top());
+		assertEquals(1, service.find(null, null, null, null, true, null, 10).total(), "only top news");
 
 		now = now.plusSeconds(1800);
-		assertEquals(new NewsService.Summary(3, 0, 0, 0, 4, 0, 0), s.run(), "nothing new");
-		assertEquals(List.of(2L, 1L, 1L), s.feeds().stream().map(NewsService.FeedStatus::items).toList());
+		assertEquals(new NewsService.Summary(3, 0, 0, 0, 4, 0), service.run(), "nothing new");
+		assertEquals(List.of(2L, 1L, 1L), service.feeds().stream().map(NewsService.FeedStatus::items).toList());
 	}
 
 	@Test
-	void aChangedItemIsUpdated() {
+	void aChangedItemIsUpdatedAndItsPageFetchedAgain() {
 		Instant t = START.minusSeconds(600);
 		web.put(ALL.url(), rss(item("1", "Eins", t)));
-		NewsService s = service();
-		s.run();
+		// Another wording in a second feed is no change, however often it comes
+		web.put(INLAND.url(), rss(item("1", "Anders", t)));
+		pages.put("https://a.example/1", article("Erste Fassung."));
+		ArticleFetcher fetcher = fetcher();
+		service.run();
+		assertTrue(fetcher.fetchNext());
+		assertTrue(only().text().startsWith("Erste Fassung."));
 		now = now.plusSeconds(1800);
-		web.put(ALL.url(), rss(item("1", "Eins, neu", t.plusSeconds(900))));
-		// Another wording in a second feed must not turn the item back and forth
-		web.put(INLAND.url(), rss(item("1", "Eins", t)));
-		assertEquals(new NewsService.Summary(3, 0, 0, 1, 1, 0, 0), s.run());
-		assertEquals(1, all(s).size());
-		NewsItem i = all(s).getFirst();
+		assertEquals(0, service.run().updated());
+		assertFalse(fetcher.fetchNext(), "nothing changed, nothing to fetch");
+
+		now = now.plusSeconds(1800);
+		web.put(ALL.url(), rss(item("1", "Eins, neu", t)));
+		pages.put("https://a.example/1", article("Zweite Fassung."));
+		assertEquals(1, service.run().updated());
+		assertTrue(only().text().startsWith("Erste Fassung."), "until the new one is there");
+		assertTrue(fetcher.fetchNext());
+		NewsItem i = only();
 		assertEquals("Eins, neu", i.title());
-		assertEquals(List.of("Alle", "Inland"), i.sections());
-		assertEquals(t.plusSeconds(900), i.published().toInstant());
+		assertTrue(i.text().startsWith("Zweite Fassung."));
+		assertEquals(now, i.modified().toInstant());
 		assertEquals(START, i.fetched().toInstant(), "the first fetch");
+		assertEquals(0, hits("erste"), "the search index follows");
+		assertEquals(1, hits("zweite"));
+
+		now = now.plusSeconds(1800);
+		assertEquals(0, service.run().updated());
+		pages.clear();
+		web.put(ALL.url(), rss(item("1", "Eins, neuer", t)));
+		service.run();
+		assertTrue(fetcher.fetchNext());
+		assertEquals(TextStatus.COMPLETE, only().textStatus(), "a failure does not take the text away");
+		assertEquals("HTTP 404", only().textError());
 	}
 
 	@Test
-	void oldItemsAreDeletedAndDoNotComeBack() throws Exception {
-		Instant old = START.minus(Duration.ofDays(6));
-		web.put(ALL.url(), rss(item("alt", "Alt", old), item("neu", "Neu", START), item("ohne", "Ohne Zeit", null),
-				item("uralt", "Uralt", START.minus(Duration.ofDays(8)))));
-		NewsService s = service();
-		assertEquals(3, s.run().added(), "older than 7 days is not stored");
-		Path oldDay = dataDir.resolve("news/2026-12-22.json");
-		assertTrue(Files.exists(oldDay));
+	void failedArticlesAreTriedAgainThreeTimes() {
+		web.put(ALL.url(), rss(item("1", "Eins", START)));
+		service.run();
+		ArticleFetcher fetcher = fetcher();
+		assertTrue(fetcher.fetchNext());
+		assertEquals(TextStatus.ERROR, only().textStatus());
+		for (Duration wait : ArticleFetcher.RETRIES) {
+			now = now.plus(wait).minusSeconds(1);
+			assertFalse(fetcher.fetchNext(), "too early");
+			now = now.plusSeconds(1);
+			assertTrue(fetcher.fetchNext());
+		}
+		now = now.plus(Duration.ofDays(30));
+		assertFalse(fetcher.fetchNext(), "given up");
+		assertEquals(Map.of(TextStatus.ERROR, 4), fetcher.takeCounts());
+		assertEquals(Map.of("Tagesschau", Map.of(TextStatus.ERROR, 1L)), service.textCounts());
+	}
 
-		now = old.plus(Duration.ofDays(7));
-		assertEquals(0, s.run().deleted(), "exactly 7 days");
+	@Test
+	void pausesBetweenTwoArticlesOfASource() {
+		web.put(ALL.url(), rss(item("1", "Eins", START), item("2", "Zwei", START.minusSeconds(1))));
+		web.put(OTHER.url(), rss(item("3", "Drei", START.minusSeconds(2))));
+		service.run();
+		ArticleFetcher fetcher = fetcher();
+		assertTrue(fetcher.fetchNext());
+		assertTrue(fetcher.fetchNext(), "another source does not have to wait");
+		assertFalse(fetcher.fetchNext());
+		now = now.plusSeconds(5);
+		assertTrue(fetcher.fetchNext());
+		assertEquals(List.of("https://a.example/robots.txt", "https://a.example/1", "https://a.example/3",
+				"https://a.example/2"), requestedPages, "newest first, robots.txt once");
+	}
+
+	@Test
+	void respectsRobotsTxtAlsoAfterARedirect() {
+		web.put(ALL.url(), rss(item("1", "Eins", START), item("geheim", "Zwei", START.minusSeconds(1))));
+		pages.put("https://a.example/robots.txt", answer(200, "User-agent: *\nDisallow: /geheim\nCrawl-delay: 60", null));
+		pages.put("https://a.example/1", answer(302, "", "https://c.example/x"));
+		pages.put("https://c.example/robots.txt", answer(200, "User-agent: *\nDisallow: /", null));
+		service.run();
+		ArticleFetcher fetcher = fetcher();
+		fetcher.fetchNext();
+		now = now.plusSeconds(5);
+		fetcher.fetchNext();
+		assertEquals(Map.of("Tagesschau", Map.of(TextStatus.NOT_ALLOWED, 2L)), service.textCounts());
+		assertFalse(requestedPages.contains("https://a.example/geheim"));
+		assertFalse(requestedPages.contains("https://c.example/x"));
+		now = now.plus(Duration.ofDays(2));
+		assertFalse(fetcher.fetchNext(), "not tried again");
+	}
+
+	@Test
+	void waitsIfTheServerAsksTo() {
+		web.put(ALL.url(), rss(item("1", "Eins", START)));
+		pages.put("https://a.example/1", new FeedClient.Page(429, new byte[0], null, null, "7200"));
+		service.run();
+		ArticleFetcher fetcher = fetcher();
+		assertTrue(fetcher.fetchNext());
+		assertEquals(TextStatus.PENDING, only().textStatus());
+		now = now.plusSeconds(7199);
+		assertFalse(fetcher.fetchNext());
 		now = now.plusSeconds(1);
-		assertEquals(1, s.run().deleted());
-		assertFalse(Files.exists(oldDay), "the empty day is gone");
+		assertTrue(fetcher.fetchNext());
+	}
 
-		now = START.plus(Duration.ofDays(7)).plusSeconds(1);
-		assertEquals(2, s.run().deleted(),
-				"without a time the first fetch counts");
-		assertEquals(0, s.run().added(), "still delivered, but not new again");
-		assertEquals(0, service().run().added(), "also after a restart");
+	@Test
+	void theCleanupDeletesTextsAndItemsSeparately() {
+		Random random = new Random(1);
+		List<String> items = new ArrayList<>();
+		for (int i = 0; i < 40; i++) {
+			items.add(item("a" + i, "Titel" + i, START.minus(Duration.ofDays(i))));
+			StringBuilder text = new StringBuilder("Fassung" + i);
+			for (int w = 0; w < 1000; w++) {
+				text.append(' ').append(Long.toString(random.nextLong(), 36));
+			}
+			pages.put("https://a.example/a" + i, article(text.toString()));
+		}
+		web.put(ALL.url(), rss(items.toArray(String[]::new)));
+		service.run();
+		ArticleFetcher fetcher = fetcher();
+		while (fetcher.fetchNext()) {
+			now = now.plusSeconds(5);
+		}
+		now = START;
+		assertEquals(new NewsService.CleanupPreview(0, 0), service.cleanupPreview(), "nothing is older than a year");
+		assertNull(service.lastCleanup());
+
+		service.save(config(10, null));
+		assertEquals(new NewsService.CleanupPreview(29, 0), service.cleanupPreview(), "older than 10 days");
+		long before = service.databaseBytes();
+		cleanUp();
+		NewsService.CleanupResult last = service.lastCleanup();
+		assertEquals(29, last.texts());
+		assertEquals(0, last.items());
+		assertTrue(last.freedBytes() > before / 2, before + " " + last);
+		assertEquals(40, service.size());
+		assertEquals(1, hits("fassung10"), "exactly 10 days");
+		assertEquals(0, hits("fassung11"));
+		assertEquals(1, hits("titel11"), "title and summary stay");
+		NewsItem old = service.get(service.find(null, null, null, null, false, "titel11", 1).items().getFirst().id());
+		assertEquals(TextStatus.DELETED, old.textStatus());
+		assertNull(old.text());
+
+		service.save(config(5, 20));
+		assertEquals(new NewsService.CleanupPreview(5, 19), service.cleanupPreview(), "texts only of items that stay");
+		cleanUp();
+		assertEquals(new NewsService.CleanupPreview(0, 0), service.cleanupPreview());
+		assertEquals(21, service.size());
+		assertEquals(0, hits("titel21"));
+
+		service.run();
+		assertEquals(21, service.size(), "still delivered, but too old");
+	}
+
+	private void cleanUp() {
+		service.requestCleanup();
+		assertTrue(service.cleaning());
+		service.tick();
+		assertFalse(service.cleaning());
+	}
+
+	@Test
+	void theCleanupRunsAtNight() {
+		web.put(ALL.url(), rss(item("1", "Eins", START.minus(Duration.ofDays(364)).minusSeconds(3600)), item("2", "Zwei", null)));
+		service.tick();
+		now = Instant.parse("2026-12-29T01:59:59Z");
+		service.tick();
+		assertNull(service.lastCleanup());
+		now = Instant.parse("2026-12-29T02:00:00Z");
+		service.tick();
+		assertEquals(now, service.lastCleanup().at(), "3:00 in Berlin");
+		now = Instant.parse("2026-12-30T02:00:00Z");
+		service.tick();
+		assertEquals(1, service.lastCleanup().items());
+		now = START.plus(Duration.ofDays(366));
+		service.tick();
+		assertEquals(0, service.size(), "without a time the first fetch counts");
+		assertEquals(0, service.run().added(), "still delivered, but not new again");
+		reopen();
+		assertEquals(0, service.run().added(), "also after a restart");
 	}
 
 	@Test
 	void survivesARestart() throws Exception {
 		web.put(ALL.url(), rss(item("1", "Eins", START), item("2", "Zwei", null)));
-		NewsService s = service();
-		s.run();
+		service.run();
+		List<NewsItem> before = all();
 		web.remove(ALL.url());
-		NewsService again = service();
-		assertEquals(all(s), all(again));
-		NewsService.Summary summary = again.run();
-		assertEquals(1, summary.unchanged());
+		reopen();
+		assertEquals(before, all());
+		assertEquals(1, service.run().unchanged());
 		assertEquals("\"1\"", sentEtags.get(ALL.url()));
-		assertEquals(2, again.size());
-	}
 
-	@Test
-	void aDamagedDayIsSetAsideAndReadAgain() throws Exception {
-		web.put(ALL.url(), rss(item("1", "Eins", START)));
-		service().run();
-		Path day = dataDir.resolve("news/2026-12-28.json");
-		Files.writeString(day, "{ kaputt");
-		NewsService s = service();
-		assertEquals(0, s.size());
-		assertTrue(Files.exists(day.resolveSibling("2026-12-28.json.broken")));
-		s.run();
-		assertEquals("-", sentEtags.get(ALL.url()), "read in full");
-		assertEquals(1, s.size());
+		service.close();
+		try (var c = DriverManager.getConnection("jdbc:sqlite:" + dataDir.resolve("news/news.db"));
+				var s = c.createStatement()) {
+			assertEquals(1, s.executeQuery("PRAGMA user_version").getInt(1));
+			s.execute("PRAGMA user_version = 99");
+		}
+		assertThrows(IllegalStateException.class, this::open, "written by a later version");
+		try (var c = DriverManager.getConnection("jdbc:sqlite:" + dataDir.resolve("news/news.db"));
+				var s = c.createStatement()) {
+			s.execute("PRAGMA user_version = 1");
+		}
+		service = open();
 	}
 
 	@Test
@@ -196,37 +394,46 @@ class NewsServiceTest {
 		web.put(ALL.url(), new IllegalStateException("HTTP 500"));
 		web.put(INLAND.url(), "<html/>");
 		web.put(OTHER.url(), rss(item("1", "Eins", START)));
-		NewsService s = service();
-		assertEquals(new NewsService.Summary(1, 0, 1, 0, 0, 0, 2), s.run());
-		NewsService.FeedStatus failed = s.feeds().getFirst();
+		assertEquals(new NewsService.Summary(1, 0, 1, 0, 0, 2), service.run());
+		NewsService.FeedStatus failed = service.feeds().getFirst();
 		assertTrue(failed.failing());
 		assertEquals("HTTP 500", failed.lastError());
 		assertNull(failed.lastSuccess());
-		assertTrue(s.feeds().get(1).lastError().startsWith("not a readable feed"), s.feeds().get(1).lastError());
+		assertTrue(service.feeds().get(1).lastError().startsWith("not a readable feed"));
 
 		now = now.plusSeconds(1800);
 		web.put(ALL.url(), rss());
-		s.run();
-		assertFalse(s.feeds().getFirst().failing());
-		assertEquals(now, s.feeds().getFirst().lastSuccess());
-		assertEquals(START, s.feeds().getFirst().lastErrorAt(), "the last error stays visible");
+		service.run();
+		assertFalse(service.feeds().getFirst().failing());
+		assertEquals(now, service.feeds().getFirst().lastSuccess());
+		assertEquals(START, service.feeds().getFirst().lastErrorAt(), "the last error stays visible");
 	}
 
 	@Test
-	void findsByPeriodSectionAndText() {
-		web.put(ALL.url(), rss(item("1", "Bundestag stimmt ab", START.minusSeconds(3600)),
+	void searches() {
+		web.put(ALL.url(), rss(item("1", "Ebola-Ausbruch im Kongo", START.minusSeconds(3600)),
 				item("2", "Übung der Feuerwehr", START.minusSeconds(7200))));
 		web.put(INLAND.url(), rss(item("2", "Übung der Feuerwehr", START.minusSeconds(7200))));
-		NewsService s = service();
-		s.run();
-		assertEquals("2", s.find(null, null, null, "inland", null, 10).items().getFirst().id());
-		assertEquals("2", s.find(null, null, null, null, "übung", 10).items().getFirst().id());
-		assertEquals(2, s.find(null, null, null, null, "text zu", 10).total(), "also in the summary");
-		assertEquals(1, s.find(START.minusSeconds(3600), null, null, null, null, 10).total(), "from is inclusive");
-		assertEquals(1, s.find(null, START.minusSeconds(3600), null, null, null, 10).total(), "to is exclusive");
-		NewsService.Found limited = s.find(null, null, null, null, null, 1);
+		pages.put("https://a.example/1", article("Die Weltgesundheitsorganisation warnt."));
+		service.run();
+		fetcher().fetchNext();
+		assertEquals("2", service.find(null, null, null, "inland", false, null, 10).items().getFirst().guid());
+		assertEquals(1, hits("übung"));
+		assertEquals(1, hits("ubung feuer"), "all words, also as beginnings");
+		assertEquals(0, hits("übung kongo"));
+		assertEquals(2, hits("übung OR kongo"));
+		assertEquals(1, hits("\"ebola ausbruch\""));
+		assertEquals(0, hits("\"ausbruch ebola\""));
+		assertEquals(1, hits("weltgesundheits"), "in the article text");
+		assertEquals(2, hits("text"), "in the summary");
+		assertEquals(0, hits("NOT * ) ' \" ("), "no syntax gets through");
+		assertThrows(IllegalArgumentException.class, () -> hits("- *"));
+		assertEquals(1, service.find(START.minusSeconds(3600), null, null, null, false, null, 10).total(), "inclusive");
+		assertEquals(1, service.find(null, START.minusSeconds(3600), null, null, false, null, 10).total(), "exclusive");
+		NewsService.Found limited = service.find(null, null, null, null, false, null, 1);
 		assertEquals(2, limited.total());
-		assertEquals("1", limited.items().getFirst().id());
+		assertEquals("1", limited.items().getFirst().guid());
+		assertNull(limited.items().getFirst().text(), "a search gives no texts");
 	}
 
 	@Test
@@ -238,56 +445,64 @@ class NewsServiceTest {
 			later[i] = item("b" + i, "B", START.plusSeconds(60));
 		}
 		web.put(ALL.url(), rss(first));
-		NewsService s = service();
-		s.run();
-		assertNull(s.feeds().getFirst().possibleGap(), "the first fetch says nothing");
+		service.run();
+		assertNull(service.feeds().getFirst().possibleGap(), "the first fetch says nothing");
 		now = now.plusSeconds(1800);
 		web.put(ALL.url(), rss(later));
-		s.run();
-		assertEquals(now, s.feeds().getFirst().possibleGap());
+		service.run();
+		assertEquals(now, service.feeds().getFirst().possibleGap());
 	}
 
 	@Test
-	void runsAtTheIntervalAndOnRequest() {
+	void runsAtTheIntervalAndAfterAChangeOfTheFeeds() {
 		web.put(ALL.url(), rss(item("1", "Eins", START)));
-		NewsService s = service();
-		s.tick();
+		service.tick();
 		web.put(ALL.url(), rss(item("1", "Eins", START), item("2", "Zwei", START)));
 		now = START.plusSeconds(30 * 60 - 1);
-		s.tick();
-		assertEquals(1, s.size());
+		service.tick();
+		assertEquals(1, service.size());
 		now = START.plusSeconds(30 * 60);
-		s.tick();
-		assertEquals(2, s.size());
+		service.tick();
+		assertEquals(2, service.size());
 
-		// A changed name: read in full at once, although the feed itself has not changed
-		s.save(new NewsConfig(30, 7, List.of(new NewsFeed("ARD", "Alle", ALL.url(), true),
-				new NewsFeed("FAZ", "Politik", OTHER.url(), false))));
+		// Now a top feed: read in full at once, although the feed itself has not changed
+		service.save(service.config().withFeeds(List.of(new NewsFeed("Tagesschau", "Alle", ALL.url(), true, true),
+				new NewsFeed("FAZ", "Politik", OTHER.url(), false, false))));
 		sentEtags.clear();
-		s.tick();
+		service.tick();
 		assertEquals(Map.of(ALL.url(), "-"), sentEtags, "inactive and removed feeds are not fetched");
-		assertEquals(2, s.find(null, null, "ARD", null, null, 10).total());
-		assertEquals(s.config(), NewsConfig.load(dataDir));
+		assertEquals(2, service.find(null, null, null, null, true, null, 10).total());
+		assertEquals(service.config(), NewsConfig.load(dataDir));
 	}
 
 	@Test
 	void configuration() throws Exception {
-		Files.delete(dataDir.resolve(NewsConfig.FILE));
+		Path file = dataDir.resolve(NewsConfig.FILE);
+		Files.delete(file);
 		NewsConfig c = NewsConfig.load(dataDir);
 		assertEquals(28, c.feeds().size(), "the feeds shipped with the housekeeper");
-		assertEquals(30, c.intervalMinutes());
-		assertEquals(7, c.retentionDays());
-		assertTrue(Files.exists(dataDir.resolve(NewsConfig.FILE)));
+		assertEquals(4, c.feeds().stream().filter(NewsFeed::top).count());
+		assertEquals(new NewsConfig(30, 5, LocalTime.of(3, 0), null, 365, c.feeds()), c);
+		assertTrue(Files.exists(file));
 		assertNotNull(c.feed("https://newsfeed.zeit.de/index"));
+		NewsConfig never = config(null, null);
+		never.save(dataDir);
+		assertEquals(never, NewsConfig.load(dataDir), "never delete");
+		Files.writeString(file, "{}");
+		assertEquals(365, NewsConfig.load(dataDir).deleteAllAfterDays());
 
-		assertThrows(IllegalArgumentException.class, () -> new NewsConfig(4, 7, List.of()));
-		assertThrows(IllegalArgumentException.class, () -> new NewsConfig(30, 0, List.of()));
-		assertThrows(IllegalArgumentException.class, () -> new NewsConfig(30, 7, List.of(ALL, ALL)));
-		assertThrows(IllegalArgumentException.class, () -> new NewsFeed("A", "B", "file:///etc/passwd", true));
-		assertThrows(IllegalArgumentException.class, () -> new NewsFeed("A", "B", "https://u:p@a.example/", true));
-		assertThrows(IllegalArgumentException.class, () -> new NewsFeed(" ", "B", "https://a.example/", true));
-		Files.writeString(dataDir.resolve(NewsConfig.FILE), "{\"intervalMinutes\": 1}");
-		assertThrows(IllegalStateException.class, () -> NewsConfig.load(dataDir));
+		LocalTime three = LocalTime.of(3, 0);
+		assertThrows(IllegalArgumentException.class, () -> new NewsConfig(4, 5, three, null, 365, List.of()));
+		assertThrows(IllegalArgumentException.class, () -> new NewsConfig(30, 0, three, null, 365, List.of()));
+		assertThrows(IllegalArgumentException.class, () -> new NewsConfig(30, 5, three, 0, 365, List.of()));
+		assertThrows(IllegalArgumentException.class, () -> new NewsConfig(30, 5, three, null, 365, List.of(ALL, ALL)));
+		assertThrows(IllegalArgumentException.class, () -> new NewsFeed("A", "B", "file:///etc/passwd", true, false));
+		assertThrows(IllegalArgumentException.class, () -> new NewsFeed("A", "B", "https://u:p@a.example/", true, false));
+		assertThrows(IllegalArgumentException.class, () -> new NewsFeed(" ", "B", "https://a.example/", true, false));
+		for (String wrong : List.of("{\"intervalMinutes\": 1}", "{\"cleanupTime\": \"3 Uhr\"}")) {
+			Files.writeString(file, wrong);
+			assertThrows(IllegalStateException.class, () -> NewsConfig.load(dataDir));
+		}
 	}
 
 }
