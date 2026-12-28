@@ -176,6 +176,7 @@ public final class AdminServer implements AutoCloseable {
 		context.addServlet(new ServletHolder(new CalendarServlet(serverName, housekeeper)), CalendarServlet.PATH);
 		context.addServlet(new ServletHolder(new WeatherServlet(serverName, housekeeper)), WeatherServlet.PATH);
 		context.addServlet(new ServletHolder(new TrendsServlet(serverName, housekeeper)), TrendsServlet.PATH);
+		context.addServlet(new ServletHolder(new NewsServlet(serverName, housekeeper)), NewsServlet.PATH);
 		context.addServlet(new ServletHolder(new PresenceServlet(serverName, housekeeper)), PresenceServlet.PATH);
 		context.addServlet(new ServletHolder(new CamerasServlet(serverName, housekeeper)), CamerasServlet.PATH);
 		context.addServlet(new ServletHolder(new StatusServlet(status, housekeeper.zone())), StatusServlet.PATH);

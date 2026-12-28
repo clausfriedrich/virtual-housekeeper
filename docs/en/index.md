@@ -22,6 +22,7 @@ planned.
 - [Cameras](cameras.md): variables from camera events
 - [Mail](mail.md): reading the inbox for the AI
 - [Birthdays and anniversaries](contacts.md): dates from the contacts for the AI
+- [News](news.md): news feeds, collected for the AI
 - [AI and MCP](ai-and-mcp.md): what the AI may do and how to allow it
 - [Overview, status and logs](monitoring.md): what the pages show, warnings, log files
 
@@ -38,6 +39,7 @@ planned.
 | Triggers | The triggers, today's switching times, the last actions |
 | Presence | Whether anybody is at home and why; phones, motion sensors, outer doors |
 | Cameras | Cameras, camera types and which variable an event sets |
+| News | The news feeds for the AI and their state; interval and retention |
 | Settings | Switches for the AI, day status names, time zone, test message to the phone |
 | Event log | Every change of a variable, per day |
 

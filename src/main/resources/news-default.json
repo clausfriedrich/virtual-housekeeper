@@ -1,0 +1,146 @@
+{
+  "formatVersion" : 1,
+  "intervalMinutes" : 30,
+  "retentionDays" : 7,
+  "feeds" : [ {
+    "source": "Tagesschau",
+    "section": "Alle Meldungen",
+    "url": "https://www.tagesschau.de/infoservices/alle-meldungen-100~rss2.xml",
+    "active": true
+  }, {
+    "source": "Tagesschau",
+    "section": "Startseite",
+    "url": "https://www.tagesschau.de/index~rss2.xml",
+    "active": true
+  }, {
+    "source": "Tagesschau",
+    "section": "Inland",
+    "url": "https://www.tagesschau.de/inland/index~rss2.xml",
+    "active": true
+  }, {
+    "source": "Tagesschau",
+    "section": "Innenpolitik",
+    "url": "https://www.tagesschau.de/inland/innenpolitik/index~rss2.xml",
+    "active": true
+  }, {
+    "source": "Tagesschau",
+    "section": "Ausland",
+    "url": "https://www.tagesschau.de/ausland/index~rss2.xml",
+    "active": true
+  }, {
+    "source": "Tagesschau",
+    "section": "Wirtschaft",
+    "url": "https://www.tagesschau.de/wirtschaft/index~rss2.xml",
+    "active": true
+  }, {
+    "source": "Tagesschau",
+    "section": "Wissen",
+    "url": "https://www.tagesschau.de/wissen/index~rss2.xml",
+    "active": true
+  }, {
+    "source": "Tagesschau",
+    "section": "Faktenfinder",
+    "url": "https://www.tagesschau.de/faktenfinder/index~rss2.xml",
+    "active": true
+  }, {
+    "source": "Tagesschau",
+    "section": "Regional NRW",
+    "url": "https://www.tagesschau.de/inland/regional/nordrheinwestfalen/index~rss2.xml",
+    "active": true
+  }, {
+    "source": "FAZ",
+    "section": "Aktuell",
+    "url": "https://www.faz.net/rss/aktuell/",
+    "active": true
+  }, {
+    "source": "FAZ",
+    "section": "Politik",
+    "url": "https://www.faz.net/rss/aktuell/politik/",
+    "active": true
+  }, {
+    "source": "FAZ",
+    "section": "Wirtschaft",
+    "url": "https://www.faz.net/rss/aktuell/wirtschaft/",
+    "active": true
+  }, {
+    "source": "FAZ",
+    "section": "Finanzen",
+    "url": "https://www.faz.net/rss/aktuell/finanzen/",
+    "active": true
+  }, {
+    "source": "FAZ",
+    "section": "Wissen",
+    "url": "https://www.faz.net/rss/aktuell/wissen/",
+    "active": true
+  }, {
+    "source": "FAZ",
+    "section": "Feuilleton",
+    "url": "https://www.faz.net/rss/aktuell/feuilleton/",
+    "active": true
+  }, {
+    "source": "Spiegel",
+    "section": "Schlagzeilen",
+    "url": "https://www.spiegel.de/schlagzeilen/index.rss",
+    "active": true
+  }, {
+    "source": "Spiegel",
+    "section": "Eilmeldungen",
+    "url": "https://www.spiegel.de/schlagzeilen/eilmeldungen/index.rss",
+    "active": true
+  }, {
+    "source": "Spiegel",
+    "section": "Politik",
+    "url": "https://www.spiegel.de/politik/index.rss",
+    "active": true
+  }, {
+    "source": "Spiegel",
+    "section": "Ausland",
+    "url": "https://www.spiegel.de/ausland/index.rss",
+    "active": true
+  }, {
+    "source": "Spiegel",
+    "section": "Wirtschaft",
+    "url": "https://www.spiegel.de/wirtschaft/index.rss",
+    "active": true
+  }, {
+    "source": "Spiegel",
+    "section": "Wissenschaft",
+    "url": "https://www.spiegel.de/wissenschaft/index.rss",
+    "active": true
+  }, {
+    "source": "Süddeutsche Zeitung",
+    "section": "Topthemen",
+    "url": "https://rss.sueddeutsche.de/rss/Topthemen",
+    "active": true
+  }, {
+    "source": "Süddeutsche Zeitung",
+    "section": "Politik",
+    "url": "https://rss.sueddeutsche.de/rss/Politik",
+    "active": true
+  }, {
+    "source": "Süddeutsche Zeitung",
+    "section": "Wirtschaft",
+    "url": "https://rss.sueddeutsche.de/rss/Wirtschaft",
+    "active": true
+  }, {
+    "source": "Süddeutsche Zeitung",
+    "section": "Sport",
+    "url": "https://rss.sueddeutsche.de/rss/Sport",
+    "active": true
+  }, {
+    "source": "Süddeutsche Zeitung",
+    "section": "Kultur",
+    "url": "https://rss.sueddeutsche.de/rss/Kultur",
+    "active": true
+  }, {
+    "source": "Die Zeit",
+    "section": "Newsfeed",
+    "url": "https://newsfeed.zeit.de/index",
+    "active": true
+  }, {
+    "source": "dpa-AFX",
+    "section": "Finanzen",
+    "url": "https://www.finanznachrichten.de/rss-nachrichten-medien-dpa-afx",
+    "active": true
+  } ]
+}

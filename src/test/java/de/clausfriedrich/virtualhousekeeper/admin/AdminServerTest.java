@@ -199,7 +199,12 @@ class AdminServerTest {
 						new Random(1)),
 				zone, CCU, dataDir.resolve("logs"), CameraRepository.open(dataDir, registry), null, false, null, null, null, null, null, null, null, null,
 				null, new Location(52.52, 13.405), null, new PresenceService(() -> java.util.Set.of("AA-BB-CC-DD-EE-01"),
-						SENSORS, registry, dataDir, Clock.systemUTC()), climate));
+						SENSORS, registry, dataDir, Clock.systemUTC()), climate,
+				de.clausfriedrich.virtualhousekeeper.news.NewsServiceAccess.withFeed(dataDir,
+						new de.clausfriedrich.virtualhousekeeper.news.NewsFeed("Test <1>", "Inland", "https://a.example/rss",
+								true),
+						"<rss><channel><item><link>https://a.example/1</link></item></channel></rss>", Clock.systemUTC(),
+						zone)));
 		httpsBase = "https://127.0.0.1:" + server.httpsPort();
 
 		KeyStore trustStore = KeyStore.getInstance("PKCS12");
@@ -495,6 +500,38 @@ class AdminServerTest {
 		assertEquals(200, page.statusCode());
 		assertTrue(page.body().contains("Not available."), page.body());
 		assertTrue(page.body().contains("href=\"/trends\" aria-current=\"page\"><svg class=\"icon\""), page.body());
+	}
+
+	@Test
+	void newsPageEditsTheFeeds() throws Exception {
+		HttpClient client = browser();
+		assertEquals(303, get(client, httpsBase + "/news").statusCode(), "needs a login");
+		login(client, USER, PASSWORD);
+		HttpResponse<String> page = get(client, httpsBase + "/news");
+		assertTrue(page.body().contains("href=\"/news\" aria-current=\"page\"><svg class=\"icon\""), page.body());
+		assertTrue(page.body().contains("Test &lt;1&gt;"), page.body());
+		assertTrue(page.body().contains("1 item(s) in the archive"), page.body());
+
+		String url = httpsBase + "/news";
+		String second = "source=FAZ&section=Politik&active=true&url=";
+		HttpResponse<String> wrong = post(client, url, second + "ftp%3A%2F%2Fb.example%2F");
+		assertEquals(400, wrong.statusCode());
+		assertTrue(wrong.body().contains("Not saved") && wrong.body().contains("value=\"FAZ\""), wrong.body());
+		assertEquals(303, post(client, url, second + "https%3A%2F%2Fb.example%2F").statusCode());
+		page = get(client, url + "?edit=https%3A%2F%2Fb.example%2F");
+		assertTrue(page.body().contains("Edit feed") && page.body().contains("not fetched yet"), page.body());
+
+		// Without the check box the feed is switched off
+		assertEquals(303, post(client, url, "originalUrl=https%3A%2F%2Fb.example%2F&source=FAZ&section=Politik"
+				+ "&url=https%3A%2F%2Fb.example%2F").statusCode());
+		assertTrue(get(client, url).body().contains("dot off\"></span>off"));
+		assertEquals(303, post(client, url, "action=delete&url=https%3A%2F%2Fb.example%2F").statusCode());
+		assertFalse(get(client, url).body().contains("b.example"));
+
+		assertEquals(400, post(client, url, "action=settings&intervalMinutes=1&retentionDays=7").statusCode());
+		assertEquals(303, post(client, url, "action=settings&intervalMinutes=15&retentionDays=7").statusCode());
+		assertTrue(get(client, url).body().contains("name=\"intervalMinutes\" value=\"15\""));
+		assertEquals(303, post(client, url, "action=fetch").statusCode());
 	}
 
 	@Test
