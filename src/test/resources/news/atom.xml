@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <title>Beispiel-Feed</title>
+  <id>urn:feed</id>
+  <updated>2026-12-28T06:00:00+01:00</updated>
+  <entry>
+    <id>urn:1</id>
+    <title type="html">Wahl &amp;amp; Ergebnis</title>
+    <link rel="self" href="https://atom.example/1.atom"/>
+    <link rel="alternate" href="https://atom.example/1"/>
+    <summary type="html">&lt;p&gt;Kurz &lt;i&gt;gesagt&lt;/i&gt;&lt;/p&gt;</summary>
+    <published>2026-12-28T05:00:00+01:00</published>
+    <updated>2026-12-28T06:00:00+01:00</updated>
+    <content type="html">Der ganze Artikel</content>
+  </entry>
+  <entry>
+    <id>urn:2</id>
+    <title>a &lt; b</title>
+    <link href="https://atom.example/2"/>
+    <summary type="xhtml"><div xmlns="http://www.w3.org/1999/xhtml">Text mit <b>Auszeichnung</b></div></summary>
+    <updated>2026-12-27T12:00:00Z</updated>
+    <author><name>Jemand</name></author>
+  </entry>
+</feed>

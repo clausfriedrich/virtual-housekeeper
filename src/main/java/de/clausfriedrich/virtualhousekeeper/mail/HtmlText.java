@@ -6,11 +6,11 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Turns the HTML of a mail into plain text. Comments, scripts, styles and the head are dropped;
+ * Turns the HTML of a mail or a news feed into plain text. Comments, scripts, styles and the head are dropped;
  * all other text is kept, also text the HTML hides (e.g. white on white or {@code display:none}):
  * as plain text it is as visible as the rest.
  */
-final class HtmlText {
+public final class HtmlText {
 
 	private static final Pattern DROPPED = Pattern.compile(
 			"<!--.*?-->|<(script|style|head|title|template)\\b[^>]*>.*?</\\1\\s*>|<!\\[CDATA\\[.*?]]>|<!DOCTYPE[^>]*>",
@@ -41,7 +41,7 @@ final class HtmlText {
 	private HtmlText() {
 	}
 
-	static String toText(String html) {
+	public static String toText(String html) {
 		String s = DROPPED.matcher(html).replaceAll(" ");
 		s = BREAK.matcher(s).replaceAll("\n");
 		s = ITEM.matcher(s).replaceAll("\n- ");

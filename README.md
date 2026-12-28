@@ -27,6 +27,9 @@ The user guide is in [docs/en](docs/en/index.md) and in the admin interface unde
 | `get_mail_attachments` | The attachments of one mail, limited in number and size |
 | `list_birthdays_and_anniversaries` | Birthdays and anniversaries of the contacts for a period of up to 12 months: name, day, label, and year and age if known; nothing else of the contacts. Only with `CONTACTS_DATES=true` |
 | `get_climate_status` | The air conditioners as Sensibo reports them: on or off, mode, target temperature, room temperature and humidity; switches nothing. Only with `SENSIBO_API_KEY` |
+| `search_news` | News items from the archive, newest first, without the article text; filters: period, source, section, top news, words (full-text search), number of items |
+| `get_news_article` | One news item with the text of the article and the status of the text |
+| `list_news_feeds` | The configured feeds with last successful fetch, last error and number of stored items; article texts per source, size of the database, last cleanup |
 | `get_logs` | Last lines of the operations log, the event log (per day) or the raw camera log, filtered by level or text; needs its own switch |
 
 All tools except `get_version` answer with an error until MCP access is switched on in the admin
@@ -419,6 +422,27 @@ temperature and fan level at the start, at the end off or first in fan-only mode
 are carried out by a thread of their own, repeated after a failure and kept in `DATA_DIR/climate-runs.json`, so
 that a device is switched off even after a restart. With a variable as second target, the variable follows the
 device. Versions before 0.22 cannot read a `triggers.json` with a trigger that has only an air conditioner.
+
+## Newsreader
+
+Fetches RSS 2.0 and Atom feeds every 30 minutes and the articles behind new items, for the AI
+(`search_news`, `get_news_article`, `list_news_feeds`). Feeds, interval, pause and cleanup are edited on
+`/news` and stored in `DATA_DIR/news.json`, which is created at the first start from `news-default.json`
+in the JAR. Conditional requests (ETag, If-Modified-Since) are used where the server supports them. The
+feeds are read with the StAX parser of the JDK, without DTDs and external entities.
+
+- **Archive:** SQLite database `DATA_DIR/news/news.db` with a full-text index (FTS5); the schema version is in
+  `user_version`. An item is recognised by source and guid/id (else its link).
+- **Article texts:** one after another with a pause per source, following `robots.txt` (as
+  `virtual-housekeeper`), without login. The text comes from `articleBody` in the JSON-LD data of the page, else
+  from the paragraphs of the article. Of articles behind a paywall only the visible beginning is stored.
+- **Cleanup:** every night (default 3:00) items older than 365 days are deleted, optionally article texts
+  earlier; then `VACUUM` makes the file smaller.
+- **Container:** the image holds the native SQLite library in `/app/sqlite`, because `/tmp` is usually mounted
+  `noexec`. `SQLITE_TMPDIR` puts the temporary copy for `VACUUM` into `/data`.
+
+If the database cannot be opened, the housekeeper logs an error and runs without the newsreader. Details:
+[docs/en/news.md](docs/en/news.md).
 
 ## Triggers and presence simulation
 
@@ -815,7 +839,7 @@ de.clausfriedrich.virtualhousekeeper
 │   ├── Credentials            constant-time comparison of user and password
 │   ├── OverviewServlet        overview without login (public variables)
 │   ├── LoginServlet, LogoutServlet, StartPageServlet
-│   ├── VariablesServlet, TriggersServlet, SettingsServlet, EventLogServlet
+│   ├── VariablesServlet, TriggersServlet, NewsServlet, SettingsServlet, EventLogServlet
 │   └── Html                   page frame, escaping
 ├── status                     state of the parts for monitoring
 │   ├── SystemStatus           checks scheduler, CCU, webhook, data directory
@@ -842,6 +866,7 @@ de.clausfriedrich.virtualhousekeeper
 │   ├── PresenceTools          start/stop_presence_simulation, get_presence_simulation_status, list_triggers
 │   ├── LogTools               get_logs
 │   ├── ClimateTools           get_climate_status
+│   ├── NewsTools              search_news, get_news_article, list_news_feeds
 │   └── ContactDateTools       list_birthdays_and_anniversaries
 ├── contacts                   birthdays and anniversaries from the contacts (CardDAV, read only)
 │   ├── ContactsConfig         CONTACTS_DATES, CONTACTS_URL, login of the calendar
@@ -860,6 +885,17 @@ de.clausfriedrich.virtualhousekeeper
 │   ├── SensiboClient          all devices of the account with one call, switches a device
 │   ├── ClimateRuns            switches for the triggers: on, run-on, off; the variable follows
 │   └── ClimateService         last state, values of the climate conditions
+├── news                       newsreader for RSS and Atom feeds
+│   ├── NewsConfig, NewsFeed   news.json: feeds, interval, pause, cleanup
+│   ├── FeedClient             HTTP GET with time limit, ETag and If-Modified-Since
+│   ├── FeedParser             RSS 2.0 and Atom with StAX
+│   ├── NewsDatabase, NewsItem SQLite database: duplicates, search, deletion
+│   ├── ArticleFetcher         article pages: pauses, retries
+│   ├── ArticleExtractor       text from JSON-LD or the paragraphs (jsoup)
+│   ├── RobotsRules            robots.txt
+│   ├── NewsCleanup            deletes old texts and items, VACUUM
+│   ├── SqliteLibrary          unpacks the native library for the Docker image
+│   └── NewsService            runs at the interval, state per feed
 ├── presence                   whether anybody is at home
 │   ├── PresenceService        asks both sources, sets presence.home and the phone variables
 │   ├── DoorMotionLogic        motion and doors without threads or clock (testable)

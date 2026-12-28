@@ -1,0 +1,206 @@
+{
+  "formatVersion": 1,
+  "intervalMinutes": 30,
+  "pauseSeconds": 5,
+  "cleanupTime": "03:00",
+  "deleteTextsAfterDays": null,
+  "deleteAllAfterDays": 365,
+  "feeds": [
+    {
+      "source": "Tagesschau",
+      "section": "Alle Meldungen",
+      "url": "https://www.tagesschau.de/infoservices/alle-meldungen-100~rss2.xml",
+      "active": true,
+      "top": false
+    },
+    {
+      "source": "Tagesschau",
+      "section": "Startseite",
+      "url": "https://www.tagesschau.de/index~rss2.xml",
+      "active": true,
+      "top": true
+    },
+    {
+      "source": "Tagesschau",
+      "section": "Inland",
+      "url": "https://www.tagesschau.de/inland/index~rss2.xml",
+      "active": true,
+      "top": false
+    },
+    {
+      "source": "Tagesschau",
+      "section": "Innenpolitik",
+      "url": "https://www.tagesschau.de/inland/innenpolitik/index~rss2.xml",
+      "active": true,
+      "top": false
+    },
+    {
+      "source": "Tagesschau",
+      "section": "Ausland",
+      "url": "https://www.tagesschau.de/ausland/index~rss2.xml",
+      "active": true,
+      "top": false
+    },
+    {
+      "source": "Tagesschau",
+      "section": "Wirtschaft",
+      "url": "https://www.tagesschau.de/wirtschaft/index~rss2.xml",
+      "active": true,
+      "top": false
+    },
+    {
+      "source": "Tagesschau",
+      "section": "Wissen",
+      "url": "https://www.tagesschau.de/wissen/index~rss2.xml",
+      "active": true,
+      "top": false
+    },
+    {
+      "source": "Tagesschau",
+      "section": "Faktenfinder",
+      "url": "https://www.tagesschau.de/faktenfinder/index~rss2.xml",
+      "active": true,
+      "top": false
+    },
+    {
+      "source": "Tagesschau",
+      "section": "Regional NRW",
+      "url": "https://www.tagesschau.de/inland/regional/nordrheinwestfalen/index~rss2.xml",
+      "active": true,
+      "top": false
+    },
+    {
+      "source": "FAZ",
+      "section": "Aktuell",
+      "url": "https://www.faz.net/rss/aktuell/",
+      "active": true,
+      "top": false
+    },
+    {
+      "source": "FAZ",
+      "section": "Politik",
+      "url": "https://www.faz.net/rss/aktuell/politik/",
+      "active": true,
+      "top": false
+    },
+    {
+      "source": "FAZ",
+      "section": "Wirtschaft",
+      "url": "https://www.faz.net/rss/aktuell/wirtschaft/",
+      "active": true,
+      "top": false
+    },
+    {
+      "source": "FAZ",
+      "section": "Finanzen",
+      "url": "https://www.faz.net/rss/aktuell/finanzen/",
+      "active": true,
+      "top": false
+    },
+    {
+      "source": "FAZ",
+      "section": "Wissen",
+      "url": "https://www.faz.net/rss/aktuell/wissen/",
+      "active": true,
+      "top": false
+    },
+    {
+      "source": "FAZ",
+      "section": "Feuilleton",
+      "url": "https://www.faz.net/rss/aktuell/feuilleton/",
+      "active": true,
+      "top": false
+    },
+    {
+      "source": "Spiegel",
+      "section": "Schlagzeilen",
+      "url": "https://www.spiegel.de/schlagzeilen/index.rss",
+      "active": true,
+      "top": true
+    },
+    {
+      "source": "Spiegel",
+      "section": "Eilmeldungen",
+      "url": "https://www.spiegel.de/schlagzeilen/eilmeldungen/index.rss",
+      "active": true,
+      "top": true
+    },
+    {
+      "source": "Spiegel",
+      "section": "Politik",
+      "url": "https://www.spiegel.de/politik/index.rss",
+      "active": true,
+      "top": false
+    },
+    {
+      "source": "Spiegel",
+      "section": "Ausland",
+      "url": "https://www.spiegel.de/ausland/index.rss",
+      "active": true,
+      "top": false
+    },
+    {
+      "source": "Spiegel",
+      "section": "Wirtschaft",
+      "url": "https://www.spiegel.de/wirtschaft/index.rss",
+      "active": true,
+      "top": false
+    },
+    {
+      "source": "Spiegel",
+      "section": "Wissenschaft",
+      "url": "https://www.spiegel.de/wissenschaft/index.rss",
+      "active": true,
+      "top": false
+    },
+    {
+      "source": "Süddeutsche Zeitung",
+      "section": "Topthemen",
+      "url": "https://rss.sueddeutsche.de/rss/Topthemen",
+      "active": true,
+      "top": true
+    },
+    {
+      "source": "Süddeutsche Zeitung",
+      "section": "Politik",
+      "url": "https://rss.sueddeutsche.de/rss/Politik",
+      "active": true,
+      "top": false
+    },
+    {
+      "source": "Süddeutsche Zeitung",
+      "section": "Wirtschaft",
+      "url": "https://rss.sueddeutsche.de/rss/Wirtschaft",
+      "active": true,
+      "top": false
+    },
+    {
+      "source": "Süddeutsche Zeitung",
+      "section": "Sport",
+      "url": "https://rss.sueddeutsche.de/rss/Sport",
+      "active": true,
+      "top": false
+    },
+    {
+      "source": "Süddeutsche Zeitung",
+      "section": "Kultur",
+      "url": "https://rss.sueddeutsche.de/rss/Kultur",
+      "active": true,
+      "top": false
+    },
+    {
+      "source": "Die Zeit",
+      "section": "Newsfeed",
+      "url": "https://newsfeed.zeit.de/index",
+      "active": true,
+      "top": false
+    },
+    {
+      "source": "dpa-AFX",
+      "section": "Finanzen",
+      "url": "https://www.finanznachrichten.de/rss-nachrichten-medien-dpa-afx",
+      "active": true,
+      "top": false
+    }
+  ]
+}
