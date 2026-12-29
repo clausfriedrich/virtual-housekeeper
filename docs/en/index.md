@@ -18,6 +18,7 @@ planned.
 - [Conditions and weather](conditions-and-weather.md): conditions, CCU-Historian values, rain logic, irrigation
 - [Messages to the phone](phone-messages.md): when a trigger starts, does not start or stops early
 - [Air conditioners](climate.md): state from Sensibo, as a condition, and switched by triggers
+- [Radio](radio.md): internet radio on Sonos speakers
 - [Trends](trends.md): small charts on the overview
 - [Cameras](cameras.md): variables from camera events
 - [Mail](mail.md): reading the inbox for the AI
@@ -39,6 +40,7 @@ planned.
 | Triggers | The triggers, today's switching times, the last actions |
 | Presence | Whether anybody is at home and why; phones, motion sensors, outer doors |
 | Cameras | Cameras, camera types and which variable an event sets |
+| Radio | Sonos speakers with their state, radio stations to listen to, quiet hours and limits |
 | News | The news feeds for the AI and their state; article texts and cleanup of the database |
 | Settings | Switches for the AI, day status names, time zone, test message to the phone |
 | Event log | Every change of a variable, per day |
