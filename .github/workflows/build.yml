@@ -5,6 +5,7 @@
 # - A tag "v<version>" (e.g. v0.1.0): additionally push the image to
 #   ghcr.io/clausfriedrich/virtual-housekeeper and create a GitHub release with the fat JAR.
 #   The tag must match the version in pom.xml (without -SNAPSHOT).
+# - Every run looks for committed secrets with gitleaks (exceptions in .gitleaks.toml).
 # - Every image is checked with Trivy for known vulnerabilities before it could be pushed.
 #
 # Actions are pinned to the commit of a release (the comment names it), so that a moved tag
@@ -35,6 +36,37 @@ env:
   SCAN_IMAGE: virtual-housekeeper:scan
 
 jobs:
+  # The repository is public, so a committed password, token or key counts as leaked. The job checks
+  # the whole history of the checked-out commit: a secret that a later commit removed is still found.
+  secrets:
+    name: Secrets (gitleaks)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      # The official release, pinned by checksum. Dependabot does not update it.
+      - name: Install gitleaks
+        env:
+          VERSION: 8.30.1
+          SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+        run: |
+          archive="$RUNNER_TEMP/gitleaks.tar.gz"
+          curl --fail --silent --show-error --location --retry 3 --output "$archive" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${VERSION}/gitleaks_${VERSION}_linux_x64.tar.gz"
+          echo "$SHA256  $archive" | sha256sum --check
+          tar -xzf "$archive" -C "$RUNNER_TEMP" gitleaks
+
+      # --redact: the log is public too
+      - name: Check the history
+        run: '"$RUNNER_TEMP/gitleaks" git . --redact --verbose --no-banner --log-opts="--full-history HEAD"'
+
+      # Also finds what only a merge commit brought in, which the history check skips
+      - name: Check the current files
+        if: ${{ !cancelled() }}
+        run: '"$RUNNER_TEMP/gitleaks" dir . --redact --verbose --no-banner'
+
   test:
     name: Test
     runs-on: ubuntu-latest
@@ -70,7 +102,7 @@ jobs:
 
   image:
     name: Container image
-    needs: test
+    needs: [secrets, test]
     runs-on: ubuntu-latest
     permissions:
       contents: read

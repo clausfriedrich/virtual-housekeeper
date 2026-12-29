@@ -52,6 +52,7 @@ import de.clausfriedrich.virtualhousekeeper.omada.OmadaConfig;
 import de.clausfriedrich.virtualhousekeeper.phone.Pushover;
 import de.clausfriedrich.virtualhousekeeper.phone.PushoverConfig;
 import de.clausfriedrich.virtualhousekeeper.presence.PresenceService;
+import de.clausfriedrich.virtualhousekeeper.radio.RadioService;
 import de.clausfriedrich.virtualhousekeeper.tools.CalendarFeedTools;
 import de.clausfriedrich.virtualhousekeeper.tools.CalendarTools;
 import de.clausfriedrich.virtualhousekeeper.tools.ClimateTools;
@@ -149,6 +150,7 @@ public final class VirtualHousekeeperServer {
 	 * @param presence       detects whether anybody is at home, {@code null} in tests without it
 	 * @param climate        the air conditioners from Sensibo, {@code null} in tests without them
 	 * @param news           the newsreader, {@code null} in tests without it
+	 * @param radio          the speakers and radio stations, {@code null} if their settings cannot be read
 	 * @param calendarFeeds  calendars read from an address (ICS), {@code null} if their settings cannot be read
 	 */
 	public record Housekeeper(VariableRegistry registry, TriggerRepository triggers, TriggerScheduler scheduler,
@@ -157,9 +159,22 @@ public final class VirtualHousekeeperServer {
 			CalendarService calendar, WeatherService weather, TrendService trends, ExtraCalendars extraCalendars,
 			MailConfig mailConfig, MailStore mailStore, ContactDates contactDates, Location location,
 			Pushover phone, PresenceService presence, ClimateService climate, NewsService news,
-			CalendarFeeds calendarFeeds) {
+			RadioService radio, CalendarFeeds calendarFeeds) {
 
 		/** Without the calendar feeds. */
+		public Housekeeper(VariableRegistry registry, TriggerRepository triggers, TriggerScheduler scheduler,
+				ZoneId zone, CcuStatus ccu, Path logDirectory, CameraRepository cameras, CameraPipeline cameraPipeline,
+				boolean webhookEnabled, WebhookActivity webhookActivity, HistorianStatistics historian,
+				CalendarService calendar, WeatherService weather, TrendService trends, ExtraCalendars extraCalendars,
+				MailConfig mailConfig, MailStore mailStore, ContactDates contactDates, Location location,
+				Pushover phone, PresenceService presence, ClimateService climate, NewsService news,
+				RadioService radio) {
+			this(registry, triggers, scheduler, zone, ccu, logDirectory, cameras, cameraPipeline, webhookEnabled,
+					webhookActivity, historian, calendar, weather, trends, extraCalendars, mailConfig, mailStore,
+					contactDates, location, phone, presence, climate, news, radio, null);
+		}
+
+		/** Without the radio. */
 		public Housekeeper(VariableRegistry registry, TriggerRepository triggers, TriggerScheduler scheduler,
 				ZoneId zone, CcuStatus ccu, Path logDirectory, CameraRepository cameras, CameraPipeline cameraPipeline,
 				boolean webhookEnabled, WebhookActivity webhookActivity, HistorianStatistics historian,
@@ -435,6 +450,10 @@ public final class VirtualHousekeeperServer {
 			if (news != null) {
 				shutdown.add("newsreader", news::close);
 			}
+			RadioService radio = openRadio(adminConfig.dataDir(), events, zone.zone());
+			if (radio != null) {
+				shutdown.add("radio", radio::close);
+			}
 			CalendarFeeds calendarFeeds = openCalendarFeeds(adminConfig.dataDir(), phone, zone.zone());
 			if (calendarFeeds != null) {
 				shutdown.add("calendar feeds", calendarFeeds::close);
@@ -453,7 +472,7 @@ public final class VirtualHousekeeperServer {
 					contactsConfig.enabled()
 							? new ContactDates(new HttpCardDavClient(contactsConfig), Clock.systemUTC(), zone.zone())
 							: null,
-					location.orElse(null), phone, presence, climate, news, calendarFeeds);
+					location.orElse(null), phone, presence, climate, news, radio, calendarFeeds);
 		}
 		catch (RuntimeException e) {
 			log.error("Cannot load the configuration from {}: {}", adminConfig.dataDir(),
@@ -505,6 +524,9 @@ public final class VirtualHousekeeperServer {
 		if (housekeeper.news() != null) {
 			housekeeper.news().start();
 		}
+		if (housekeeper.radio() != null) {
+			housekeeper.radio().start();
+		}
 		if (housekeeper.calendarFeeds() != null) {
 			housekeeper.calendarFeeds().start();
 		}
@@ -526,6 +548,17 @@ public final class VirtualHousekeeperServer {
 		}
 		catch (RuntimeException | LinkageError e) {
 			log.error("The newsreader is switched off: {}", DataDirectory.describe(e));
+			return null;
+		}
+	}
+
+	/** Opens the radio. Nothing else depends on it, so a problem only switches it off ({@code null}). */
+	private static RadioService openRadio(Path dataDir, EventLog events, ZoneId zone) {
+		try {
+			return RadioService.open(dataDir, events, Clock.systemUTC(), zone);
+		}
+		catch (RuntimeException e) {
+			log.error("The radio is switched off: {}", DataDirectory.describe(e));
 			return null;
 		}
 	}

@@ -59,6 +59,7 @@ import de.clausfriedrich.virtualhousekeeper.triggers.TriggerScheduler;
 import de.clausfriedrich.virtualhousekeeper.cameras.CameraRepository;
 import de.clausfriedrich.virtualhousekeeper.historian.HistorianClient;
 import de.clausfriedrich.virtualhousekeeper.presence.PresenceService;
+import de.clausfriedrich.virtualhousekeeper.radio.FakeSonos;
 import de.clausfriedrich.virtualhousekeeper.variables.ChangeSource;
 import de.clausfriedrich.virtualhousekeeper.variables.VariableDefinition;
 import de.clausfriedrich.virtualhousekeeper.variables.VariableRegistry;
@@ -158,6 +159,8 @@ class AdminServerTest {
 
 	};
 
+	private static FakeSonos sonos;
+
 	private static final ZoneId ZONE = ZoneId.of("Europe/Berlin");
 
 	/** Stands in for Logback: appends the event to today's file, as the server's configuration does. */
@@ -175,6 +178,7 @@ class AdminServerTest {
 
 	@BeforeAll
 	static void start() throws Exception {
+		sonos = new FakeSonos("Büro <1>");
 		AdminConfig config = new AdminConfig(true, "127.0.0.1", 0, 0, 443, USER, PASSWORD, dataDir);
 		registry = VariableRegistry.open(dataDir, List.of(
 				new VariableDefinition("presence.away", "Presence", VariableType.BOOLEAN, null, true,
@@ -212,7 +216,7 @@ class AdminServerTest {
 								true, true),
 						"<rss><channel><item><link>https://a.example/1</link></item></channel></rss>", Clock.systemUTC(),
 						zone),
-				calendarFeeds));
+				sonos.service(dataDir, registry.events(), Clock.systemUTC(), zone), calendarFeeds));
 		httpsBase = "https://127.0.0.1:" + server.httpsPort();
 
 		KeyStore trustStore = KeyStore.getInstance("PKCS12");
@@ -230,6 +234,7 @@ class AdminServerTest {
 	@AfterAll
 	static void stop() throws Exception {
 		server.close();
+		sonos.close();
 	}
 
 	/** A "browser" with its own cookies. */
@@ -585,6 +590,40 @@ class AdminServerTest {
 		assertEquals(303, post(client, url, "action=delete&id=" + id).statusCode());
 		assertEquals(400, post(client, url, "action=delete&id=" + id).statusCode());
 		assertTrue(calendarFeeds.feeds().isEmpty());
+	}
+
+	@Test
+	void radioPageEditsSpeakersAndStationsAndPlays() throws Exception {
+		HttpClient client = browser();
+		assertEquals(303, get(client, httpsBase + "/radio").statusCode(), "needs a login");
+		login(client, USER, PASSWORD);
+		String url = httpsBase + "/radio";
+		assertTrue(get(client, url).body().contains("No speakers yet."));
+
+		HttpResponse<String> wrong = post(client, url, "action=speaker&room=B%C3%BCro&address=8.8.8.8&volume=15");
+		assertEquals(400, wrong.statusCode());
+		assertTrue(wrong.body().contains("Not saved") && wrong.body().contains("value=\"8.8.8.8\""), wrong.body());
+		assertEquals(303, post(client, url, "action=speaker&room=B%C3%BCro&address=127.0.0.1&volume=15").statusCode());
+		assertEquals(303, post(client, url, "action=station&name=Talk&url=http%3A%2F%2Fa.example%2Fx").statusCode());
+		String page = get(client, url).body();
+		assertTrue(page.contains("Sonos Play:1") && page.contains("Büro &lt;1&gt;"), page);
+		assertTrue(page.contains("href=\"/radio\" aria-current=\"page\"><svg class=\"icon\""), page);
+		assertTrue(page.contains("dot off\"></span>off"), "not ticked: not active");
+		assertTrue(get(client, url + "?station=talk").body().contains("Edit station"));
+
+		// No quiet hours, so that the test runs at night too
+		assertEquals(303, post(client, url, "action=limits&quietFrom=&quietTo=&maxVolume=12&maxMinutes=60").statusCode());
+		assertEquals(303, post(client, url, "action=listen&id=talk&speaker=buero").statusCode());
+		assertEquals("PLAYING", sonos.boxes.getFirst().state());
+		assertEquals(12, sonos.boxes.getFirst().volume());
+		assertTrue(get(client, url).body().contains("The housekeeper plays Talk in Büro until"));
+		assertEquals(400, post(client, url, "action=listen&id=talk&speaker=buero").statusCode(), "plays already");
+		assertEquals(303, post(client, url, "action=stop&id=RINCON_127_0_0_1").statusCode());
+		assertEquals("STOPPED", sonos.boxes.getFirst().state());
+		assertEquals(40, sonos.boxes.getFirst().volume());
+
+		assertEquals(303, post(client, url, "action=deleteSpeaker&id=buero").statusCode());
+		assertEquals(400, post(client, url, "action=deleteSpeaker&id=buero").statusCode());
 	}
 
 	@Test

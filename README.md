@@ -426,6 +426,19 @@ are carried out by a thread of their own, repeated after a failure and kept in `
 that a device is switched off even after a restart. With a variable as second target, the variable follows the
 device. Versions before 0.22 cannot read a `triggers.json` with a trigger that has only an air conditioner.
 
+## Radio
+
+Plays internet radio on Sonos speakers over their local UPnP interface (SOAP over HTTP on port 1400), with the
+HTTP client of the JDK. Speakers are addressed by fixed IP addresses, because discovery by multicast usually does
+not work from a container in a bridge network. Speakers, stations, quiet hours and limits are edited on `/radio` and
+stored in `DATA_DIR/radio.json`. So far the admin can listen to a station for 30 seconds; triggers and MCP tools
+do not use the radio yet.
+
+What plays is written to `DATA_DIR/radio-runs.json` before the first command, with the volumes and the source
+before, so that it is stopped after a restart too. The speaker also gets a sleep timer of its own. Commands go to
+the coordinator of the group. Sonos does not document the interface; it is encapsulated behind `SpeakerControl`.
+Details: [docs/en/radio.md](docs/en/radio.md).
+
 ## Newsreader
 
 Fetches RSS 2.0 and Atom feeds every 30 minutes and the articles behind new items, for the AI
@@ -612,7 +625,7 @@ file starts at midnight of the housekeeper's time zone.
 | Webhook raw log | `reolink-raw.N.log` | 5 files of 10 MB | Unchanged webhook requests, see [Camera webhook](#camera-webhook); never shown on a page |
 
 - **Event log fields:** `v` (format version, now 1), `time` (ISO 8601 with offset), `op`
-  (operation ID), `group` (`variable`, `trigger`, `ccu`, `camera`, `admin`), `type`, `by`
+  (operation ID), `group` (`variable`, `trigger`, `ccu`, `camera`, `radio`, `admin`), `type`, `by`
   (`ai`, `admin`, `trigger`, `ccu`, `housekeeper`), `trigger`, `variable`, `old`, `new`, `camera`,
   `category`, `note`. Fields without a value are left out.
 - **Events so far:** every change of a value (`variable`/`changed`), start and stop
@@ -800,6 +813,11 @@ address to a public repository.
 The workflow `.github/workflows/build.yml` runs the tests and builds the container image for
 every push to `main` and every pull request; the image is not published then.
 
+It also looks for committed secrets with [gitleaks](https://github.com/gitleaks/gitleaks), in the
+whole history and in the current files; a finding stops the image and the release. The repository is
+public, so treat a real secret as leaked and replace it at its source first; deleting it in a later
+commit is not enough. Known false alarms are listed in `.gitleaks.toml`.
+
 Maven runs only in the test job. The image build and the release take the fat JAR it built:
 the workflow replaces the Dockerfile's `jar` stage with that JAR (`build-contexts`), so the
 Maven build stage is skipped in CI. Its cache mount would be empty on every runner, and the
@@ -832,7 +850,7 @@ de.clausfriedrich.virtualhousekeeper
 ├── ShutdownSequence           stops everything in order, stop event last
 ├── ServerConfig               MCP_TRANSPORT, MCP_PORT, MCP_BIND_ADDRESS, MCP_AUTH_TOKEN
 ├── events                     event log
-│   ├── Event, EventGroup      one event and its five groups
+│   ├── Event, EventGroup      one event and its six groups
 │   ├── EventLog               builds the JSON line, never throws
 │   └── EventLogReader         reads a day for the admin page, tolerant of broken lines
 ├── triggers                   triggers and their scheduler
@@ -853,7 +871,7 @@ de.clausfriedrich.virtualhousekeeper
 │   ├── Credentials            constant-time comparison of user and password
 │   ├── OverviewServlet        overview without login (public variables)
 │   ├── LoginServlet, LogoutServlet, StartPageServlet
-│   ├── VariablesServlet, TriggersServlet, NewsServlet, SettingsServlet, EventLogServlet
+│   ├── VariablesServlet, TriggersServlet, NewsServlet, RadioServlet, SettingsServlet, EventLogServlet
 │   └── Html                   page frame, escaping
 ├── status                     state of the parts for monitoring
 │   ├── SystemStatus           checks scheduler, CCU, webhook, data directory
@@ -916,6 +934,11 @@ de.clausfriedrich.virtualhousekeeper
 │   ├── DoorMotionLogic        motion and doors without threads or clock (testable)
 │   ├── PresenceSettings, PresenceStore   presence.json, presence-state.json
 │   └── ConnectedDevices, MacAddress
+├── radio                      internet radio on Sonos speakers
+│   ├── RadioConfig, Speaker, Station   radio.json: speakers, stations, limits
+│   ├── SpeakerControl         what the housekeeper needs from a speaker
+│   ├── SonosClient            SOAP calls to Sonos speakers
+│   └── RadioService, RadioRun plays, stops, puts back; radio-runs.json
 └── webhook                    camera webhooks (own embedded Jetty, plain HTTP, home network only)
     ├── WebhookConfig          REOLINK_WEBHOOK_PORT, REOLINK_WEBHOOK_BIND_ADDRESS
     ├── WebhookServer          Jetty setup, /hooks/reolink/*
