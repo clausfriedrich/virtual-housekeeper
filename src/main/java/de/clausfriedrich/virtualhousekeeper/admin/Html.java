@@ -168,7 +168,8 @@ final class Html {
 			new String[] { "/calendar", "Calendar", "calendar-days" }, new String[] { "/weather", "Weather", "cloud-sun" },
 			new String[] { "/trends", "Trends", "chart-line" }, new String[] { "/triggers", "Triggers", "clock" },
 			new String[] { "/presence", "Presence", "user-round" },
-			new String[] { "/cameras", "Cameras", "cctv" }, new String[] { "/news", "News", "newspaper" },
+			new String[] { "/cameras", "Cameras", "cctv" }, new String[] { "/radio", "Radio", "radio" },
+			new String[] { "/news", "News", "newspaper" },
 			new String[] { "/settings", "Settings", "settings" },
 			new String[] { "/changes", "Event log", "scroll-text" }, new String[] { "/help", "Help", "circle-help" });
 

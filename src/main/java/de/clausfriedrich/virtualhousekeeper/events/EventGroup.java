@@ -2,7 +2,7 @@ package de.clausfriedrich.virtualhousekeeper.events;
 
 import java.util.Locale;
 
-/** The five groups of events in the event log. Written in lower case, e.g. {@code "variable"}. */
+/** The six groups of events in the event log. Written in lower case, e.g. {@code "variable"}. */
 public enum EventGroup {
 
 	/** Every change of a variable's value. */
@@ -16,6 +16,9 @@ public enum EventGroup {
 
 	/** Events recognised by cameras. */
 	CAMERA,
+
+	/** Radio started, stopped or skipped on a speaker. */
+	RADIO,
 
 	/** Configuration changes in the admin interface, start and stop. */
 	ADMIN;

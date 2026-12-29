@@ -8,7 +8,7 @@ import java.util.Objects;
  * <p>
  * Values of secret variables must already be masked by the caller; the event log writes what it gets.
  *
- * @param group       one of the five groups
+ * @param group       one of the six groups
  * @param type        what happened within the group, e.g. {@code "changed"} or {@code "started"}
  * @param operationId same for all events of one chain, from the cause to writing into the CCU;
  *                    {@code null} lets the event log create a new one
