@@ -1,0 +1,34 @@
+# Configuration of gitleaks, which looks for committed secrets (job "secrets" in
+# .github/workflows/build.yml). All rules of gitleaks apply; the entries below only exempt known
+# false alarms, each as narrowly as possible. Never add a real secret here: revoke it instead.
+#
+# The exceptions belong to single rules on purpose. A global [[allowlists]] entry with "paths"
+# makes "gitleaks dir" (8.30.1) skip the whole file, even with condition = "AND".
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "generic-api-key"
+
+[[rules.allowlists]]
+description = "Made-up values in the tests and in the example of docs/en/cameras.md"
+regexTarget = "secret"
+regexes = [
+  '''^0123456789abcdef0123456789abcdef$''',
+  '''^TestKey123456789$''',
+  '''^Ab3dE5gH7jK9mN1p$''',
+]
+
+[[rules.allowlists]]
+description = "Javadoc of TlsCertificates.Loaded and its record parameters"
+regexTarget = "match"
+regexes = ['''^password, X509Certificate\s''']
+
+[[rules]]
+id = "private-key"
+
+[[rules.allowlists]]
+description = "TlsCertificates searches for the PEM header, here as a Java string"
+regexTarget = "match"
+regexes = ['''^-----BEGIN PRIVATE KEY-----";\s''']

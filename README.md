@@ -786,6 +786,11 @@ address to a public repository.
 The workflow `.github/workflows/build.yml` runs the tests and builds the container image for
 every push to `main` and every pull request; the image is not published then.
 
+It also looks for committed secrets with [gitleaks](https://github.com/gitleaks/gitleaks), in the
+whole history and in the current files; a finding stops the image and the release. The repository is
+public, so treat a real secret as leaked and replace it at its source first; deleting it in a later
+commit is not enough. Known false alarms are listed in `.gitleaks.toml`.
+
 Maven runs only in the test job. The image build and the release take the fat JAR it built:
 the workflow replaces the Dockerfile's `jar` stage with that JAR (`build-contexts`), so the
 Maven build stage is skipped in CI. Its cache mount would be empty on every runner, and the
