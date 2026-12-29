@@ -42,6 +42,8 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import de.clausfriedrich.virtualhousekeeper.calendar.CalendarFeeds;
+import de.clausfriedrich.virtualhousekeeper.calendar.CalendarFeedsAccess;
 import de.clausfriedrich.virtualhousekeeper.climate.AirConditioner;
 import de.clausfriedrich.virtualhousekeeper.climate.ClimateService;
 import de.clausfriedrich.virtualhousekeeper.climate.SensiboDevice;
@@ -81,6 +83,8 @@ class AdminServerTest {
 	private static AdminServer server;
 
 	private static VariableRegistry registry;
+
+	private static CalendarFeeds calendarFeeds;
 
 	private static SSLContext trustServerCertificate;
 
@@ -194,6 +198,9 @@ class AdminServerTest {
 			Thread.sleep(5);
 		}
 		climate.close();
+		calendarFeeds = CalendarFeedsAccess.open(dataDir,
+				url -> CalendarFeedsAccess.file("Restmüll <1>", LocalDate.now(ZONE).plusDays(1).toString()), null,
+				Clock.systemUTC(), ZONE);
 		server = AdminServer.start(config, "virtual-housekeeper", "1.2.3", new Housekeeper(registry, triggers,
 				new TriggerScheduler(registry, triggers, date -> Optional.empty(), Clock.systemUTC(), zone,
 						new Random(1)),
@@ -204,7 +211,8 @@ class AdminServerTest {
 						new de.clausfriedrich.virtualhousekeeper.news.NewsFeed("Test <1>", "Inland", "https://a.example/rss",
 								true, true),
 						"<rss><channel><item><link>https://a.example/1</link></item></channel></rss>", Clock.systemUTC(),
-						zone)));
+						zone),
+				calendarFeeds));
 		httpsBase = "https://127.0.0.1:" + server.httpsPort();
 
 		KeyStore trustStore = KeyStore.getInstance("PKCS12");
@@ -543,6 +551,40 @@ class AdminServerTest {
 		assertFalse(settings.contains("name=\"deleteAll\" value=\"true\" checked"), "not ticked: never");
 		assertEquals(303, post(client, url, "action=cleanup").statusCode());
 		assertTrue(get(client, url).body().contains("The cleanup is running"));
+	}
+
+	@Test
+	void calendarFeedsPageDecidesWhatTheOverviewShows() throws Exception {
+		HttpClient client = browser();
+		String url = httpsBase + "/calendar-feeds";
+		assertEquals(303, get(client, url).statusCode(), "needs a login");
+		login(client, USER, PASSWORD);
+		String page = get(client, url).body();
+		assertTrue(page.contains("href=\"/calendar-feeds\" aria-current=\"page\"") && page.contains("No calendars yet."), page);
+		assertFalse(get(client, httpsBase + "/").body().contains("Upcoming dates"));
+
+		String feed = "name=Abfall+%3C2%3E&remindDaysBefore=1&remindTime=18%3A00&url=";
+		HttpResponse<String> wrong = post(client, url, feed + "ftp%3A%2F%2Fcal.example");
+		assertEquals(400, wrong.statusCode());
+		assertTrue(wrong.body().contains("Not saved") && wrong.body().contains("value=\"Abfall &lt;2&gt;\""), wrong.body());
+		assertEquals(303, post(client, url, feed + "webcal%3A%2F%2Fcal.example%2Fsecret&onOverview=true").statusCode());
+		CalendarFeedsAccess.tick(calendarFeeds);
+		page = get(client, url).body();
+		assertTrue(page.contains("Abfall &lt;2&gt;") && page.contains("1 entry<br>") && page.contains("<td>overview</td>"), page);
+		assertFalse(page.contains("/secret"), "the list shows only the server");
+
+		String open = get(browser(), httpsBase + "/").body();
+		assertTrue(open.contains("<td>Tomorrow</td><td>Restmüll &lt;1&gt;</td><td>Abfall &lt;2&gt;</td>"), open);
+		String status = get(browser(), httpsBase + "/status").body();
+		assertTrue(status.contains("calendarFeeds") && !status.contains("Abfall") && !status.contains("cal.example"), status);
+
+		String id = calendarFeeds.feeds().getFirst().id();
+		assertTrue(get(client, url + "?edit=" + id).body().contains("value=\"https://cal.example/secret\""));
+		assertEquals(303, post(client, url, feed + "https%3A%2F%2Fcal.example%2Fsecret&id=" + id).statusCode());
+		assertFalse(get(client, httpsBase + "/").body().contains("Restmüll"), "not ticked any more");
+		assertEquals(303, post(client, url, "action=delete&id=" + id).statusCode());
+		assertEquals(400, post(client, url, "action=delete&id=" + id).statusCode());
+		assertTrue(calendarFeeds.feeds().isEmpty());
 	}
 
 	@Test

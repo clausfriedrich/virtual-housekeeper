@@ -19,7 +19,8 @@ The overview (`/`) is readable without login, in the home network only. On top i
 For logged-in users, a section **Triggers** follows with the triggers that may be switched there
 (see [Presence simulation](presence-simulation.md#switching-triggers-on-the-overview)).
 
-Below: the trend tiles, the calendar of yesterday, today and tomorrow, today's plan with the
+Below: the trend tiles, the calendar of yesterday, today and tomorrow, the **upcoming dates** of the
+[calendar feeds](calendar-feeds.md) marked for the overview (next 14 days), today's plan with the
 upcoming switching times, the warnings and the public variables. The page reloads every 10 seconds.
 
 The **calendar** shows the controlling calendar only (not the further calendars), one column per
@@ -34,7 +35,7 @@ network sees the titles of these entries.
 
 Warnings appear on the overview and in the bar on top of the admin pages, e.g. CCU not
 reachable, calendar not readable, ignored calendar entries, Open-Meteo or Sensibo not
-readable, a Sensibo device offline.
+readable, a Sensibo device offline, a calendar feed not readable for more than a day.
 
 ## Status for monitoring
 

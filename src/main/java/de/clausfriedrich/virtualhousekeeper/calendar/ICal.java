@@ -42,6 +42,18 @@ final class ICal {
 	 */
 	static List<CalendarEntry> parse(String text, String href, String etag, ZoneId zone) {
 		List<CalendarEntry> result = new ArrayList<>();
+		for (List<Property> event : events(text)) {
+			CalendarEntry e = entry(event, href, etag, zone);
+			if (e != null) {
+				result.add(e);
+			}
+		}
+		return result;
+	}
+
+	/** The properties of each VEVENT, without those of its alarms. */
+	static List<List<Property>> events(String text) {
+		List<List<Property>> result = new ArrayList<>();
 		List<Property> event = null;
 		int nested = 0;
 		for (String line : unfold(text)) {
@@ -62,10 +74,7 @@ final class ICal {
 					nested--;
 				}
 				else if (event != null && p.value().equalsIgnoreCase("VEVENT")) {
-					CalendarEntry e = entry(event, href, etag, zone);
-					if (e != null) {
-						result.add(e);
-					}
+					result.add(event);
 					event = null;
 				}
 			}
@@ -76,7 +85,8 @@ final class ICal {
 		return result;
 	}
 
-	private static CalendarEntry entry(List<Property> props, String href, String etag, ZoneId zone) {
+	/** @return {@code null} for an event without a start */
+	static CalendarEntry entry(List<Property> props, String href, String etag, ZoneId zone) {
 		Map<String, Property> first = new HashMap<>();
 		for (Property p : props) {
 			first.putIfAbsent(p.name(), p);
@@ -107,7 +117,7 @@ final class ICal {
 		return new CalendarEntry(uid, href, etag, title, description, false, null, null, start, end, recurring);
 	}
 
-	private static boolean isDate(Property p) {
+	static boolean isDate(Property p) {
 		return "DATE".equalsIgnoreCase(p.params().get("VALUE")) || p.value().strip().length() == 8;
 	}
 

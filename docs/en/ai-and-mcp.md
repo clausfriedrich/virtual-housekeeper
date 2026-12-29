@@ -34,6 +34,8 @@ the simulation needs it on `presence.simulation`. Secret variables can never be 
 - If configured: read further calendars and write in them where allowed
   ([Calendar](calendar.md)), read the inbox without changing it ([Mail](mail.md)), and read
   the birthdays and anniversaries of the contacts ([Birthdays and anniversaries](contacts.md)).
+- Read the calendar feeds released to it, e.g. waste collection or school holidays
+  ([Calendar feeds](calendar-feeds.md)).
 - If configured: read the state of the air conditioners ([Air conditioners](climate.md)); it cannot switch them.
 - Search the archive of news and read the articles, e.g. for an overview ([News](news.md)).
 

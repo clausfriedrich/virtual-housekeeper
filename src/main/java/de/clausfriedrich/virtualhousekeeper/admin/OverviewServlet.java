@@ -46,7 +46,8 @@ import jakarta.servlet.http.HttpServletResponse;
  * this port through the Cloudflare Tunnel). On top tiles for presence, simulation, weather
  * forecast, weather station and air conditioners, for logged-in users the trigger switches ({@link OverviewTriggerServlet}),
  * below them the trend tiles (configured on {@code /trends}), the
- * calendar of yesterday, today and tomorrow (controlling calendar only), then today's plan (public variables only), the warnings, the
+ * calendar of yesterday, today and tomorrow (controlling calendar only), the next dates of the calendar
+ * feeds marked for it ({@link UpcomingDates}), then today's plan (public variables only), the warnings, the
  * public variables grouped with their state towards the CCU, at the bottom the state of the parts
  * (as {@code /status}). Reloads itself every {@value #REFRESH_SECONDS} seconds. Links to the admin login.
  */
@@ -109,7 +110,7 @@ class OverviewServlet extends HttpServlet {
 				%s%s
 				%s""".formatted(Icons.svg("house"), Html.escape(serverName), account, tiles(),
 				OverviewTriggerServlet.section(user, registry, housekeeper.triggers()), TrendTiles.section(housekeeper.trends(), zone),
-				CalendarDays.section(housekeeper.calendar(), Instant.now(), zone), dayPlan(), warnings(visible),
+				CalendarDays.section(housekeeper.calendar(), Instant.now(), zone) + UpcomingDates.section(housekeeper.calendarFeeds()), dayPlan(), warnings(visible),
 				variables(visible), system()), true, REFRESH_SECONDS);
 	}
 
@@ -384,7 +385,7 @@ class OverviewServlet extends HttpServlet {
 
 	private static final Map<String, String> PART_NAMES = Map.of("scheduler", "Trigger scheduler", "ccu", "CCU",
 			"webhook", "Camera webhook", "dataDirectory", "Data directory", "historian", "CCU-Historian", "calendar",
-			"Calendar", "openMeteo", "Open-Meteo", "presence", "Presence detection", "sensibo", "Sensibo");
+			"Calendar", "calendarFeeds", "Calendar feeds", "openMeteo", "Open-Meteo", "presence", "Presence detection", "sensibo", "Sensibo");
 
 	/** State towards the CCU: empty if the variable is not sent to the CCU. */
 	private String ccuState(Variable v) {
