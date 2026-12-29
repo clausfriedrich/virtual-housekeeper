@@ -2,7 +2,8 @@
 
 The housekeeper can send a short message to your phone over [Pushover](https://pushover.net) when a
 trigger starts, does not start or stops early. You choose per trigger, e.g. for the irrigation but
-not for the lights.
+not for the lights. Reminders of dates, e.g. of the waste collection, are set up under
+[Calendar feeds](calendar-feeds.md#reminders); they use the same access.
 
 ## Setup
 
@@ -51,7 +52,7 @@ second time.
 
 ## What goes to Pushover
 
-The messages pass the servers of Pushover. They hold only the name of the trigger, what happened and
+The messages pass the servers of Pushover. Those of triggers hold only the name of the trigger, what happened and
 the reason with the condition as written at the trigger, no measured values.
 
 ## When Pushover cannot be reached

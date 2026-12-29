@@ -27,7 +27,7 @@ import java.util.zip.GZIPInputStream;
  * HTTP GET for feeds and article pages, without login and cookies. Feeds are fetched conditionally if the server gave
  * an ETag or a change time.
  */
-final class FeedClient implements AutoCloseable {
+public final class FeedClient implements AutoCloseable {
 
 	/** Where the service gets the feeds from; replaced in tests. */
 	interface Source {
@@ -54,7 +54,7 @@ final class FeedClient implements AutoCloseable {
 	}
 
 	/** @param body {@code null} if the feed has not changed (HTTP 304) */
-	record Response(byte[] body, String etag, String lastModified) {
+	public record Response(byte[] body, String etag, String lastModified) {
 	}
 
 	/**
@@ -85,7 +85,7 @@ final class FeedClient implements AutoCloseable {
 	/** Which addresses article links may lead to. */
 	private final Predicate<String> publicHost;
 
-	FeedClient(String version) {
+	public FeedClient(String version) {
 		this(version, TIMEOUT, FeedClient::isPublic);
 	}
 
@@ -100,7 +100,7 @@ final class FeedClient implements AutoCloseable {
 	}
 
 	/** @throws IllegalStateException with a short reason if the feed cannot be fetched */
-	Response fetch(String url, String etag, String lastModified) {
+	public Response fetch(String url, String etag, String lastModified) {
 		return limited(() -> {
 			HttpRequest.Builder request = request(URI.create(url), "application/rss+xml, application/atom+xml, "
 					+ "application/xml;q=0.9, text/xml;q=0.9, */*;q=0.5");

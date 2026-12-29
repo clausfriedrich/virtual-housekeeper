@@ -31,6 +31,7 @@ import de.clausfriedrich.virtualhousekeeper.VirtualHousekeeperServer.Housekeeper
 import de.clausfriedrich.virtualhousekeeper.http.TokenLockout;
 import de.clausfriedrich.virtualhousekeeper.status.StatusServlet;
 import de.clausfriedrich.virtualhousekeeper.status.StatusThresholds;
+import de.clausfriedrich.virtualhousekeeper.calendar.CalendarFeeds;
 import de.clausfriedrich.virtualhousekeeper.calendar.CalendarService;
 import de.clausfriedrich.virtualhousekeeper.historian.HistorianStatistics;
 import de.clausfriedrich.virtualhousekeeper.presence.PresenceService;
@@ -157,6 +158,9 @@ public final class AdminServer implements AutoCloseable {
 		if (housekeeper.climate() != null) {
 			status.withCheck(() -> climateCheck(housekeeper.climate().status()));
 		}
+		if (housekeeper.calendarFeeds() != null) {
+			status.withCheck(() -> calendarFeedsCheck(housekeeper.calendarFeeds()));
+		}
 		Credentials credentials = new Credentials(config.user(), config.password());
 		context.addServlet(new ServletHolder(new LoginServlet(credentials, serverName, LOGIN_FAILURE_DELAY, loginLockout)),
 				AdminFilter.LOGIN_PATH);
@@ -174,6 +178,7 @@ public final class AdminServer implements AutoCloseable {
 				housekeeper.zone())), EventLogServlet.PATH);
 		context.addServlet(new ServletHolder(new TriggersServlet(serverName, housekeeper)), TriggersServlet.PATH);
 		context.addServlet(new ServletHolder(new CalendarServlet(serverName, housekeeper)), CalendarServlet.PATH);
+		context.addServlet(new ServletHolder(new CalendarFeedsServlet(serverName, housekeeper)), CalendarFeedsServlet.PATH);
 		context.addServlet(new ServletHolder(new WeatherServlet(serverName, housekeeper)), WeatherServlet.PATH);
 		context.addServlet(new ServletHolder(new TrendsServlet(serverName, housekeeper)), TrendsServlet.PATH);
 		context.addServlet(new ServletHolder(new NewsServlet(serverName, housekeeper)), NewsServlet.PATH);
@@ -247,6 +252,23 @@ public final class AdminServer implements AutoCloseable {
 		}
 		return new SystemStatus.Check("sensibo", SystemStatus.Level.OK,
 				s.lastSuccess() == null ? "not read yet" : "readable", details);
+	}
+
+	/** Names no calendar, address or reason, because {@code /status} is readable without login. */
+	static SystemStatus.Check calendarFeedsCheck(CalendarFeeds feeds) {
+		int count = feeds.feeds().size();
+		long failing = feeds.failingLong();
+		Map<String, Object> details = new LinkedHashMap<>();
+		details.put("feeds", count);
+		details.put("notReadable", failing);
+		if (count == 0) {
+			return new SystemStatus.Check("calendarFeeds", SystemStatus.Level.OK, "not configured", details);
+		}
+		if (failing > 0) {
+			return new SystemStatus.Check("calendarFeeds", SystemStatus.Level.WARN,
+					failing + " feed(s) not readable for more than a day", details);
+		}
+		return new SystemStatus.Check("calendarFeeds", SystemStatus.Level.OK, "readable", details);
 	}
 
 	/** Names no phone, address or reason, because {@code /status} is readable without login. */

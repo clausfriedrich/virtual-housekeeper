@@ -15,6 +15,7 @@ planned.
 - [Presence simulation](presence-simulation.md): triggers, random times and pauses, holiday
 - [Presence](presence.md): whether anybody is at home, by phones, motion and doors
 - [Calendar](calendar.md): day status, trigger entries, planning at 18:00
+- [Calendar feeds](calendar-feeds.md): calendars from an address, e.g. waste collection, with reminders
 - [Conditions and weather](conditions-and-weather.md): conditions, CCU-Historian values, rain logic, irrigation
 - [Messages to the phone](phone-messages.md): when a trigger starts, does not start or stops early
 - [Air conditioners](climate.md): state from Sensibo, as a condition, and switched by triggers
@@ -35,6 +36,7 @@ planned.
 | Start | Version, MCP access, CCU connection |
 | Variables | All variables, which the AI may set and which go to the CCU; own variables |
 | Calendar | The calendar entries and what each means; new entries from presets |
+| Calendar feeds | Calendars from an address (ICS), e.g. waste collection; what each is used for |
 | Weather | Forecast, rain balance, settings of the rain logic |
 | Trends | The trend tiles of the overview: small charts of CCU-Historian values and the rain forecast |
 | Triggers | The triggers, today's switching times, the last actions |

@@ -165,7 +165,8 @@ final class Html {
 	/** The pages of the admin menu, in this order. */
 	private static final List<String[]> MENU = List.of(new String[] { "/", "Overview", "layout-dashboard" },
 			new String[] { "/admin", "Start", "house" }, new String[] { "/variables", "Variables", "sliders-horizontal" },
-			new String[] { "/calendar", "Calendar", "calendar-days" }, new String[] { "/weather", "Weather", "cloud-sun" },
+			new String[] { "/calendar", "Calendar", "calendar-days" },
+			new String[] { "/calendar-feeds", "Calendar feeds", "rss" }, new String[] { "/weather", "Weather", "cloud-sun" },
 			new String[] { "/trends", "Trends", "chart-line" }, new String[] { "/triggers", "Triggers", "clock" },
 			new String[] { "/presence", "Presence", "user-round" },
 			new String[] { "/cameras", "Cameras", "cctv" }, new String[] { "/radio", "Radio", "radio" },

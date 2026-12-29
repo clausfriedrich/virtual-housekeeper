@@ -23,6 +23,7 @@ The user guide is in [docs/en](docs/en/index.md) and in the admin interface unde
 | `list_extra_calendar_entries` | Entries of the further calendars (`CALENDAR_EXTRA_*`) for the days asked for, from four weeks ago to four weeks ahead; they switch nothing |
 | `create_extra_calendar_entry`, `update_extra_calendar_entry` | Create or change entries in further calendars that may be written; a change keeps place, alarms and attendees. Only offered if such a calendar is configured |
 | `delete_extra_calendar_entry` | Delete entries in further calendars that may be deleted in. Only offered if such a calendar is configured |
+| `list_calendar_feed_entries` | Entries of the calendars read from an address (ICS) that the admin released to the AI, from 31 days ago to 366 days ahead; never the address |
 | `list_mails` | Mails of the inbox in a period (optionally only unread), newest first, with text and the list of attachments; changes nothing in the mailbox. Only with `MAIL_IMAP_HOST` |
 | `get_mail_attachments` | The attachments of one mail, limited in number and size |
 | `list_birthdays_and_anniversaries` | Birthdays and anniversaries of the contacts for a period of up to 12 months: name, day, label, and year and age if known; nothing else of the contacts. Only with `CONTACTS_DATES=true` |
@@ -163,7 +164,7 @@ Cloudflare Tunnel or any other way to the internet (see
 
 | Port | Purpose |
 |---|---|
-| `ADMIN_HTTPS_PORT` (8443) | HTTPS: overview `/`, `/status`, `/help` and `/assets/` (no login), `/login`, admin start page `/admin`, `/variables`, `/calendar`, `/weather`, `/triggers`, `/presence`, `/cameras`, `/settings`, `/changes`, `/logout` |
+| `ADMIN_HTTPS_PORT` (8443) | HTTPS: overview `/`, `/status`, `/help` and `/assets/` (no login), `/login`, admin start page `/admin`, `/variables`, `/calendar`, `/calendar-feeds`, `/weather`, `/triggers`, `/presence`, `/cameras`, `/settings`, `/changes`, `/logout` |
 | `ADMIN_HTTP_PORT` (8080) | HTTP: only redirects to `https://<host>:<ADMIN_PUBLIC_HTTPS_PORT>/`, so the password never travels unencrypted |
 
 - **Overview** (`/`, no login): tiles for presence (`presence.home` if such a variable exists,
@@ -256,6 +257,7 @@ bottom.
 | `webhook` | – | the webhook server does not run |
 | `presence` | Omada controller or CCU-Historian not readable, or `presence.home` missing (only if the detection is used) | – |
 | `sensibo` | Sensibo not readable, or a device offline (only with `SENSIBO_API_KEY`) | – |
+| `calendarFeeds` | a calendar feed not readable for more than 24 hours (without its name) | – |
 | `dataDirectory` | less than 500 MB free | a test file cannot be written (tested at most every 30 s) |
 
 Without `CCU_URL` or `REOLINK_WEBHOOK_PORT` the check says `ok` with `"enabled": false`.
@@ -388,6 +390,7 @@ can add own variables in the admin interface. What the admin decides is stored s
 | `weather.json` | Settings of the rain logic |
 | `config.json` | Global settings, the settings per variable and the own variables (written by the admin interface) |
 | `triggers.json` | The triggers |
+| `calendar-feeds.json`, `calendar-feeds-state.json` | The calendar feeds with their addresses; the last day of each reminder |
 | `values.json` | Current values with time and source of the last change |
 | `logs/` | Log files, see [Logging](#logging) |
 
@@ -550,6 +553,17 @@ tool `list_extra_calendar_entries` reads the days asked for, from four weeks ago
 ahead. A change by the AI replaces only title, description or times of the entry and keeps
 everything else (place, alarms, attendees); repeating events are not changed. See
 [docs/en/calendar.md](docs/en/calendar.md).
+
+### Calendar feeds
+
+Calendars offered under an address (ICS file over `https`, `http` or `webcal`), e.g. waste collection, are
+entered on `/calendar-feeds` and stored in `DATA_DIR/calendar-feeds.json`. They switch nothing. Per feed the
+admin chooses: next dates on the overview, reminder over Pushover (0 to 7 days before, at a time), readable
+for the AI. A feed is read every 6 hours, after a failure every 30 minutes. Repeating events (RRULE, RDATE,
+EXDATE, RECURRENCE-ID) are expanded in `FeedCalendar` with
+[lib-recur](https://github.com/dmfs/lib-recur) (Apache License 2.0). The address may be private: it appears
+only in the edit form, not in the log, `/status` or the MCP answers. See
+[docs/en/calendar-feeds.md](docs/en/calendar-feeds.md).
 
 ### Birthdays and anniversaries
 
@@ -884,6 +898,7 @@ de.clausfriedrich.virtualhousekeeper
 │   ├── PresenceTools          start/stop_presence_simulation, get_presence_simulation_status, list_triggers
 │   ├── LogTools               get_logs
 │   ├── ClimateTools           get_climate_status
+│   ├── CalendarFeedTools      list_calendar_feed_entries
 │   ├── NewsTools              search_news, get_news_article, list_news_feeds
 │   └── ContactDateTools       list_birthdays_and_anniversaries
 ├── contacts                   birthdays and anniversaries from the contacts (CardDAV, read only)
