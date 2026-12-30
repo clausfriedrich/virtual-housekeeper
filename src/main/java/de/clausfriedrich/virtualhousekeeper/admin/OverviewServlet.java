@@ -383,9 +383,17 @@ class OverviewServlet extends HttpServlet {
 		return html.toString();
 	}
 
-	private static final Map<String, String> PART_NAMES = Map.of("scheduler", "Trigger scheduler", "ccu", "CCU",
-			"webhook", "Camera webhook", "dataDirectory", "Data directory", "historian", "CCU-Historian", "calendar",
-			"Calendar", "calendarFeeds", "Calendar feeds", "openMeteo", "Open-Meteo", "presence", "Presence detection", "sensibo", "Sensibo");
+	private static final Map<String, String> PART_NAMES = Map.ofEntries(Map.entry("scheduler", "Trigger scheduler"),
+			Map.entry("ccu", "CCU"),
+			Map.entry("webhook", "Camera webhook"),
+			Map.entry("dataDirectory", "Data directory"),
+			Map.entry("historian", "CCU-Historian"),
+			Map.entry("calendar", "Calendar"),
+			Map.entry("calendarFeeds", "Calendar feeds"),
+			Map.entry("openMeteo", "Open-Meteo"),
+			Map.entry("presence", "Presence detection"),
+			Map.entry("sensibo", "Sensibo"),
+			Map.entry("cameraWatch", "Camera monitoring"));
 
 	/** State towards the CCU: empty if the variable is not sent to the CCU. */
 	private String ccuState(Variable v) {

@@ -17,6 +17,7 @@ import de.clausfriedrich.virtualhousekeeper.admin.AdminServer;
 import de.clausfriedrich.virtualhousekeeper.astro.Location;
 import de.clausfriedrich.virtualhousekeeper.cameras.CameraPipeline;
 import de.clausfriedrich.virtualhousekeeper.cameras.CameraRepository;
+import de.clausfriedrich.virtualhousekeeper.cameras.CameraWatch;
 import de.clausfriedrich.virtualhousekeeper.ccu.CcuConfig;
 import de.clausfriedrich.virtualhousekeeper.ccu.CcuStatus;
 import de.clausfriedrich.virtualhousekeeper.ccu.CcuSync;
@@ -152,6 +153,7 @@ public final class VirtualHousekeeperServer {
 	 * @param news           the newsreader, {@code null} in tests without it
 	 * @param radio          the speakers and radio stations, {@code null} if their settings cannot be read
 	 * @param calendarFeeds  calendars read from an address (ICS), {@code null} if their settings cannot be read
+	 * @param cameraWatch    notices cameras that are gone, {@code null} if its settings cannot be read
 	 */
 	public record Housekeeper(VariableRegistry registry, TriggerRepository triggers, TriggerScheduler scheduler,
 			ZoneId zone, CcuStatus ccu, Path logDirectory, CameraRepository cameras, CameraPipeline cameraPipeline,
@@ -159,7 +161,20 @@ public final class VirtualHousekeeperServer {
 			CalendarService calendar, WeatherService weather, TrendService trends, ExtraCalendars extraCalendars,
 			MailConfig mailConfig, MailStore mailStore, ContactDates contactDates, Location location,
 			Pushover phone, PresenceService presence, ClimateService climate, NewsService news,
-			RadioService radio, CalendarFeeds calendarFeeds) {
+			RadioService radio, CalendarFeeds calendarFeeds, CameraWatch cameraWatch) {
+
+		/** Without the monitoring of the cameras. */
+		public Housekeeper(VariableRegistry registry, TriggerRepository triggers, TriggerScheduler scheduler,
+				ZoneId zone, CcuStatus ccu, Path logDirectory, CameraRepository cameras, CameraPipeline cameraPipeline,
+				boolean webhookEnabled, WebhookActivity webhookActivity, HistorianStatistics historian,
+				CalendarService calendar, WeatherService weather, TrendService trends, ExtraCalendars extraCalendars,
+				MailConfig mailConfig, MailStore mailStore, ContactDates contactDates, Location location,
+				Pushover phone, PresenceService presence, ClimateService climate, NewsService news,
+				RadioService radio, CalendarFeeds calendarFeeds) {
+			this(registry, triggers, scheduler, zone, ccu, logDirectory, cameras, cameraPipeline, webhookEnabled,
+					webhookActivity, historian, calendar, weather, trends, extraCalendars, mailConfig, mailStore,
+					contactDates, location, phone, presence, climate, news, radio, calendarFeeds, null);
+		}
 
 		/** Without the calendar feeds. */
 		public Housekeeper(VariableRegistry registry, TriggerRepository triggers, TriggerScheduler scheduler,
@@ -462,6 +477,11 @@ public final class VirtualHousekeeperServer {
 			CameraPipeline cameraPipeline = CameraPipeline.start(cameras, registry,
 					SunTimesSource.calculated(location, zone.zone()), zone.zone());
 			shutdown.add("camera events", cameraPipeline::close);
+			CameraWatch cameraWatch = openCameraWatch(cameras, registry, omadaConfig, phone, adminConfig.dataDir(),
+					zone.zone());
+			if (cameraWatch != null) {
+				shutdown.add("camera monitoring", cameraWatch::close);
+			}
 			housekeeper = new Housekeeper(registry, triggers, scheduler, zone.zone(), ccu,
 					adminConfig.dataDir().resolve(LOG_DIRECTORY), cameras, cameraPipeline, webhookConfig.enabled(),
 					webhookConfig.enabled() ? new WebhookActivity() : null, historian, calendar, weather, trends,
@@ -472,7 +492,7 @@ public final class VirtualHousekeeperServer {
 					contactsConfig.enabled()
 							? new ContactDates(new HttpCardDavClient(contactsConfig), Clock.systemUTC(), zone.zone())
 							: null,
-					location.orElse(null), phone, presence, climate, news, radio, calendarFeeds);
+					location.orElse(null), phone, presence, climate, news, radio, calendarFeeds, cameraWatch);
 		}
 		catch (RuntimeException e) {
 			log.error("Cannot load the configuration from {}: {}", adminConfig.dataDir(),
@@ -530,6 +550,9 @@ public final class VirtualHousekeeperServer {
 		if (housekeeper.calendarFeeds() != null) {
 			housekeeper.calendarFeeds().start();
 		}
+		if (housekeeper.cameraWatch() != null) {
+			housekeeper.cameraWatch().start();
+		}
 		housekeeper.scheduler().start();
 		shutdown.add("trigger scheduler", housekeeper.scheduler()::close);
 		log.info("{} {} started, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}", SERVER_NAME, version(), serverConfig, adminConfig,
@@ -570,6 +593,21 @@ public final class VirtualHousekeeperServer {
 		}
 		catch (RuntimeException e) {
 			log.error("The calendar feeds are switched off: {}", DataDirectory.describe(e));
+			return null;
+		}
+	}
+
+	/** Opens the camera monitoring. Nothing else depends on it, so a problem only switches it off ({@code null}). */
+	private static CameraWatch openCameraWatch(CameraRepository cameras, VariableRegistry registry,
+			OmadaConfig omadaConfig, Pushover phone, Path dataDir, ZoneId zone) {
+		try {
+			// A client of its own, because it must be used from one thread.
+			return CameraWatch.open(cameras, registry,
+					omadaConfig.enabled() ? new OmadaClient(omadaConfig, Clock.systemUTC()) : null, phone, dataDir,
+					Clock.systemUTC(), zone);
+		}
+		catch (RuntimeException e) {
+			log.error("The camera monitoring is switched off: {}", DataDirectory.describe(e));
 			return null;
 		}
 	}

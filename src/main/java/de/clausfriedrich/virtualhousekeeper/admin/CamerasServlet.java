@@ -19,7 +19,10 @@ import de.clausfriedrich.virtualhousekeeper.cameras.CameraCategory;
 import de.clausfriedrich.virtualhousekeeper.cameras.CameraEvent;
 import de.clausfriedrich.virtualhousekeeper.cameras.CameraPipeline;
 import de.clausfriedrich.virtualhousekeeper.cameras.CameraSettings;
+import de.clausfriedrich.virtualhousekeeper.cameras.CameraWatch;
+import de.clausfriedrich.virtualhousekeeper.cameras.CameraWatchSettings;
 import de.clausfriedrich.virtualhousekeeper.cameras.SwitchTime;
+import de.clausfriedrich.virtualhousekeeper.presence.MacAddress;
 import de.clausfriedrich.virtualhousekeeper.variables.Variable;
 import de.clausfriedrich.virtualhousekeeper.variables.VariableType;
 import jakarta.servlet.http.HttpServlet;
@@ -29,7 +32,8 @@ import jakarta.servlet.http.HttpServletResponse;
 /**
  * {@code /cameras}: the cameras, the table camera type → category, which variables a camera and
  * category set with which hold time, the raw log switch, and what is active right now. Every form
- * saves the whole settings; if they are invalid, nothing is saved.
+ * saves the whole settings; if they are invalid, nothing is saved. The section Monitoring has settings
+ * of its own ({@link CameraWatch}).
  */
 class CamerasServlet extends HttpServlet {
 
@@ -66,7 +70,9 @@ class CamerasServlet extends HttpServlet {
 		}
 		String action = p(request, "action");
 		try {
-			housekeeper.cameras().save(apply(housekeeper.cameras().settings(), action, request));
+			if (!applyWatch(housekeeper.cameraWatch(), action, request)) {
+				housekeeper.cameras().save(apply(housekeeper.cameras().settings(), action, request));
+			}
 		}
 		catch (IllegalArgumentException e) {
 			send(request, response, HttpServletResponse.SC_BAD_REQUEST, null, "Not saved: " + e.getMessage());
@@ -80,6 +86,37 @@ class CamerasServlet extends HttpServlet {
 		}
 		log.info("Camera settings changed ({}) by '{}'", action, AdminFilter.loggedInUser(request));
 		response.sendRedirect(PATH + "?saved", HttpServletResponse.SC_SEE_OTHER);
+	}
+
+	/** Handles the forms of the section Monitoring; {@code false} for all others. */
+	private static boolean applyWatch(CameraWatch watch, String action, HttpServletRequest r) {
+		if (watch == null) {
+			return false;
+		}
+		switch (action) {
+			case "saveWatch" -> {
+				String mac = p(r, "mac").strip();
+				String variable = p(r, "variable");
+				watch.watch(new CameraWatchSettings.Watched(p(r, "camera"),
+						CameraWatchSettings.Address.parse(p(r, "address")),
+						mac.isEmpty() ? null : MacAddress.parse(mac)
+							.orElseThrow(() -> new IllegalArgumentException("'" + mac + "' is no MAC address.")),
+						variable.isBlank() ? null : variable));
+			}
+			case "deleteWatch" -> watch.unwatch(p(r, "camera"));
+			case "watchWait" -> {
+				try {
+					watch.setWaitMinutes(Integer.parseInt(p(r, "waitMinutes").strip()));
+				}
+				catch (NumberFormatException e) {
+					throw new IllegalArgumentException("The waiting time must be a whole number of minutes.");
+				}
+			}
+			default -> {
+				return false;
+			}
+		}
+		return true;
 	}
 
 	/** The settings after one form; checks follow in the repository. */
@@ -211,6 +248,8 @@ class CamerasServlet extends HttpServlet {
 					%s
 					<h2>Cameras</h2>
 					%s
+					<h2>Monitoring</h2>
+					%s
 					<h2>Assignments</h2>
 					%s
 					<h2>Camera types</h2>
@@ -218,7 +257,7 @@ class CamerasServlet extends HttpServlet {
 					<h2>Raw log</h2>
 					%s""".formatted(Html.nav(AdminFilter.loggedInUser(request)), Html.message("ok", ok),
 					Html.message("error", error), endpointHint(), activeTable(), recentTable(), camerasSection(s),
-					assignmentsSection(s), typesSection(s), rawLogSection(s));
+					watchSection(s), assignmentsSection(s), typesSection(s), rawLogSection(s));
 		}
 		Html.send(response, status, serverName + " – Cameras", body, true);
 	}
@@ -307,6 +346,87 @@ class CamerasServlet extends HttpServlet {
 				<div class="row"><label>New camera<input name="camera" placeholder="keller" required \
 				pattern="[a-z0-9\\-]{1,64}"></label></div>
 				<button type="submit">Add camera</button></form>""".formatted(PATH);
+	}
+
+	private String watchSection(CameraSettings s) {
+		CameraWatch watch = housekeeper.cameraWatch();
+		if (watch == null) {
+			return "<p class=\"muted\">The monitoring is not available; the operations log names the reason.</p>";
+		}
+		CameraWatch.Status status = watch.status();
+		StringBuilder sb = new StringBuilder("""
+				<p class="muted">Every minute the housekeeper asks each watched camera directly. If one does not answer \
+				for the waiting time, you get a message to the phone, and another one when it is back. A camera that is \
+				covered or turned still answers and is not noticed.</p>
+				""");
+		if (!status.phoneConfigured()) {
+			sb.append(Html.message("warning", "Pushover is not configured: outages are only shown here and in the logs."));
+		}
+		if (status.omadaError() != null) {
+			sb.append(Html.message("warning", "Omada controller not readable: " + status.omadaError()));
+		}
+		StringBuilder rows = new StringBuilder();
+		for (CameraWatch.CameraStatus c : status.cameras()) {
+			CameraWatchSettings.Watched w = c.watched();
+			rows.append("<tr><td>").append(Html.escape(w.camera())).append("</td><td>").append(watchState(c))
+				.append("</td><td>").append(switch (c.omada()) {
+					case CONNECTED -> "connected";
+					case DISCONNECTED -> "disconnected";
+					case NOT_READABLE -> "not readable";
+					case UNUSED -> "<span class=\"muted\">–</span>";
+				}).append("</td><td>").append(Html.escape(w.address().toString())).append("</td><td>")
+				.append(w.mac() == null ? "<span class=\"muted\">none</span>" : Html.escape(w.mac())).append("</td><td>")
+				.append(w.variable() == null ? "<span class=\"muted\">none</span>" : Html.escape(w.variable()))
+				.append("</td><td>")
+				.append(hidden("deleteWatch",
+						"<input type=\"hidden\" name=\"camera\" value=\"" + Html.escape(w.camera()) + "\">", "Delete"))
+				.append("</td></tr>\n");
+		}
+		sb.append(rows.isEmpty() ? "<p class=\"muted\">No camera is watched yet.</p>" : """
+				<table>
+				<tr><th>Camera</th><th>State</th><th>Omada</th><th>Address</th><th>MAC address</th><th>Variable</th><th></th></tr>
+				%s</table>""".formatted(rows));
+		if (s.cameras().isEmpty()) {
+			return sb.append("<p class=\"muted\">Add a camera first.</p>").toString();
+		}
+		StringBuilder cameras = new StringBuilder();
+		s.cameras().forEach(camera -> cameras.append(option(camera, camera)));
+		StringBuilder variables = new StringBuilder(option("", "none"));
+		for (Variable v : housekeeper.registry().list()) {
+			String key = v.definition().key();
+			if (v.definition().writable() && v.definition().type() == VariableType.BOOLEAN
+					&& s.assignments().stream().noneMatch(a -> a.variable().equals(key))) {
+				variables.append(option(key, key + (v.settings().sendToCcu() ? "" : " (not sent to the CCU)")));
+			}
+		}
+		return sb.append("""
+				<form method="post" action="%s"><input type="hidden" name="action" value="saveWatch">
+				<div class="row">
+				<label>Camera<select name="camera">%s</select></label>
+				<label>IP address<input name="address" placeholder="192.168.0.50" required></label>
+				<label>MAC address (optional)<input name="mac" placeholder="AA-BB-CC-DD-EE-FF"></label>
+				<label>Variable (boolean, optional)<select name="variable">%s</select></label>
+				</div>
+				<p class="muted">Give the camera a fixed IP address. Port %d is used; for another one write \
+				192.168.0.50:443. With the MAC address the message names what Omada says. The variable is true during an outage. Saving a camera again replaces its row.</p>
+				<button type="submit">Watch camera</button></form>
+				<form method="post" action="%s"><input type="hidden" name="action" value="watchWait">
+				<div class="row"><label>Waiting time (minutes)<input name="waitMinutes" value="%d" inputmode="numeric" \
+				required></label></div>
+				<p class="muted">Longer than a restart of a camera takes, otherwise every restart is reported.</p>
+				<button type="submit">Save waiting time</button></form>""".formatted(PATH, cameras, variables,
+				CameraWatchSettings.Address.DEFAULT_PORT, PATH, watch.settings().waitMinutes())).toString();
+	}
+
+	private String watchState(CameraWatch.CameraStatus c) {
+		if (c.missingSince() != null) {
+			String since = " since " + TIME.format(c.missingSince().atZone(housekeeper.zone()));
+			if (!c.everSeen()) {
+				return "<span class=\"error\">never reached, check the address</span>";
+			}
+			return c.offline() ? "<span class=\"error\">not reachable" + since + "</span>" : "no answer" + since;
+		}
+		return c.lastSeen() == null ? "<span class=\"muted\">not checked yet</span>" : "reachable";
 	}
 
 	private String assignmentsSection(CameraSettings s) {

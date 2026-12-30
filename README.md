@@ -258,6 +258,7 @@ bottom.
 | `presence` | Omada controller or CCU-Historian not readable, or `presence.home` missing (only if the detection is used) | – |
 | `sensibo` | Sensibo not readable, or a device offline (only with `SENSIBO_API_KEY`) | – |
 | `calendarFeeds` | a calendar feed not readable for more than 24 hours (without its name) | – |
+| `cameraWatch` | a watched camera is gone (only their number), or the Omada controller is not readable for them | – |
 | `dataDirectory` | less than 500 MB free | a test file cannot be written (tested at most every 30 s) |
 
 Without `CCU_URL` or `REOLINK_WEBHOOK_PORT` the check says `ok` with `"enabled": false`.
@@ -345,6 +346,16 @@ change of state, on its own thread: CCU errors are logged and never hold up the 
 start all assigned variables are set to false and written to the CCU again, so that no variable
 hangs after a crash or a backup. Camera events are not stored; the page shows the last 20 since the
 start.
+
+### Monitoring
+
+`CameraWatch` asks every watched camera once a minute over TCP; a refused connection counts as an
+answer. Only this decides. The client list of the Omada controller (same access as the presence
+detection, an `OmadaClient` of its own) only adds "in Omada getrennt / noch verbunden" to the message.
+After the waiting time (3 minutes by default) one Pushover message and an event
+(`camera`/`offline`, `camera`/`online`) are written and the optional variable becomes true. Settings
+are in `DATA_DIR/camera-watch.json`, reported outages in `camera-watch-state.json`, so that a restart
+reports nothing twice. Usage: [docs/en/cameras.md](docs/en/cameras.md#monitoring).
 
 ### Raw log
 
@@ -629,7 +640,8 @@ file starts at midnight of the housekeeper's time zone.
   (`ai`, `admin`, `trigger`, `ccu`, `housekeeper`), `trigger`, `variable`, `old`, `new`, `camera`,
   `category`, `note`. Fields without a value are left out.
 - **Events so far:** every change of a value (`variable`/`changed`), start and stop
-  (`admin`/`started`, `admin`/`stopped`) and a changed time zone (`admin`/`time_zone_changed`).
+  (`admin`/`started`, `admin`/`stopped`), cameras gone and back
+  (`camera`/`offline`, `camera`/`online`) and a changed time zone (`admin`/`time_zone_changed`).
   Values of secret variables appear as `***`; tokens and passwords are never logged.
 - An error while writing a log never stops a switching action. On `docker stop` the parts are
   stopped first, then the stop event is written, then the files are closed, so the stop event is
@@ -891,6 +903,8 @@ de.clausfriedrich.virtualhousekeeper
 │   ├── CameraPipeline         normalize, filter, hold time, reset at start
 │   ├── HoldTimers             hold times without threads or clock (testable)
 │   ├── CameraRepository, CameraStore, CameraSettings   cameras.json
+│   ├── CameraWatch, CameraWatchStore, CameraWatchSettings   outages of cameras
+│   ├── TcpProbe               asks a camera directly
 │   └── CameraCategory, CameraDetection, CameraEvent
 ├── tools                      thin MCP layer, one class per tool, ToolSupport for shared parts
 │   ├── GetVersionTool         get_version
