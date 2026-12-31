@@ -30,3 +30,39 @@ Set it up on **Cameras**:
 The cameras repeat their message every 20 to 40 seconds while a detection lasts, so keep the hold
 time at 60 seconds or more. `presence.simulation` cannot be assigned.
 `presence.home` can: see [Presence](presence.md#good-to-know).
+
+## Monitoring
+
+The housekeeper notices when a camera is **gone**: cable pulled, no power, broken. It cannot tell
+manipulation from a defect. A camera that is covered, sprayed or turned still answers and is **not**
+noticed.
+
+Every minute it asks each watched camera directly. If one does not answer for 3 minutes (adjustable),
+you get a message over [Pushover](phone-messages.md), and another one when it is back. Cameras that
+fail together are reported in one message.
+
+Set it up on **Cameras** under **Monitoring**:
+
+1. Give the camera a fixed IP address.
+2. Choose the camera, enter its IP address and press **Watch camera**. After reloading the page the
+   state must be *reachable*. *never reached* means that the address is wrong or that the container
+   cannot reach the camera. Any answer counts, even a refused connection, so the port rarely matters. The
+   default is 9000, Reolink's media port; for another one write `192.168.0.50:443`.
+3. Optional: the **MAC address**. The message then says whether the Omada controller still sees the
+   camera (see [Presence](presence.md#setup) for the access). This never decides on its own, because
+   the controller can report wired devices late or wrongly. If the controller itself cannot be read for
+   10 minutes, that is a message of its own.
+4. Optional: a **variable** (boolean) that is true during an outage, e.g. for a CCU program. Create it on
+   **Variables** first. A variable set by detections cannot be used.
+5. Test it: pull the cable of a camera and wait for the message. Then restart a camera; if that is
+   reported too, raise the **waiting time**.
+
+| Message | Meaning |
+|---|---|
+| `Kamera einfahrt nicht erreichbar seit 14:32, in Omada getrennt` | gone for the waiting time |
+| `Kamera einfahrt wieder erreichbar nach 12 min` | it answers again |
+| `Kamera einfahrt noch nie erreicht, bitte Adresse prüfen` | it has never answered at this address |
+| `Omada-Controller nicht erreichbar seit 14:32, …` | the cameras are still asked directly |
+
+If the power, the network or the internet of the whole house is gone, no message gets out.
+The names of the cameras are part of the messages and pass the servers of Pushover.

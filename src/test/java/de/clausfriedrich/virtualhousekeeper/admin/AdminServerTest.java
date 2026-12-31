@@ -57,6 +57,7 @@ import de.clausfriedrich.virtualhousekeeper.ccu.CcuSystemVariable;
 import de.clausfriedrich.virtualhousekeeper.triggers.TriggerRepository;
 import de.clausfriedrich.virtualhousekeeper.triggers.TriggerScheduler;
 import de.clausfriedrich.virtualhousekeeper.cameras.CameraRepository;
+import de.clausfriedrich.virtualhousekeeper.cameras.CameraWatch;
 import de.clausfriedrich.virtualhousekeeper.historian.HistorianClient;
 import de.clausfriedrich.virtualhousekeeper.presence.PresenceService;
 import de.clausfriedrich.virtualhousekeeper.radio.FakeSonos;
@@ -1157,6 +1158,42 @@ class AdminServerTest {
 		assertEquals(303, post(client, url, "action=deleteCamera&camera=keller").statusCode());
 		registry.removeCustom("light.camera_a");
 		registry.removeCustom("light.camera_b");
+	}
+
+	@Test
+	void camerasCanBeWatched() throws Exception {
+		Path dir = Files.createDirectory(dataDir.resolve("camera-watch"));
+		VariableRegistry variables = VariableRegistry.open(dir, List.of(), Clock.systemUTC(), EventLog.discarding());
+		TriggerRepository triggers = TriggerRepository.open(dir, variables);
+		CameraRepository cameras = CameraRepository.open(dir, variables);
+		AdminConfig config = new AdminConfig(true, "127.0.0.1", 0, 0, 443, USER, PASSWORD, dataDir);
+		try (CameraWatch watch = CameraWatch.open(cameras, variables, null, null, dir, Clock.systemUTC(), ZONE);
+				AdminServer admin = AdminServer.start(config, "virtual-housekeeper", "1.2.3", new Housekeeper(variables,
+						triggers, new TriggerScheduler(variables, triggers, date -> Optional.empty(),
+								Clock.systemUTC(), ZONE, new Random(1)),
+						ZONE, CCU, dir.resolve("logs"), cameras, null, false, null, null, null, null, null, null, null,
+						null, null, null, null, null, null, null, null, null, watch))) {
+			String base = "https://127.0.0.1:" + admin.httpsPort();
+			HttpClient client = browser();
+			post(client, base + "/login", "user=" + URLEncoder.encode(USER, StandardCharsets.UTF_8) + "&password="
+					+ URLEncoder.encode(PASSWORD, StandardCharsets.UTF_8));
+			String url = base + "/cameras";
+			assertEquals(303, post(client, url, "action=addCamera&camera=keller").statusCode());
+			String save = "action=saveWatch&camera=keller&variable=&address=";
+			assertEquals(400, post(client, url, save + "keller.example&mac=").statusCode());
+			assertEquals(400, post(client, url, save + "192.0.2.7&mac=xyz").statusCode());
+			assertEquals(303, post(client, url, save + "192.0.2.7&mac=aa:bb:cc:dd:ee:07").statusCode());
+			assertEquals(303, post(client, url, "action=watchWait&waitMinutes=5").statusCode());
+			assertEquals(5, watch.settings().waitMinutes());
+			String page = get(client, url).body();
+			assertTrue(page.contains("<td>192.0.2.7</td><td>AA-BB-CC-DD-EE-07</td>"), page);
+			// Readable without login: neither the name nor the address.
+			String status = get(browser(), base + "/status").body();
+			assertTrue(status.contains("cameraWatch"), status);
+			assertFalse(status.contains("keller") || status.contains("192.0.2.7"), status);
+			assertEquals(303, post(client, url, "action=deleteWatch&camera=keller").statusCode());
+			assertTrue(watch.settings().cameras().isEmpty());
+		}
 	}
 
 	@Test

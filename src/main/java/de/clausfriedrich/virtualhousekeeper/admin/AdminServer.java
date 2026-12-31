@@ -31,6 +31,7 @@ import de.clausfriedrich.virtualhousekeeper.VirtualHousekeeperServer.Housekeeper
 import de.clausfriedrich.virtualhousekeeper.http.TokenLockout;
 import de.clausfriedrich.virtualhousekeeper.status.StatusServlet;
 import de.clausfriedrich.virtualhousekeeper.status.StatusThresholds;
+import de.clausfriedrich.virtualhousekeeper.cameras.CameraWatch;
 import de.clausfriedrich.virtualhousekeeper.calendar.CalendarFeeds;
 import de.clausfriedrich.virtualhousekeeper.calendar.CalendarService;
 import de.clausfriedrich.virtualhousekeeper.historian.HistorianStatistics;
@@ -161,6 +162,9 @@ public final class AdminServer implements AutoCloseable {
 		if (housekeeper.calendarFeeds() != null) {
 			status.withCheck(() -> calendarFeedsCheck(housekeeper.calendarFeeds()));
 		}
+		if (housekeeper.cameraWatch() != null) {
+			status.withCheck(() -> cameraWatchCheck(housekeeper.cameraWatch().status()));
+		}
 		Credentials credentials = new Credentials(config.user(), config.password());
 		context.addServlet(new ServletHolder(new LoginServlet(credentials, serverName, LOGIN_FAILURE_DELAY, loginLockout)),
 				AdminFilter.LOGIN_PATH);
@@ -288,6 +292,29 @@ public final class AdminServer implements AutoCloseable {
 		}
 		return problems.isEmpty() ? new SystemStatus.Check("presence", SystemStatus.Level.OK, "running", details)
 				: new SystemStatus.Check("presence", SystemStatus.Level.WARN, String.join(" · ", problems), details);
+	}
+
+	/** Names no camera or address, because {@code /status} is readable without login. */
+	static SystemStatus.Check cameraWatchCheck(CameraWatch.Status s) {
+		int watched = s.cameras().size();
+		Map<String, Object> details = new LinkedHashMap<>();
+		details.put("enabled", watched > 0);
+		details.put("watched", watched);
+		details.put("offline", s.offline());
+		details.put("lastCheck", s.lastCheck());
+		if (watched == 0) {
+			return new SystemStatus.Check("cameraWatch", SystemStatus.Level.OK, "not configured", details);
+		}
+		List<String> problems = new ArrayList<>();
+		if (s.offline() > 0) {
+			problems.add(s.offline() + " of " + watched + " camera(s) not reachable");
+		}
+		if (s.omadaError() != null) {
+			problems.add("Omada controller not readable");
+		}
+		return problems.isEmpty()
+				? new SystemStatus.Check("cameraWatch", SystemStatus.Level.OK, watched + " camera(s) watched", details)
+				: new SystemStatus.Check("cameraWatch", SystemStatus.Level.WARN, String.join(" · ", problems), details);
 	}
 
 	private static void sourceProblem(String name, PresenceService.SourceStatus source, List<String> problems) {
