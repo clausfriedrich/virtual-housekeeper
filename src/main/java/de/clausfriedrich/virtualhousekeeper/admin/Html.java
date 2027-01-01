@@ -123,7 +123,7 @@ final class Html {
 			.tiles .trend .value{font-size:1.35rem;font-weight:700;line-height:1.2;font-variant-numeric:tabular-nums;white-space:nowrap}
 			.tiles .trend small{grid-column:2/-1}
 			.tiles .legend{display:grid;grid-template-columns:repeat(auto-fit,minmax(8rem,1fr));gap:0 .75rem}
-			.tiles .legend .trend{grid-template-columns:auto 1fr;align-content:start}.tiles .legend .value{grid-column:2}
+			.tiles .legend .trend{grid-template-columns:auto 1fr;align-content:start}.tiles .legend .value{grid-column:2;white-space:normal}
 			.tiles .plot{position:relative;margin-bottom:1rem}.tiles .plot:last-child{margin-bottom:0}
 			.tiles .plot.with-now{padding-top:1.1rem}
 			.tiles .plot>.now{position:absolute;top:0;transform:translateX(-50%);font-size:.7rem;line-height:1.1rem;color:var(--pico-muted-color)}

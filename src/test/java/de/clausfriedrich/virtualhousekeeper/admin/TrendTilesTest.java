@@ -121,6 +121,27 @@ class TrendTilesTest {
 	}
 
 	@Test
+	void pastAndForecastOfOneTrendShowBothTotalsAndTheCurrentTime(@TempDir Path dir) {
+		TrendTile t = new TrendTile("rain", "Rain", Source.OPEN_METEO, null, Chart.BAR, "48h+next48h", "1h",
+				Aggregate.SUM, "mm", 1, 1);
+		Instant from = HOUR.minusSeconds(47 * 3600);
+		List<Point> points = new ArrayList<>();
+		for (int i = 0; i < 95; i++) {
+			points.add(new Point(from.plusSeconds(3600L * i), from.plusSeconds(3600L * (i + 1)), BigDecimal.ONE, null, null));
+		}
+		Series s = new Series(from, HOUR.plusSeconds(48 * 3600), points, new BigDecimal("3.2"), BigDecimal.ONE,
+				BigDecimal.ONE, null, new BigDecimal("5"));
+		String html = TrendTiles.tile(t, s, NOW, ZONE);
+		assertTrue(html.contains("3.2\u00a0/ 5.0\u00a0mm"), html);
+		assertTrue(html.contains("total last 48 h / next 48 h · max 1.0 mm/h"), html);
+		assertTrue(html.contains("style=\"left:49.8%\">now</span>"), html);
+		try (TrendService trends = new TrendService(null, null, dir, Clock.fixed(NOW, ZONE), ZONE)) {
+			String form = TrendsServlet.form(trends, t, null);
+			assertTrue(form.contains("name=\"past\" value=\"48h\"") && form.contains("name=\"ahead\" value=\"48h\""), form);
+		}
+	}
+
+	@Test
 	void formOffersAndKeepsTheForecast(@TempDir Path dir) {
 		try (TrendService trends = new TrendService(null, null, dir, Clock.fixed(NOW, ZONE), ZONE)) {
 			String empty = TrendsServlet.form(trends, null, null);

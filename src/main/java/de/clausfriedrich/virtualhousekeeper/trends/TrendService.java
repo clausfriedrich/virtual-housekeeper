@@ -81,9 +81,16 @@ public final class TrendService implements AutoCloseable {
 	 * @param min     lowest value in the chart, {@code null} without values
 	 * @param max     highest value in the chart, {@code null} without values
 	 * @param problem why there are no current values, {@code null} if all is well
+	 * @param ahead   only for a sum over past and forecast: the sum from the current hour on, then
+	 *                {@code big} is the sum until now; otherwise {@code null}
 	 */
 	public record Series(Instant from, Instant to, List<Point> points, BigDecimal big, BigDecimal min,
-			BigDecimal max, String problem) {
+			BigDecimal max, String problem, BigDecimal ahead) {
+
+		public Series(Instant from, Instant to, List<Point> points, BigDecimal big, BigDecimal min, BigDecimal max,
+				String problem) {
+			this(from, to, points, big, min, max, problem, null);
+		}
 
 		public boolean hasValues() {
 			return problem == null && points.stream().anyMatch(p -> p.value() != null);
@@ -277,10 +284,15 @@ public final class TrendService implements AutoCloseable {
 		Duration interval = tile.intervalDuration();
 		Duration range = tile.rangeDuration();
 		if (tile.source() == Source.OPEN_METEO) {
-			// Ahead it starts with the current hour, whatever the interval; back it is the period of the
-			// CCU-Historian, so that both can be compared.
-			Instant from = tile.ahead() ? floor(now, Duration.ofHours(1)) : begin(tile, now);
-			return forecastSeries(tile, from, from.plus(range), interval, now);
+			// Only ahead it starts with the current hour, whatever the interval. With a past part it has the
+			// intervals of the CCU-Historian, so that both can be compared.
+			if (!tile.past()) {
+				Instant from = floor(now, Duration.ofHours(1));
+				return forecastSeries(tile, from, from.plus(range), interval, now);
+			}
+			Instant from = begin(tile, now);
+			Instant to = tile.ahead() ? floor(now, interval).plus(tile.aheadDuration()) : from.plus(range);
+			return forecastSeries(tile, from, to, interval, now);
 		}
 		Instant from = begin(tile, now);
 		Instant to = from.plus(range);
@@ -334,18 +346,35 @@ public final class TrendService implements AutoCloseable {
 			return empty(from, to, "No current forecast");
 		}
 		List<Point> points = new ArrayList<>();
+		BigDecimal current = null;
 		for (Instant t = from; t.isBefore(to); t = t.plus(interval)) {
 			List<BigDecimal> values = new ArrayList<>();
 			for (Instant h = t; h.isBefore(t.plus(interval)); h = h.plus(Duration.ofHours(1))) {
-				// Like measured values, a period back ends now, also within a wide interval.
+				// Like measured values, a period only back ends now, also within a wide interval.
 				BigDecimal value = !tile.ahead() && h.isAfter(now) ? null : hourly.get(h);
 				if (value != null) {
 					values.add(value);
 				}
 			}
-			points.add(new Point(t, t.plus(interval), combine(tile.aggregate(), values), null, null));
+			BigDecimal value = combine(tile.aggregate(), values);
+			points.add(new Point(t, t.plus(interval), value, null, null));
+			if (!t.isAfter(now) && t.plus(interval).isAfter(now)) {
+				current = value;
+			}
 		}
-		return finish(tile, from, to, points, points.get(tile.ahead() ? 0 : points.size() - 1).value());
+		Series s = finish(tile, from, to, points, current);
+		if (!tile.aggregate().summed() || !tile.past() || !tile.ahead()) {
+			return s;
+		}
+		// The same totals as two trends would have: the current hour counts in both.
+		return new Series(from, to, s.points(), sum(hourly, from, now.plusMillis(1)), s.min(), s.max(), null,
+				sum(hourly, floor(now, Duration.ofHours(1)), to));
+	}
+
+	/** Sum of the hours that start in the period, {@code null} without any. */
+	private static BigDecimal sum(Map<Instant, BigDecimal> hourly, Instant from, Instant to) {
+		return combine(Aggregate.SUM, hourly.entrySet().stream()
+			.filter(e -> !e.getKey().isBefore(from) && e.getKey().isBefore(to)).map(Map.Entry::getValue).toList());
 	}
 
 	/** One value for the hours of an interval, {@code null} without hours. */
@@ -385,7 +414,7 @@ public final class TrendService implements AutoCloseable {
 	/** First interval of a past period: the last one is the current, still running interval. */
 	Instant begin(TrendTile tile, Instant now) {
 		Duration interval = tile.intervalDuration();
-		return floor(now, interval).plus(interval).minus(tile.rangeDuration());
+		return floor(now, interval).plus(interval).minus(tile.pastDuration());
 	}
 
 	/** Start of the interval that contains {@code now}, in local time (days start at midnight). */

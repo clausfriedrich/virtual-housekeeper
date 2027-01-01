@@ -35,7 +35,7 @@ final class TrendTiles {
 		StringBuilder html = new StringBuilder("<section class=\"tiles trends\">\n");
 		for (List<TrendTile> group : groups(list)) {
 			if (group.size() == 1) {
-				html.append(tile(group.get(0), trends.series(group.get(0)), zone));
+				html.append(tile(group.get(0), trends.series(group.get(0)), trends.now(), zone));
 			}
 			else {
 				Map<TrendTile, TrendService.Series> series = new LinkedHashMap<>();
@@ -47,7 +47,7 @@ final class TrendTiles {
 	}
 
 	/** One tile: title, big value, min/max and period, chart. */
-	static String tile(TrendTile t, TrendService.Series s, ZoneId zone) {
+	static String tile(TrendTile t, TrendService.Series s, Instant now, ZoneId zone) {
 		StringBuilder html = new StringBuilder("<article>").append(Html.tileHead(t.title(), icon(t)));
 		if (!s.hasValues()) {
 			html.append("<span class=\"big\">").append(Html.dot("off")).append("–</span><small class=\"muted\">")
@@ -60,7 +60,12 @@ final class TrendTiles {
 			.append("</span><small class=\"muted\">")
 			.append(Html.escape(small(t, s)))
 			.append("</small>");
-		html.append(TrendChart.svg(t.chart(), s, zone, label(t, s)));
+		if (t.past() && t.ahead()) {
+			plot(html, List.of(new TrendChart.Entry(t.chart(), s)), TrendChart.axis(List.of(s)), now, zone, label(t, s));
+		}
+		else {
+			html.append(TrendChart.svg(t.chart(), s, zone, label(t, s)));
+		}
 		return html.append("</article>\n").toString();
 	}
 
@@ -87,7 +92,7 @@ final class TrendTiles {
 		TrendChart.Axis axis = TrendChart.axis(series.values());
 		// Past and forecast in one tile: every chart marks the current time.
 		boolean mark = tiles.stream().anyMatch(t -> t.ahead() && series.get(t).hasValues())
-				&& tiles.stream().anyMatch(t -> !t.ahead() && series.get(t).hasValues());
+				&& tiles.stream().anyMatch(t -> t.past() && series.get(t).hasValues());
 		for (List<TrendTile> chart : charts(tiles)) {
 			List<TrendChart.Entry> entries = new ArrayList<>();
 			List<String> labels = new ArrayList<>();
@@ -110,14 +115,20 @@ final class TrendTiles {
 			if (labels.isEmpty()) {
 				continue;
 			}
-			html.append("<div class=\"plot").append(mark ? " with-now" : "").append("\">");
-			if (mark) {
-				double x = Math.max(4, Math.min(96, axis.percent(now)));
-				html.append(String.format(Locale.ROOT, "<span class=\"now\" style=\"left:%.1f%%\">now</span>", x));
-			}
-			html.append(TrendChart.svg(entries, axis, mark ? now : null, zone, String.join("; ", labels))).append("</div>");
+			plot(html, entries, axis, mark ? now : null, zone, String.join("; ", labels));
 		}
 		return html.append("</article>\n").toString();
+	}
+
+	/** A chart; above it the word "now" at the current time, {@code null} for none. */
+	private static void plot(StringBuilder html, List<TrendChart.Entry> entries, TrendChart.Axis axis, Instant now,
+			ZoneId zone, String label) {
+		html.append("<div class=\"plot").append(now != null ? " with-now" : "").append("\">");
+		if (now != null) {
+			double x = Math.max(4, Math.min(96, axis.percent(now)));
+			html.append(String.format(Locale.ROOT, "<span class=\"now\" style=\"left:%.1f%%\">now</span>", x));
+		}
+		html.append(TrendChart.svg(entries, axis, now, zone, label)).append("</div>");
 	}
 
 	/**
@@ -143,6 +154,12 @@ final class TrendTiles {
 	}
 
 	private static String big(TrendTile t, TrendService.Series s) {
+		if (s.ahead() != null) {
+			// Totals of the past and of the forecast, in the order of the period below. Narrow tiles break
+			// the line only before the second number.
+			return number(s.big(), t.decimals()) + "\u00a0/ " + number(s.ahead(), t.decimals())
+					+ unit(t).replace(' ', '\u00a0');
+		}
 		return s.big() == null ? "–" : number(s.big(), t.decimals()) + unit(t);
 	}
 

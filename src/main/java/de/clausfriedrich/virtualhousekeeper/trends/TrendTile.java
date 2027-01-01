@@ -17,7 +17,8 @@ import de.clausfriedrich.virtualhousekeeper.weather.HourlyValue;
  * @param source      where the values come from
  * @param historianId data point of the CCU-Historian, only with {@link Source#HISTORIAN}
  * @param chart       kind of chart
- * @param range       period: {@code 48h}, {@code 7d} back from now, or {@code next48h} ahead (only Open-Meteo)
+ * @param range       period: {@code 48h}, {@code 7d} back from now, {@code next48h} ahead (only Open-Meteo), or both as
+ *                    {@code 48h+next48h}
  * @param interval    width of one value in the chart, e.g. {@code 1h}, {@code 15m}, {@code 1d}
  * @param aggregate   what one value shows
  * @param unit        shown after the numbers, may be empty
@@ -43,7 +44,7 @@ public record TrendTile(String id, String title, Source source, Long historianId
 
 	private static final Pattern ID = Pattern.compile("[a-z0-9][a-z0-9-]{0,39}");
 
-	private static final Pattern SPAN = Pattern.compile("(next)?([1-9][0-9]{0,3})([mhd])");
+	private static final Pattern SPAN = Pattern.compile("([1-9][0-9]{0,3})([mhd])");
 
 	public enum Source {
 		/** Archived values of the CCU-Historian. */
@@ -139,7 +140,7 @@ public record TrendTile(String id, String title, Source source, Long historianId
 	public TrendTile {
 		title = title == null ? "" : title.strip();
 		unit = unit == null ? "" : unit.strip();
-		range = range == null ? "" : range.strip().toLowerCase(Locale.ROOT);
+		range = range == null ? "" : range(part(range, false), part(range, true));
 		interval = interval == null ? "" : interval.strip().toLowerCase(Locale.ROOT);
 		group = group == null ? "" : group.strip();
 		forecast = source != Source.OPEN_METEO ? null : forecast == null ? HourlyValue.PRECIPITATION : forecast;
@@ -163,36 +164,87 @@ public record TrendTile(String id, String title, Source source, Long historianId
 				order, group, forecast);
 	}
 
-	/** Whether the period lies ahead (forecast). */
-	public boolean ahead() {
-		return range.startsWith("next");
+	/**
+	 * The period from its two parts.
+	 *
+	 * @param past  e.g. {@code 48h}, empty for none
+	 * @param ahead e.g. {@code 48h}, empty for none
+	 */
+	public static String range(String past, String ahead) {
+		String p = past == null ? "" : past.strip().toLowerCase(Locale.ROOT);
+		String a = ahead == null ? "" : ahead.strip().toLowerCase(Locale.ROOT);
+		if (a.isEmpty()) {
+			return p;
+		}
+		return (p.isEmpty() ? "" : p + "+") + (a.startsWith("next") ? a : "next" + a);
 	}
 
-	/** Length of the period. */
+	private static String part(String range, boolean ahead) {
+		String r = range.strip().toLowerCase(Locale.ROOT);
+		int next = r.indexOf("next");
+		if (ahead) {
+			return next < 0 ? "" : r.substring(next + 4).strip();
+		}
+		String past = next < 0 ? r : r.substring(0, next).strip();
+		return next >= 0 && past.endsWith("+") ? past.substring(0, past.length() - 1).strip() : past;
+	}
+
+	/** The part of the period back from now, e.g. {@code 48h}; empty if there is none. */
+	public String pastText() {
+		return part(range, false);
+	}
+
+	/** The part of the period ahead (forecast), e.g. {@code 48h}; empty if there is none. */
+	public String aheadText() {
+		return part(range, true);
+	}
+
+	/** Whether the period includes the past. */
+	public boolean past() {
+		return !pastText().isEmpty();
+	}
+
+	/** Whether the period includes the time ahead (forecast). */
+	public boolean ahead() {
+		return !aheadText().isEmpty();
+	}
+
+	/** Length of the past part, zero if there is none. */
+	public Duration pastDuration() {
+		return past() ? span(pastText(), "past") : Duration.ZERO;
+	}
+
+	/** Length of the part ahead, zero if there is none. */
+	public Duration aheadDuration() {
+		return ahead() ? span(aheadText(), "forecast") : Duration.ZERO;
+	}
+
+	/** Length of the period, both parts together. */
 	public Duration rangeDuration() {
-		return span(range, "period");
+		return pastDuration().plus(aheadDuration());
 	}
 
 	/** Width of one value. */
 	public Duration intervalDuration() {
-		if (interval.startsWith("next")) {
-			throw new IllegalArgumentException("The interval must look like 15m, 1h or 1d.");
-		}
 		return span(interval, "interval");
 	}
 
-	/** A readable period, e.g. "last 48 h" or "next 2 d". */
+	/** A readable period, e.g. "last 48 h", "next 2 d" or "last 48 h / next 48 h". */
 	public String rangeText() {
-		Matcher m = SPAN.matcher(range);
+		return (past() ? "last " + spanText(pastText()) : "") + (past() && ahead() ? " / " : "")
+				+ (ahead() ? "next " + spanText(aheadText()) : "");
+	}
+
+	private static String spanText(String text) {
+		Matcher m = SPAN.matcher(text);
 		if (!m.matches()) {
-			return range;
+			return text;
 		}
-		String unitText = switch (m.group(3)) {
+		return m.group(1) + switch (m.group(2)) {
 			case "m" -> " min";
 			case "h" -> " h";
 			default -> " d";
 		};
-		return (m.group(1) == null ? "last " : "next ") + m.group(2) + unitText;
 	}
 
 	/**
@@ -219,10 +271,17 @@ public record TrendTile(String id, String title, Source source, Long historianId
 		if (decimals < 0 || decimals > 3) {
 			throw new IllegalArgumentException("Decimals must be 0 to 3.");
 		}
+		if (range.isEmpty()) {
+			throw new IllegalArgumentException("Past or forecast must be set, e.g. 48h.");
+		}
 		Duration r = rangeDuration();
 		Duration i = intervalDuration();
-		if (i.compareTo(r) >= 0 || r.toSeconds() % i.toSeconds() != 0) {
-			throw new IllegalArgumentException("The period must be a multiple of the interval (at least 2 values).");
+		// With both parts they share the current interval.
+		long values = r.dividedBy(i) - (past() && ahead() ? 1 : 0);
+		if (values < 2 || pastDuration().toSeconds() % i.toSeconds() != 0
+				|| aheadDuration().toSeconds() % i.toSeconds() != 0) {
+			throw new IllegalArgumentException(
+					"Past and forecast must be multiples of the interval (at least 2 values).");
 		}
 		if (r.dividedBy(i) > MAX_POINTS) {
 			throw new IllegalArgumentException("At most " + MAX_POINTS + " values per chart: choose a wider interval.");
@@ -233,7 +292,7 @@ public record TrendTile(String id, String title, Source source, Long historianId
 					throw new IllegalArgumentException("A CCU-Historian tile needs the id of the data point.");
 				}
 				if (ahead()) {
-					throw new IllegalArgumentException("The CCU-Historian has only past values: use e.g. 48h.");
+					throw new IllegalArgumentException("The CCU-Historian has only past values: leave the forecast empty.");
 				}
 				if (r.compareTo(MAX_RANGE) > 0) {
 					throw new IllegalArgumentException("At most 31 days back.");
@@ -246,10 +305,10 @@ public record TrendTile(String id, String title, Source source, Long historianId
 				}
 			}
 			case OPEN_METEO -> {
-				if (ahead() && r.compareTo(MAX_FORECAST) > 0) {
-					throw new IllegalArgumentException("Open-Meteo: at most next48h.");
+				if (aheadDuration().compareTo(MAX_FORECAST) > 0) {
+					throw new IllegalArgumentException("Open-Meteo: at most 48h ahead.");
 				}
-				if (!ahead() && r.compareTo(MAX_FORECAST_BACK) > 0) {
+				if (pastDuration().compareTo(MAX_FORECAST_BACK) > 0) {
 					throw new IllegalArgumentException("Open-Meteo: at most 7d back.");
 				}
 				if (i.toSeconds() % 3600 != 0) {
@@ -272,10 +331,10 @@ public record TrendTile(String id, String title, Source source, Long historianId
 	private static Duration span(String text, String what) {
 		Matcher m = SPAN.matcher(text);
 		if (!m.matches()) {
-			throw new IllegalArgumentException("The " + what + " must look like 48h, 7d or next48h.");
+			throw new IllegalArgumentException("The " + what + " must look like 15m, 48h or 7d.");
 		}
-		long n = Long.parseLong(m.group(2));
-		return switch (m.group(3)) {
+		long n = Long.parseLong(m.group(1));
+		return switch (m.group(2)) {
 			case "m" -> Duration.ofMinutes(n);
 			case "h" -> Duration.ofHours(n);
 			default -> Duration.ofDays(n);
