@@ -155,6 +155,7 @@ class TrendTilesTest {
 		}
 		String html = tile(m);
 		assertEquals(4, count(html, "<svg class=\"chart\""), html);
+		assertEquals(1, count(html, "<div class=\"legend\"><div class=\"trend s1\">"), "side by side: " + html);
 		assertEquals(2, count(html, "class=\"key\""), "only charts with several trends need the colours");
 	}
 

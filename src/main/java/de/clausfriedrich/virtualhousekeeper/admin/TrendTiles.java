@@ -91,6 +91,8 @@ final class TrendTiles {
 		for (List<TrendTile> chart : charts(tiles)) {
 			List<TrendChart.Entry> entries = new ArrayList<>();
 			List<String> labels = new ArrayList<>();
+			// The descriptions of several trends stand side by side above their chart.
+			html.append(chart.size() > 1 ? "<div class=\"legend\">" : "");
 			for (TrendTile t : chart) {
 				TrendService.Series s = series.get(t);
 				entries.add(new TrendChart.Entry(t.chart(), s));
@@ -104,6 +106,7 @@ final class TrendTiles {
 					labels.add(label(t, s));
 				}
 			}
+			html.append(chart.size() > 1 ? "</div>" : "");
 			if (labels.isEmpty()) {
 				continue;
 			}
