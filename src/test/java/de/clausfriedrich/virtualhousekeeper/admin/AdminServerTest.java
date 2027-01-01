@@ -1014,8 +1014,59 @@ class AdminServerTest {
 			assertTrue(invalidNew.indexOf("must look like 22:30") > invalidNew.indexOf("<h2>New trigger</h2>"));
 		}
 		finally {
-			assertEquals("/triggers?deleted", location(post(client, url, "action=delete&id=row-one")));
+			assertEquals("/triggers?deleted=", location(post(client, url, "action=delete&id=row-one")));
 			post(client, url, "action=delete&id=row-two");
+		}
+	}
+
+	@Test
+	void triggersAreListedInGroupsSortedByName() throws Exception {
+		HttpClient client = browser();
+		login(client, USER, PASSWORD);
+		String url = httpsBase + "/triggers";
+		String form = "action=save&id=&name=NAME&group=GROUP&day%3AMONDAY=on&variable=presence.away&value=true"
+				+ "&endValue=&startKind=time&startTime=18%3A00&endKind=time&endTime=22%3A30";
+		post(client, url, form.replace("NAME", "Zimmer").replace("GROUP", ""));
+		post(client, url, form.replace("NAME", "Anbau").replace("GROUP", ""));
+		try {
+			String flat = get(client, url).body();
+			assertFalse(flat.contains("<details class=\"group\""), "no sections without groups");
+			assertTrue(flat.indexOf("trigger-anbau") < flat.indexOf("trigger-zimmer"), "by name");
+
+			post(client, url, form.replace("NAME", "Ofen").replace("GROUP", "Licht+%3C1%3E") + "&active=on");
+			post(client, url, form.replace("NAME", "%C3%96l").replace("GROUP", "licht+%3C1%3E"));
+			post(client, url, form.replace("NAME", "Pumpe").replace("GROUP", "Garten"));
+			String page = get(client, url).body();
+			String licht = "<summary>Licht &lt;1&gt; <span class=\"muted\">1 of 2 active</span></summary>";
+			assertOrder(page, "<details class=\"group\"><summary>Garten", "id=\"trigger-pumpe\"",
+					"<details class=\"group\">" + licht, "id=\"trigger-ofen\"", "id=\"trigger-oel\"",
+					"<details class=\"group\"><summary>Other", "id=\"trigger-anbau\"", "id=\"trigger-zimmer\"");
+			assertTrue(page.contains("<option value=\"Garten\"></option>"), page);
+
+			for (String query : List.of("?edit=ofen", "?saved=ofen", "?show=ofen", "?deleted=Licht+%3C1%3E")) {
+				String open = get(client, url + query).body();
+				assertTrue(open.contains("<details class=\"group\" open>" + licht), query);
+				assertEquals(open.indexOf("class=\"group\" open"), open.lastIndexOf("class=\"group\" open"), query);
+			}
+			assertTrue(get(client, url + "?show=anbau").body().contains("open><summary>Other"));
+			String edit = get(client, url + "?edit=ofen").body();
+			assertTrue(edit.contains("name=\"group\" value=\"Licht &lt;1&gt;\""), edit);
+			assertTrue(edit.contains("href=\"/triggers?show=ofen#trigger-ofen\""), edit);
+			assertEquals("/triggers?deleted=Garten", location(post(client, url, "action=delete&id=pumpe")));
+		}
+		finally {
+			for (String id : List.of("zimmer", "anbau", "ofen", "oel", "pumpe")) {
+				post(client, url, "action=delete&id=" + id);
+			}
+		}
+	}
+
+	private static void assertOrder(String page, String... parts) {
+		int from = 0;
+		for (String part : parts) {
+			int i = page.indexOf(part, from);
+			assertTrue(i >= 0, "'" + part + "' is missing or in the wrong place: " + page);
+			from = i + part.length();
 		}
 	}
 

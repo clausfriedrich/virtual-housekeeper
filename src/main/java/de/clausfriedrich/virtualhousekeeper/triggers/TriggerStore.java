@@ -72,6 +72,9 @@ final class TriggerStore {
 			Map<String, Object> m = new LinkedHashMap<>();
 			m.put("id", t.id());
 			m.put("name", t.name());
+			if (!t.group().isEmpty()) {
+				m.put("group", t.group());
+			}
 			m.put("active", t.active());
 			m.put("aiMayEdit", t.aiMayEdit());
 			m.put("onlyDuringSimulation", t.onlyDuringSimulation());
@@ -165,7 +168,7 @@ final class TriggerStore {
 				JsonFiles.bool(t, "onOverview", false, file), CalendarSymbol.parse(JsonFiles.string(t, "symbol", file)),
 				temperatureDuration(JsonFiles.object(t, "temperatureDuration", file)),
 				JsonFiles.bool(t, "notifyPhone", false, file), climate(JsonFiles.object(t, "climate", file)),
-				radio(JsonFiles.object(t, "radio", file)));
+				radio(JsonFiles.object(t, "radio", file)), JsonFiles.string(t, "group", file));
 	}
 
 	private RadioTarget radio(Map<String, Object> r) {

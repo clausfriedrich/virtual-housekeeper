@@ -13,6 +13,7 @@ target of a trigger or a camera.
 
 A trigger is a time window in which a variable gets a value. Create it on **Triggers**:
 
+- **Group** (optional): the heading under which the trigger stands in the list, e.g. Light or Garden.
 - **Target variable** and **value**; the end value is the opposite for on/off variables.
 - **Start and end:** a clock time, sunrise or sunset, each with an offset and a random scatter of
   up to ± the given minutes. If the end lies before the start, e.g. 22:00 to 05:00,
@@ -33,6 +34,10 @@ A trigger is a time window in which a variable gets a value. Create it on **Trig
 - **Can be switched on the overview:** logged-in users may set the trigger active or inactive
   on the overview, see below.
 - **Messages to the phone:** see [Messages to the phone](phone-messages.md).
+
+The list is sorted by name. As soon as a trigger has a group, every group is a section that you open
+and close with its heading; it shows how many of its triggers are active. Triggers without a group
+stand at the end under **Other**. A group with a problem in the planning is open from the start.
 
 To change a trigger, press **Edit** in the list: its settings open right below it. **Save trigger**
 stores them and closes the form; **Cancel** or **Close** discards what you entered. If an entry is
