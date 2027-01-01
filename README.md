@@ -195,7 +195,7 @@ Cloudflare Tunnel or any other way to the internet (see
 - **Triggers** (`/triggers`): the triggers, today's planned switching times and the last actions,
   plus the form to create, change and delete a trigger (see [Triggers](#triggers-and-presence-simulation)).
 - **Presence** (`/presence`): whether anybody is at home and why, the watched phones, the motion
-  sensors and outer doors from the CCU-Historian, and the times (see [Presence detection](#presence-detection)).
+  sensors and outer doors from the CCU-Historian, the times and the automatic simulation (see [Presence detection](#presence-detection)).
 - **Settings** (`/settings`): "The AI may use the variable tools over MCP" and "The AI may change
   the configuration over MCP", both off by default. No tool changes the configuration yet.
   "The AI may read the log files over MCP" (off by default) allows the tool `get_logs`.
@@ -436,7 +436,9 @@ Sets `presence.home` from two sources, asked once a minute (`/presence`, setting
 the Omada controller (paths of its "Online API Document", version 6.2.14, read only), and motion sensors
 and outer doors from the CCU-Historian (`get_timeseries`). An outage keeps the last state. While the
 detection says "at home" it holds the variable (shared hold rule), so that a camera assigned to it
-counts for its hold time only and never ends the presence. Nothing depends on the result yet.
+counts for its hold time only and never ends the presence. If switched on, `AutomaticSimulation` starts
+`presence.simulation` after nobody has been at home for a while and ends it on return
+(`DATA_DIR/automatic-simulation.json`).
 Rules and setup: [docs/en/presence.md](docs/en/presence.md).
 
 ## Air conditioners (Sensibo)
@@ -971,6 +973,7 @@ de.clausfriedrich.virtualhousekeeper
 ├── presence                   whether anybody is at home
 │   ├── PresenceService        asks both sources, sets presence.home and the phone variables
 │   ├── DoorMotionLogic        motion and doors without threads or clock (testable)
+│   ├── AutomaticSimulation    starts and ends the simulation by itself (automatic-simulation.json)
 │   ├── PresenceSettings, PresenceStore   presence.json, presence-state.json
 │   └── ConnectedDevices, MacAddress
 ├── radio                      internet radio on Sonos speakers

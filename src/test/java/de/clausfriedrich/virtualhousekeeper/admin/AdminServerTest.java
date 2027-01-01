@@ -208,12 +208,15 @@ class AdminServerTest {
 		calendarFeeds = CalendarFeedsAccess.open(dataDir,
 				url -> CalendarFeedsAccess.file("Restmüll <1>", LocalDate.now(ZONE).plusDays(1).toString()), null,
 				Clock.systemUTC(), ZONE);
-		server = AdminServer.start(config, "virtual-housekeeper", "1.2.3", new Housekeeper(registry, triggers,
-				new TriggerScheduler(registry, triggers, date -> Optional.empty(), Clock.systemUTC(), zone,
-						new Random(1)),
+		TriggerScheduler scheduler = new TriggerScheduler(registry, triggers, date -> Optional.empty(),
+				Clock.systemUTC(), zone, new Random(1));
+		PresenceService presence = new PresenceService(() -> java.util.Set.of("AA-BB-CC-DD-EE-01"), SENSORS, registry,
+				dataDir, Clock.systemUTC());
+		new de.clausfriedrich.virtualhousekeeper.presence.AutomaticSimulation(presence, scheduler, registry, null, dataDir,
+				Clock.systemUTC(), zone);
+		server = AdminServer.start(config, "virtual-housekeeper", "1.2.3", new Housekeeper(registry, triggers, scheduler,
 				zone, CCU, dataDir.resolve("logs"), CameraRepository.open(dataDir, registry), null, false, null, null, null, null, null, null, null, null,
-				null, new Location(52.52, 13.405), null, new PresenceService(() -> java.util.Set.of("AA-BB-CC-DD-EE-01"),
-						SENSORS, registry, dataDir, Clock.systemUTC()), climate,
+				null, new Location(52.52, 13.405), null, presence, climate,
 				de.clausfriedrich.virtualhousekeeper.news.NewsServiceAccess.withFeed(dataDir,
 						new de.clausfriedrich.virtualhousekeeper.news.NewsFeed("Test <1>", "Inland", "https://a.example/rss",
 								true, true),
@@ -1277,6 +1280,16 @@ class AdminServerTest {
 		assertTrue(page.contains("Test &lt;phone&gt;"), page);
 		assertTrue(page.contains("AA-BB-CC-DD-EE-01"), page);
 		assertTrue(page.contains("presence.phone_test_phone"), page);
+
+		assertTrue(page.contains("<h2>Automatic simulation</h2>"), page);
+		assertTrue(page.contains("name=\"waitHours\" value=\"2\""), page);
+		assertEquals(400, post(client, url, "action=automatic&enabled=on&waitHours=0.1").statusCode());
+		assertEquals(400, post(client, url, "action=automatic&enabled=on&waitHours=x").statusCode());
+		assertEquals(303, post(client, url, "action=automatic&enabled=on&waitHours=1,5").statusCode());
+		page = get(client, url).body();
+		assertTrue(page.contains("name=\"waitHours\" value=\"1.5\""), page);
+		assertTrue(page.contains("name=\"enabled\" checked"), page);
+		assertTrue(page.contains("name=\"notifyPhone\"> Message"), page);
 
 		for (String open : List.of("/", "/status")) {
 			String body = get(browser(), httpsBase + open).body();

@@ -47,7 +47,8 @@ import de.clausfriedrich.virtualhousekeeper.variables.Variables;
  * <p>
  * Triggers marked "only during simulation" switch only while {@value Variables#PRESENCE_SIMULATION}
  * is true. When it becomes true, their running windows are brought to the current state; when it
- * becomes false, they are set to their end value at once.
+ * becomes false, they are set to their end value at once. Only if it ended by itself because somebody
+ * came home ({@link #endSimulationOnReturn}), lights stay as they are.
  */
 public final class TriggerScheduler implements AutoCloseable {
 
@@ -330,7 +331,7 @@ public final class TriggerScheduler implements AutoCloseable {
 				planDay(date, now);
 			}
 		}
-		syncSimulation(now);
+		syncSimulation(now, false);
 		List<PlannedWindow> due = new ArrayList<>();
 		for (List<PlannedWindow> list : windows.values()) {
 			for (PlannedWindow w : list) {
@@ -364,8 +365,23 @@ public final class TriggerScheduler implements AutoCloseable {
 
 	/** Sets {@value Variables#PRESENCE_SIMULATION} and applies the change at once. */
 	public synchronized void setSimulation(boolean running, ChangeSource source) {
-		registry.set(Variables.PRESENCE_SIMULATION, Boolean.toString(running), source);
-		syncSimulation(clock.instant());
+		setSimulation(running, source, null);
+	}
+
+	/** The same with the reason for the event log. */
+	public synchronized void setSimulation(boolean running, ChangeSource source, String note) {
+		registry.setWithNote(Variables.PRESENCE_SIMULATION, Boolean.toString(running), source, note);
+		syncSimulation(clock.instant(), false);
+	}
+
+	/**
+	 * Ends the simulation because somebody came home. Variables that running windows have switched on
+	 * keep their value, so that nobody stands in the dark; the windows let them go and do not switch
+	 * them off later either. Radio and air conditioners of these windows end as usual.
+	 */
+	public synchronized void endSimulationOnReturn(String note) {
+		registry.setWithNote(Variables.PRESENCE_SIMULATION, "false", ChangeSource.PRESENCE, note);
+		syncSimulation(clock.instant(), true);
 	}
 
 	public synchronized Status status() {
@@ -662,7 +678,7 @@ public final class TriggerScheduler implements AutoCloseable {
 	}
 
 	/** Follows changes of the simulation switch, also those made by the admin or over set_variable. */
-	private void syncSimulation(Instant now) {
+	private void syncSimulation(Instant now, boolean onReturn) {
 		boolean running = readSimulation();
 		if (running == simulationRunning) {
 			return;
@@ -674,14 +690,22 @@ public final class TriggerScheduler implements AutoCloseable {
 		}
 		for (List<PlannedWindow> list : windows.values()) {
 			for (PlannedWindow w : list) {
-				if (!w.trigger().onlyDuringSimulation() || !w.running(now)) {
+				if (!w.running(now)) {
 					continue;
 				}
 				Optional<DayPlanner.Action> current = w.currentAction(now);
 				if (current.isEmpty()) {
 					continue;
 				}
-				if (running) {
+				if (onReturn && switchesOnlyVariable(w)) {
+					if (current.get().kind().on() && w.aborted == null && needsSimulation(w.trigger())) {
+						leaveOn(w, now);
+					}
+				}
+				else if (!w.trigger().onlyDuringSimulation()) {
+					continue;
+				}
+				else if (running) {
 					execute(w, current.get(), now);
 				}
 				else if (current.get().kind().on()) {
@@ -690,6 +714,30 @@ public final class TriggerScheduler implements AutoCloseable {
 				}
 			}
 		}
+	}
+
+	private static boolean switchesOnlyVariable(PlannedWindow w) {
+		return w.trigger().climate() == null && w.trigger().radio() == null;
+	}
+
+	/** Also a trigger that runs without the mark but has the simulation as a condition. */
+	private static boolean needsSimulation(Trigger trigger) {
+		return trigger.onlyDuringSimulation() || trigger.conditions()
+			.stream()
+			.anyMatch(c -> Variables.PRESENCE_SIMULATION.equals(c.variable()) && !c.operator().numeric() && c.test(true));
+	}
+
+	/** Lets the variable of a window go without switching it off. */
+	private void leaveOn(PlannedWindow w, Instant now) {
+		Trigger trigger = w.trigger();
+		registry.holds().release(trigger.variable(), w.holder());
+		if (!trigger.onlyDuringSimulation()) {
+			// Otherwise its condition would end it at the next tick.
+			w.aborted = "somebody came home";
+		}
+		log.info("Trigger '{}' leaves '{}' as it is: somebody came home", trigger.id(), trigger.variable());
+		record(trigger, trigger.value(), "end (somebody came home)", "left on", now);
+		noteEndedEarly(w, now, "somebody came home", "jemand ist zu Hause", "left on", false);
 	}
 
 	private void execute(PlannedWindow w, DayPlanner.Action action, Instant now) {
@@ -907,7 +955,8 @@ public final class TriggerScheduler implements AutoCloseable {
 
 	private void reportEndedEarly(PlannedWindow w, Instant now, String reason, String result) {
 		String off = result.startsWith("error") ? " – Ausschalten fehlgeschlagen!"
-				: result.startsWith("skipped") ? " – bleibt an, weil noch etwas anderes die Variable hält" : "";
+				: result.startsWith("skipped") ? " – bleibt an, weil noch etwas anderes die Variable hält"
+				: result.equals("left on") ? " – bleibt an" : "";
 		report(w, now, "vorzeitig gestoppt: " + reason + off);
 	}
 

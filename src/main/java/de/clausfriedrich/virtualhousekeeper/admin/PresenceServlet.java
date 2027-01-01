@@ -1,6 +1,8 @@
 package de.clausfriedrich.virtualhousekeeper.admin;
 
 import java.io.IOException;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.format.DateTimeFormatter;
@@ -16,6 +18,7 @@ import org.slf4j.LoggerFactory;
 import de.clausfriedrich.virtualhousekeeper.VirtualHousekeeperServer.Housekeeper;
 import de.clausfriedrich.virtualhousekeeper.historian.HistorianClient.DataPoint;
 import de.clausfriedrich.virtualhousekeeper.historian.HistorianClient.LatestValue;
+import de.clausfriedrich.virtualhousekeeper.presence.AutomaticSimulation;
 import de.clausfriedrich.virtualhousekeeper.presence.MacAddress;
 import de.clausfriedrich.virtualhousekeeper.presence.PresenceService;
 import de.clausfriedrich.virtualhousekeeper.presence.PresenceSettings;
@@ -28,7 +31,8 @@ import jakarta.servlet.http.HttpServletResponse;
 
 /**
  * {@code /presence}: whether anybody is at home and why, the watched phones with their MAC addresses,
- * the motion sensors and outer doors chosen from the CCU-Historian, and the times.
+ * the motion sensors and outer doors chosen from the CCU-Historian, the times, and the automatic start
+ * of the presence simulation.
  */
 class PresenceServlet extends HttpServlet {
 
@@ -67,7 +71,13 @@ class PresenceServlet extends HttpServlet {
 		}
 		String action = p(request, "action");
 		try {
-			presence.saveSettings(apply(presence.settings(), action, request));
+			if (action.equals("automatic") && presence.automatic() != null) {
+				presence.automatic().saveSettings(new AutomaticSimulation.Settings(request.getParameter("enabled") != null,
+						minutes(p(request, "waitHours")), request.getParameter("notifyPhone") != null));
+			}
+			else {
+				presence.saveSettings(apply(presence.settings(), action, request));
+			}
 		}
 		catch (IllegalArgumentException e) {
 			send(request, response, HttpServletResponse.SC_BAD_REQUEST, null, "Not saved: " + e.getMessage());
@@ -163,6 +173,18 @@ class PresenceServlet extends HttpServlet {
 		return result;
 	}
 
+	/** Hours like {@code 2} or {@code 1.5} in minutes; {@code 1,5} is understood, too. */
+	private static int minutes(String hours) {
+		try {
+			return new BigDecimal(hours.strip().replace(',', '.')).multiply(BigDecimal.valueOf(60))
+				.setScale(0, RoundingMode.HALF_UP)
+				.intValueExact();
+		}
+		catch (ArithmeticException | NumberFormatException e) {
+			throw new IllegalArgumentException("The time until the simulation starts must be a number of hours, e.g. 2 or 1.5.");
+		}
+	}
+
 	private static int number(HttpServletRequest r, String field, String what) {
 		try {
 			return Integer.parseInt(p(r, field).strip());
@@ -183,7 +205,7 @@ class PresenceServlet extends HttpServlet {
 			throws IOException {
 		PresenceService presence = housekeeper.presence();
 		String body = presence == null ? "<p class=\"muted\">Not available.</p>"
-				: now(presence.status()) + phones(presence) + sensors(presence) + times(presence.settings());
+				: now(presence.status()) + automatic(presence.automatic()) + phones(presence) + sensors(presence) + times(presence.settings());
 		Html.send(response, status, serverName + " – Presence", """
 				<h1>Presence</h1>
 				%s
@@ -219,6 +241,48 @@ class PresenceServlet extends HttpServlet {
 				.append(Html.escape(String.join(", ", s.otherHolders()))).append(".</p>\n");
 		}
 		return html.toString();
+	}
+
+	private String automatic(AutomaticSimulation automatic) {
+		if (automatic == null) {
+			return "";
+		}
+		AutomaticSimulation.Settings s = automatic.settings();
+		AutomaticSimulation.Status now = automatic.status();
+		String dot = switch (now.state()) {
+			case RUNNING, RUNNING_OTHERWISE -> "ok";
+			case INCOMPLETE, UNREADABLE -> "warn";
+			default -> "off";
+		};
+		String away = now.awaySince() == null ? "" : "Nobody at home since " + time(now.awaySince());
+		String text = switch (now.state()) {
+			case OFF -> "Off";
+			case INCOMPLETE -> "Cannot start: it needs at least one phone as well as motion sensors and outer doors";
+			case UNKNOWN -> "Not known yet whether somebody is at home";
+			case AT_HOME -> "Somebody is at home";
+			case WAITING -> away + ", start at " + time(now.startAt());
+			case UNREADABLE -> away + ". No start while the Omada controller or the CCU-Historian cannot be read";
+			case SUPPRESSED -> away + ". Switched off by hand, so it stays off until somebody has been back";
+			case RUNNING -> "The simulation runs, started by itself. " + away;
+			case RUNNING_OTHERWISE -> "The simulation was switched on by hand or by the calendar and is not ended by itself";
+		};
+		return """
+				<h2>Automatic simulation</h2>
+				<p>%s%s</p>
+				<form method="post" action="%s"><input type="hidden" name="action" value="automatic">
+				<label class="check"><input type="checkbox" name="enabled"%s> Start the presence simulation when nobody is at home</label>
+				<div class="row"><label>Start after nobody has been at home for (hours)<input name="waitHours" value="%s" \
+				inputmode="decimal" required></label></div>
+				<label class="check"><input type="checkbox" name="notifyPhone"%s> Message to the phone at start and end</label>%s
+				<p class="muted">It ends as soon as somebody comes home; lights that are on stay on. A simulation \
+				switched on by hand or by the calendar is left alone.</p>
+				<button type="submit">Save automatic simulation</button></form>
+				""".formatted(Html.dot(dot), text, PATH, Html.checked(s.enabled()),
+				BigDecimal.valueOf(s.waitMinutes()).divide(BigDecimal.valueOf(60), 2, RoundingMode.HALF_UP)
+					.stripTrailingZeros()
+					.toPlainString(),
+				Html.checked(s.notifyPhone()), automatic.phoneConfigured() ? ""
+						: "\n<p class=\"muted\">Messages are not set up yet, see Settings.</p>");
 	}
 
 	private static void source(StringBuilder html, String name, String variable, PresenceService.SourceStatus s) {

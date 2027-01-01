@@ -6,7 +6,9 @@ times every day. It is built from **triggers**.
 ## The main switch
 
 `presence.simulation` is the main switch. Switch it on and off by hand (CCU switch, admin page),
-by the AI, or let the calendar do it on holidays (see [Calendar](calendar.md)). It cannot be the
+by the AI, or let the calendar do it on holidays (see [Calendar](calendar.md)). It can also start by
+itself when nobody has been at home for a while (see
+[Automatic simulation](presence.md#automatic-simulation)). It cannot be the
 target of a trigger or a camera.
 
 ## Triggers

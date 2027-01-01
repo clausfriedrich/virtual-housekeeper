@@ -16,8 +16,8 @@ public final class Variables {
 
 	/**
 	 * Why a variable cannot be the target of a trigger or a camera assignment, or {@code null}.
-	 * {@value #PRESENCE_SIMULATION} is the main switch; only the calendar's day status, the CCU,
-	 * the admin and the AI tools set it.
+	 * {@value #PRESENCE_SIMULATION} is the main switch; only the calendar's day status, the automatic
+	 * simulation of the presence detection, the CCU, the admin and the AI tools set it.
 	 */
 	public static String blockedTarget(String key) {
 		if (PRESENCE_SIMULATION.equals(key)) {
