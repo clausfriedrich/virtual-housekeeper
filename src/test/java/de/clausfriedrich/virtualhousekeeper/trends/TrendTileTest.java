@@ -62,6 +62,34 @@ class TrendTileTest {
 		assertEquals(HourlyValue.WIND, forecast(HourlyValue.WIND, Aggregate.MEAN).withId("y").forecast());
 	}
 
+	private static TrendTile forecast(String range, String interval) {
+		return new TrendTile("x", "X", Source.OPEN_METEO, null, Chart.BAR, range, interval, Aggregate.SUM, "mm", 1, 1);
+	}
+
+	@Test
+	void periodHasAPastAndAForecastPart() {
+		TrendTile both = forecast(TrendTile.range(" 7d ", "48H"), "1h");
+		assertEquals("7d+next48h", both.range());
+		assertEquals("7d", both.pastText());
+		assertEquals("48h", both.aheadText());
+		assertEquals("last 7 d / next 48 h", both.rangeText());
+		assertEquals(Duration.ofHours(216), both.rangeDuration());
+		assertDoesNotThrow(both::validate);
+		assertTrue(both.past() && both.ahead());
+		assertEquals("next48h", TrendTile.range("", "48h"));
+		assertEquals("next48h", TrendTile.range(null, "next48h"));
+		assertEquals("48h", TrendTile.range("48h", ""));
+		assertTrue(line().past() && !line().ahead() && !forecast().past());
+
+		for (String wrong : new String[] { "", "48h+nextx", "two+next48h", "8d+next48h", "48h+next72h" }) {
+			assertThrows(IllegalArgumentException.class, () -> forecast(wrong, "1h").validate(), wrong);
+		}
+		assertThrows(IllegalArgumentException.class, () -> forecast("48h+next47h", "2h").validate(), "no multiple");
+		assertThrows(IllegalArgumentException.class, () -> forecast("1d+next1d", "1d").validate(), "one value");
+		assertThrows(IllegalArgumentException.class, () -> new TrendTile("x", "X", Source.HISTORIAN, 1L, Chart.LINE,
+				"48h+next48h", "1h", Aggregate.MEAN, "", 1, 1).validate(), "historian ahead");
+	}
+
 	@Test
 	void invalidTilesAreRejected() {
 		assertThrows(IllegalArgumentException.class, () -> new TrendTile("x", "X", Source.HISTORIAN, null, Chart.LINE,

@@ -288,6 +288,31 @@ class TrendServiceTest {
 	}
 
 	@Test
+	void pastAndForecastAreOneSeriesWithTwoTotals() {
+		Instant hour = Instant.parse("2026-12-15T04:00:00Z");
+		Map<Instant, BigDecimal> hourly = new TreeMap<>();
+		for (int i = -60; i < 60; i++) {
+			hourly.put(hour.plus(Duration.ofHours(i)), i < 0 ? BigDecimal.ONE : BigDecimal.TWO);
+		}
+		TrendService s = service(null, new Forecast(NOW, Map.of(), Map.of(HourlyValue.TEMPERATURE, hourly,
+				HourlyValue.PRECIPITATION, hourly)), NOW);
+		TrendTile rain = new TrendTile("r", "R", Source.OPEN_METEO, null, Chart.BAR, "48h+next48h", "1h",
+				Aggregate.SUM, "mm", 1, 1);
+		TrendService.Series both = s.series(rain);
+		assertEquals(hour.minus(Duration.ofHours(47)), both.from());
+		assertEquals(hour.plus(Duration.ofHours(48)), both.to());
+		assertEquals(95, both.points().size(), "the current hour is there once");
+		assertEquals(new BigDecimal("49"), both.big(), "47 hours and the current one");
+		assertEquals(new BigDecimal("96"), both.ahead());
+
+		TrendService.Series line = s.series(new TrendTile("t", "T", Source.OPEN_METEO, null, Chart.LINE,
+				"48h+next48h", "3h", Aggregate.MEAN, "°C", 1, 1, "", HourlyValue.TEMPERATURE));
+		assertNull(line.ahead());
+		// The interval 03:00 to 06:00 local has the hours -2 to 0
+		assertEquals(0, new BigDecimal("1.333333").compareTo(line.big()), "the current interval");
+	}
+
+	@Test
 	void kindOfForecastIsSavedAndLoaded() throws Exception {
 		TrendService s = service(null, null, NOW);
 		s.save(forecast(HourlyValue.GUSTS, "1h", Aggregate.MAX));

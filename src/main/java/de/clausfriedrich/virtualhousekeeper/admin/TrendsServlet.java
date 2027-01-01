@@ -87,10 +87,14 @@ class TrendsServlet extends HttpServlet {
 			historianId = HistorianDataPoints.id(r.getParameter("historianId"));
 		}
 		return new TrendTile(id, r.getParameter("title"), source, historianId,
-				TrendTile.Chart.of(nonNull(r.getParameter("chart"))), r.getParameter("range"),
+				TrendTile.Chart.of(nonNull(r.getParameter("chart"))), range(r),
 				r.getParameter("interval"), TrendTile.Aggregate.of(nonNull(r.getParameter("aggregate"))),
 				unit, integer(r.getParameter("decimals"), "Decimals"),
 				integer(r.getParameter("order"), "Order"), r.getParameter("group"), forecast);
+	}
+
+	private static String range(HttpServletRequest r) {
+		return TrendTile.range(r.getParameter("past"), r.getParameter("ahead"));
 	}
 
 	private static int integer(String text, String name) {
@@ -130,7 +134,7 @@ class TrendsServlet extends HttpServlet {
 			return "";
 		}
 		StringBuilder html = new StringBuilder("<h2>Tiles</h2>\n<table><tr><th>Order</th><th>Title</th><th>Group</th><th>Source</th>"
-				+ "<th>Chart</th><th>Period</th><th>Interval</th><th>Value</th><th></th></tr>");
+				+ "<th>Chart</th><th>Past</th><th>Forecast</th><th>Interval</th><th>Value</th><th></th></tr>");
 		for (TrendTile t : trends.list()) {
 			html.append("<tr><td>").append(t.order())
 				.append("</td><td>").append(Html.escape(t.title()))
@@ -138,7 +142,8 @@ class TrendsServlet extends HttpServlet {
 				.append("</td><td>").append(Html.escape(t.source() == TrendTile.Source.HISTORIAN
 						? "CCU-Historian " + t.historianId() : "Open-Meteo " + t.forecast().label()))
 				.append("</td><td>").append(t.chart().id())
-				.append("</td><td>").append(Html.escape(t.range()))
+				.append("</td><td>").append(Html.escape(t.pastText()))
+				.append("</td><td>").append(Html.escape(t.aheadText()))
 				.append("</td><td>").append(Html.escape(t.interval()))
 				.append("</td><td>").append(t.aggregate().id())
 				.append("</td><td><a href=\"").append(PATH).append("?edit=").append(Html.escape(t.id()))
@@ -197,7 +202,8 @@ class TrendsServlet extends HttpServlet {
 				%s
 				<div class="row">
 				<label>Chart<select name="chart">%s</select></label>
-				<label>Period<input name="range" value="%s" placeholder="48h"></label>
+				<label>Past<input name="past" value="%s" placeholder="none"></label>
+				<label>Forecast<input name="ahead" value="%s" placeholder="none"></label>
 				<label>Interval<input name="interval" value="%s" placeholder="1h"></label>
 				<label>Value<select name="aggregate">%s</select></label>
 				</div>
@@ -209,21 +215,22 @@ class TrendsServlet extends HttpServlet {
 				placeholder="own tile" autocomplete="off"></label>
 				</div>
 				<datalist id="trend-groups">%s</datalist>
-				<p class="muted">Period: <code>48h</code> or <code>7d</code> back from now (Open-Meteo: at most 7 d), \
-				<code>next48h</code> ahead (only Open-Meteo, at most 48 h). Interval: width of one value, e.g. \
+				<p class="muted">Past: how far back from now, e.g. <code>48h</code> or \
+				<code>7d</code> (Open-Meteo: at most 7 d). Forecast: how far ahead, e.g. <code>48h</code> \
+				(only Open-Meteo, at most 48 h). Empty: this part is not shown. Interval: width of one value, e.g. \
 				<code>15m</code>, <code>1h</code>, <code>1d</code>; at most 400 values. The CCU-Historian id is the \
 				number of the data point in the CCU-Historian: type part of its name, room or id and choose it \
 				from the list. Rain from a weather station: its rain counter with \
 				value "increase" and bars. Forecasts: value "sum" for rain and evapotranspiration, "mean", "min" or "max" for the \
 				others; without a unit they get their own. The big number shows the latest value (forecast: \
-				the current one), for increase and sum the total of the period. Group: trends with the same group share one tile that has the group as title; \
+				the current one), for increase and sum the total of the period, separately for past and forecast. Group: trends with the same group share one tile that has the group as title; \
 				empty: an own tile.</p>
 				<button type="submit">%s</button>%s
 				</form>""".formatted(edit ? "Edit tile" : "New tile", PATH, Html.escape(edit ? editId : ""),
 				Html.escape(t == null ? "" : t.title()), sources,
 				Html.escape(HistorianDataPoints.field(t == null ? null : t.historianId(), points)), HistorianDataPoints.LIST,
 				HistorianDataPoints.dataList(points), charts,
-				Html.escape(t == null ? "48h" : t.range()), Html.escape(t == null ? "1h" : t.interval()), aggregates,
+				Html.escape(t == null ? "48h" : t.pastText()), Html.escape(t == null ? "" : t.aheadText()), Html.escape(t == null ? "1h" : t.interval()), aggregates,
 				Html.escape(t == null ? "" : t.unit()), t == null ? "1" : Integer.toString(t.decimals()),
 				t == null ? Integer.toString(trends.list().size() + 1) : Integer.toString(t.order()),
 				Html.escape(t == null ? "" : t.group()), groups,
