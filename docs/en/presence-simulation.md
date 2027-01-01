@@ -34,6 +34,10 @@ A trigger is a time window in which a variable gets a value. Create it on **Trig
   on the overview, see below.
 - **Messages to the phone:** see [Messages to the phone](phone-messages.md).
 
+To change a trigger, press **Edit** in the list: its settings open right below it. **Save trigger**
+stores them and closes the form; **Cancel** or **Close** discards what you entered. If an entry is
+not valid, the form stays open and says why. **Delete trigger** is at the end of the form.
+
 Random values are drawn anew every day. **Today's switching times** on the Triggers page show
 what is planned, the **last actions** what happened.
 
