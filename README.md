@@ -192,7 +192,7 @@ Cloudflare Tunnel or any other way to the internet (see
   e.g. as targets of triggers, and deleted again. The CCU system variable is chosen from the list
   the CCU reports (types logic and number), in the table and for a new variable; there it also
   switches on "Send to CCU" and sets the type. Until the CCU was read once, the name is typed.
-- **Triggers** (`/triggers`): the triggers, today's planned switching times and the last actions,
+- **Triggers** (`/triggers`): the triggers by group and name, today's planned switching times and the last actions,
   plus the form to create a trigger; **Edit** opens the form to change or delete a trigger right
   below it in the list (see [Triggers](#triggers-and-presence-simulation)).
 - **Presence** (`/presence`): whether anybody is at home and why, the watched phones, the motion

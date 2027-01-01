@@ -40,12 +40,13 @@ import java.util.stream.Collectors;
  * @param notifyPhone          reports to the phone when the trigger starts, does not start or stops early
  * @param climate              the air conditioner it switches, {@code null} for none
  * @param radio                the radio it plays, {@code null} for none
+ * @param group                heading under which the admin page lists it, empty for none
  */
 public record Trigger(String id, String name, boolean active, boolean aiMayEdit, boolean onlyDuringSimulation,
 		Set<DayOfWeek> weekdays, String variable, String value, String endValue, TimePoint start, TimePoint end,
 		Pauses pauses, List<Condition> conditions, boolean calendar, boolean onOverview,
 		CalendarSymbol symbol, TemperatureDuration temperatureDuration, boolean notifyPhone,
-		ClimateTarget climate, RadioTarget radio) {
+		ClimateTarget climate, RadioTarget radio, String group) {
 
 	private static final Pattern ID = Pattern.compile("[a-z0-9]+(-[a-z0-9]+)*");
 
@@ -54,6 +55,9 @@ public record Trigger(String id, String name, boolean active, boolean aiMayEdit,
 
 	/** Longest name. */
 	public static final int MAX_NAME_LENGTH = 100;
+
+	/** Longest group. */
+	public static final int MAX_GROUP_LENGTH = 40;
 
 	public Trigger {
 		Objects.requireNonNull(id, "id");
@@ -100,6 +104,19 @@ public record Trigger(String id, String name, boolean active, boolean aiMayEdit,
 			throw new IllegalArgumentException("Only the end can be a duration.");
 		}
 		conditions = conditions == null ? List.of() : List.copyOf(conditions);
+		group = group == null ? "" : group.strip();
+		if (group.length() > MAX_GROUP_LENGTH) {
+			throw new IllegalArgumentException("The group must not be longer than " + MAX_GROUP_LENGTH + " characters.");
+		}
+	}
+
+	/** A trigger without a group. */
+	public Trigger(String id, String name, boolean active, boolean aiMayEdit, boolean onlyDuringSimulation,
+			Set<DayOfWeek> weekdays, String variable, String value, String endValue, TimePoint start, TimePoint end,
+			Pauses pauses, List<Condition> conditions, boolean calendar, boolean onOverview, CalendarSymbol symbol,
+			TemperatureDuration temperatureDuration, boolean notifyPhone, ClimateTarget climate, RadioTarget radio) {
+		this(id, name, active, aiMayEdit, onlyDuringSimulation, weekdays, variable, value, endValue, start, end, pauses,
+				conditions, calendar, onOverview, symbol, temperatureDuration, notifyPhone, climate, radio, "");
 	}
 
 	/** A trigger that plays no radio. */
@@ -165,14 +182,14 @@ public record Trigger(String id, String name, boolean active, boolean aiMayEdit,
 	public Trigger withTimes(TimePoint newStart, TimePoint newEnd, Set<DayOfWeek> newWeekdays) {
 		return new Trigger(id, name, active, aiMayEdit, onlyDuringSimulation, newWeekdays, variable, value, endValue,
 				newStart, newEnd, pauses, conditions, calendar, onOverview, symbol, temperatureDuration, notifyPhone,
-				climate, radio);
+				climate, radio, group);
 	}
 
 	/** The same trigger switched active or inactive. */
 	public Trigger withActive(boolean newActive) {
 		return new Trigger(id, name, newActive, aiMayEdit, onlyDuringSimulation, weekdays, variable, value, endValue,
 				start, end, pauses, conditions, calendar, onOverview, symbol, temperatureDuration, notifyPhone, climate,
-				radio);
+				radio, group);
 	}
 
 	/** The title of its calendar entries, e.g. {@code 💧 BEW Kreis 1} or {@code TR: BEW Kreis 1}. */

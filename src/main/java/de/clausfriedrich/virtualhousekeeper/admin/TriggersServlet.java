@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.math.BigDecimal;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.text.Collator;
 import java.time.DayOfWeek;
 import java.time.LocalTime;
 import java.time.ZoneId;
@@ -11,13 +12,17 @@ import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.EnumSet;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -49,7 +54,8 @@ import jakarta.servlet.http.HttpServletResponse;
  * {@code /triggers}: the triggers with today's planned switching times, the last executed actions,
  * and a form to create a trigger. {@code /triggers?edit=<id>} opens the form to change or delete a
  * trigger right below its row in the list. If the form is invalid, nothing is saved and the form is
- * shown again as entered. Fragments ({@link #anchor}) keep the browser at the same place of the list.
+ * shown again as entered. If triggers have a group, each group is a section to open and close, closed
+ * at first; {@code /triggers?show=<id>} opens the one of a trigger. Fragments ({@link #anchor}) keep the browser at the same place of the list.
  */
 class TriggersServlet extends HttpServlet {
 
@@ -62,6 +68,9 @@ class TriggersServlet extends HttpServlet {
 	/** The id of the form for a new trigger. */
 	private static final String NEW = "new";
 
+	/** Title of the triggers without a group. */
+	private static final String OTHER = "Other";
+
 	private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("EEE HH:mm:ss", Locale.ENGLISH);
 
 	/** The form as text, either from a stored trigger or as entered. */
@@ -73,13 +82,13 @@ class TriggersServlet extends HttpServlet {
 			boolean byTemperature, String tempBase, String tempPercent, String tempMin, String tempMax,
 			boolean notifyPhone, boolean ccu, boolean sensibo, String device, String mode, String fanLevel,
 			String temperature, boolean runOn, String runOnMinutes, boolean sonos, Map<String, String> radioSpeakers,
-			Map<String, String> radioVolumes, Set<String> radioStations, String radioPercent) {
+			Map<String, String> radioVolumes, Set<String> radioStations, String radioPercent, String group) {
 
 		static Form empty() {
 			return new Form("", "", true, false, true, EnumSet.allOf(DayOfWeek.class), "", "true", "", "sunset",
 					"", "0", "0", "time", "22:30", "0", "60", "0", false, "20", "60", "5", "15", "", false, false, "",
 					false, "20", "5", "", "", false, true, false, "", "", "", "", false, "15", false, Map.of(),
-					Map.of(), Set.of(), "100");
+					Map.of(), Set.of(), "100", "");
 		}
 
 		static Form of(Trigger t) {
@@ -108,7 +117,8 @@ class TriggersServlet extends HttpServlet {
 					c == null || c.temperature() == null ? "" : c.temperature().toPlainString(),
 					c != null && c.runOnMinutes() > 0,
 					c == null || c.runOnMinutes() == 0 ? "15" : text(c.runOnMinutes()), r != null, volumes, volumes,
-					r == null ? Set.of() : new LinkedHashSet<>(r.stations()), r == null ? "100" : text(r.percent()));
+					r == null ? Set.of() : new LinkedHashSet<>(r.stations()), r == null ? "100" : text(r.percent()),
+					t.group());
 		}
 
 		static Form of(HttpServletRequest r) {
@@ -133,7 +143,7 @@ class TriggersServlet extends HttpServlet {
 					r.getParameter("targetSensibo") != null, p(r, "acDevice"), p(r, "acMode"), p(r, "acFanLevel"),
 					p(r, "acTemperature"), "runOn".equals(p(r, "acEnd")), p(r, "acRunOn"),
 					r.getParameter("targetSonos") != null, entries(r, "radioSpeaker:"), entries(r, "radioVolume:"),
-					entries(r, "radioStation:").keySet(), p(r, "radioPercent"));
+					entries(r, "radioStation:").keySet(), p(r, "radioPercent"), p(r, "group"));
 		}
 
 		/** The fields whose name starts with the prefix, by the rest of their name. */
@@ -191,7 +201,7 @@ class TriggersServlet extends HttpServlet {
 					byTemperature ? new TemperatureDuration(decimal("base temperature", tempBase),
 							decimal("percentage per degree", tempPercent), number("shortest duration", tempMin),
 							number("longest duration", tempMax)) : null, notifyPhone,
-					sensibo ? climate(devices, before) : null, sonos ? radio() : null);
+					sensibo ? climate(devices, before) : null, sonos ? radio() : null, group);
 		}
 
 		private RadioTarget radio() {
@@ -351,7 +361,12 @@ class TriggersServlet extends HttpServlet {
 		// Next to the saved trigger, or above the list if it is gone by now
 		boolean inList = saved != null && housekeeper.triggers().get(saved).isPresent();
 		String ok = saved != null && !inList ? "Saved." : request.getParameter("deleted") != null ? "Deleted." : null;
-		send(request, response, HttpServletResponse.SC_OK, ok, null, form, inList ? saved : null);
+		String show = request.getParameter("show");
+		String openGroup = request.getParameter("deleted");
+		if (inList || show != null) {
+			openGroup = housekeeper.triggers().get(inList ? saved : show).map(Trigger::group).orElse(null);
+		}
+		send(request, response, HttpServletResponse.SC_OK, ok, null, form, inList ? saved : null, openGroup);
 	}
 
 	private Form stored(String id) {
@@ -365,8 +380,9 @@ class TriggersServlet extends HttpServlet {
 		String target;
 		try {
 			if (delete) {
+				String group = housekeeper.triggers().get(form.id()).map(Trigger::group).orElse("");
 				housekeeper.triggers().delete(form.id());
-				target = PATH + "?deleted";
+				target = PATH + "?deleted=" + URLEncoder.encode(group, StandardCharsets.UTF_8);
 			}
 			else {
 				String id = housekeeper.triggers()
@@ -378,13 +394,13 @@ class TriggersServlet extends HttpServlet {
 		}
 		catch (IllegalArgumentException e) {
 			send(request, response, HttpServletResponse.SC_BAD_REQUEST, null, "Not saved: " + e.getMessage(),
-					delete ? stored(form.id()) : form, null);
+					delete ? stored(form.id()) : form, null, null);
 			return;
 		}
 		catch (RuntimeException e) {
 			log.error("Could not save the triggers: {}", e.getMessage());
 			send(request, response, HttpServletResponse.SC_INTERNAL_SERVER_ERROR, null,
-					"Could not save: " + e.getMessage(), delete ? stored(form.id()) : form, null);
+					"Could not save: " + e.getMessage(), delete ? stored(form.id()) : form, null, null);
 			return;
 		}
 		log.info("Trigger '{}' {} by '{}'", form.id().isBlank() ? form.name() : form.id(),
@@ -392,14 +408,22 @@ class TriggersServlet extends HttpServlet {
 		response.sendRedirect(target, HttpServletResponse.SC_SEE_OTHER);
 	}
 
+	/** The page with the form closed, at the row of the trigger. */
+	private static String closed(String triggerId) {
+		return PATH + "?show=" + URLEncoder.encode(triggerId, StandardCharsets.UTF_8) + "#" + anchor(triggerId);
+	}
+
 	/** The id of a trigger's row, to which the browser scrolls. */
 	private static String anchor(String triggerId) {
 		return "trigger-" + URLEncoder.encode(triggerId, StandardCharsets.UTF_8);
 	}
 
-	/** @param saved id of the trigger that was just saved, {@code null} if none */
+	/**
+	 * @param saved id of the trigger that was just saved, {@code null} if none
+	 * @param openGroup a group to show open, {@code null} if none
+	 */
 	private void send(HttpServletRequest request, HttpServletResponse response, int status, String ok, String error,
-			Form form, String saved) throws IOException {
+			Form form, String saved, String openGroup) throws IOException {
 		TriggerScheduler.Status s = housekeeper.scheduler().status();
 		// A trigger being edited has its form in the list, every other form stands at the end of the page
 		boolean inList = housekeeper.triggers().get(form.id()).isPresent();
@@ -415,7 +439,7 @@ class TriggersServlet extends HttpServlet {
 				%s
 				<div id="%s">%s</div>""".formatted(Html.nav(AdminFilter.loggedInUser(request)), Html.message("ok", ok),
 				s.simulationRunning() ? "running" : "stopped", Html.escape(housekeeper.zone().getId()),
-				triggerTable(inList ? form : null, error, saved), planTable(s), historyTable(s), NEW,
+				triggerList(inList ? form : null, error, saved, openGroup, s.problems()), planTable(s), historyTable(s), NEW,
 				inList ? "<h2>New trigger</h2>\n<p><a href=\"" + PATH + "#" + NEW + "\">Create a new trigger</a></p>"
 						: form(form, error)),
 				true);
@@ -425,12 +449,72 @@ class TriggersServlet extends HttpServlet {
 	 * @param open the form of the trigger being edited, shown below its row; {@code null} if none
 	 * @param error why that form was not saved, or {@code null}
 	 * @param saved id of the trigger that was just saved, or {@code null}
+	 * @param openGroup a group to show open, or {@code null}
 	 */
-	private String triggerTable(Form open, String error, String saved) {
+	private String triggerList(Form open, String error, String saved, String openGroup,
+			List<TriggerScheduler.Problem> problems) {
+		Comparator<String> byName = byName();
+		List<Trigger> triggers = new ArrayList<>(housekeeper.triggers().list());
+		if (triggers.isEmpty()) {
+			return "<p class=\"muted\">No triggers yet.</p>";
+		}
+		triggers.sort(Comparator.comparing(Trigger::name, byName));
+		Map<String, List<Trigger>> groups = new TreeMap<>(byName);
+		List<Trigger> others = new ArrayList<>();
+		for (Trigger t : triggers) {
+			if (ungrouped(t.group())) {
+				others.add(t);
+			}
+			else {
+				groups.computeIfAbsent(t.group(), g -> new ArrayList<>()).add(t);
+			}
+		}
+		if (groups.isEmpty()) {
+			return triggerTable(others, open, error, saved);
+		}
+		Set<String> withProblem = new HashSet<>();
+		problems.forEach(p -> withProblem.add(p.triggerId()));
+		StringBuilder html = new StringBuilder();
+		groups.forEach((group, members) -> html.append(group(group, members, open, error, saved,
+				openGroup != null && byName.compare(group, openGroup) == 0, withProblem)));
+		if (!others.isEmpty()) {
+			html.append(group(OTHER, others, open, error, saved, openGroup != null && ungrouped(openGroup), withProblem));
+		}
+		return html.toString();
+	}
+
+	private static boolean ungrouped(String group) {
+		return group.isEmpty() || group.equalsIgnoreCase(OTHER);
+	}
+
+	/** German order, umlauts next to their vowels; upper and lower case are the same. */
+	private static Comparator<String> byName() {
+		Collator collator = Collator.getInstance(Locale.GERMAN);
+		collator.setStrength(Collator.SECONDARY);
+		return collator::compare;
+	}
+
+	/** A group to open and close; open from the start if asked for, while editing in it or with a problem. */
+	private String group(String title, List<Trigger> members, Form open, String error, String saved, boolean show,
+			Set<String> withProblem) {
+		long active = members.stream().filter(Trigger::active).count();
+		long problems = members.stream().filter(t -> withProblem.contains(t.id())).count();
+		boolean editing = open != null && members.stream().anyMatch(t -> t.id().equals(open.id()));
+		return """
+				<details class="group"%s><summary>%s <span class="muted">%d of %d active</span>%s</summary>
+				%s
+				</details>
+				""".formatted(show || editing || problems > 0 ? " open" : "", Html.escape(title), active, members.size(),
+				problems == 0 ? "" : " <span class=\"problems\">" + Html.dot("warn") + problems
+						+ (problems == 1 ? " problem" : " problems") + "</span>",
+				triggerTable(members, open, error, saved));
+	}
+
+	private String triggerTable(List<Trigger> triggers, Form open, String error, String saved) {
 		StringBuilder rows = new StringBuilder();
-		for (Trigger t : housekeeper.triggers().list()) {
+		for (Trigger t : triggers) {
 			boolean editing = open != null && open.id().equals(t.id());
-			String link = Html.escape(editing ? PATH + "#" + anchor(t.id())
+			String link = Html.escape(editing ? closed(t.id())
 					: PATH + "?edit=" + URLEncoder.encode(t.id(), StandardCharsets.UTF_8) + "#" + anchor(t.id()));
 			rows.append("""
 					<tr id="%s"%s><td>%s<a href="%s">%s</a>%s<br><a class="edit" href="%s" aria-label="%s">%s</a>%s</td>\
@@ -449,9 +533,6 @@ class TriggersServlet extends HttpServlet {
 					.append(form(open, error))
 					.append("</div></td></tr>\n");
 			}
-		}
-		if (rows.isEmpty()) {
-			return "<p class=\"muted\">No triggers yet.</p>";
 		}
 		return """
 				<div class="scroll triggers"><table>
@@ -570,6 +651,9 @@ class TriggersServlet extends HttpServlet {
 				<input type="hidden" name="action" value="save">
 				<input type="hidden" name="id" value="%s">
 				<label>Name<input name="name" value="%s" required></label>
+				<label>Group<input name="group" value="%s" maxlength="40" list="trigger-groups" \
+				placeholder="optional, e.g. Light" autocomplete="off"></label>
+				<datalist id="trigger-groups">%s</datalist>
 				<label class="check"><input type="checkbox" name="active"%s> Active</label>
 				<label class="check"><input type="checkbox" name="onlyDuringSimulation"%s> \
 				Only during the presence simulation</label>
@@ -638,7 +722,7 @@ class TriggersServlet extends HttpServlet {
 				<button type="submit">Save trigger</button>
 				%s</form>
 				%s""".formatted(existing ? "Edit trigger " + Html.escape(f.name()) : "New trigger",
-				Html.message("error", error), PATH, existing ? Html.escape(anchor(f.id())) : NEW, Html.escape(f.id()), Html.escape(f.name()), Html.checked(f.active()),
+				Html.message("error", error), PATH, existing ? Html.escape(anchor(f.id())) : NEW, Html.escape(f.id()), Html.escape(f.name()), Html.escape(f.group()), groupOptions(), Html.checked(f.active()),
 				Html.checked(f.onlyDuringSimulation()), Html.checked(f.calendar()), symbolOptions(f.symbol()), Html.checked(f.onOverview()),
 				Html.checked(f.notifyPhone()), Html.checked(f.aiMayEdit()), days,
 				targetChoice(f) + climateFields(f) + radioFields(f), variables,
@@ -649,8 +733,17 @@ class TriggersServlet extends HttpServlet {
 				Html.escape(f.maxPause()), Html.escape(f.conditions()), historianCondition(f.conditions()),
 				Html.checked(f.byTemperature()), Html.escape(f.tempBase()), Html.escape(f.tempPercent()),
 				Html.escape(f.tempMin()), Html.escape(f.tempMax()),
-				existing ? "<a class=\"cancel\" role=\"button\" href=\"" + PATH + "#" + Html.escape(anchor(f.id()))
+				existing ? "<a class=\"cancel\" role=\"button\" href=\"" + Html.escape(closed(f.id()))
 						+ "\">Cancel</a>\n" : "", delete);
+	}
+
+	/** The groups in use, to choose from. */
+	private String groupOptions() {
+		Set<String> groups = new TreeSet<>(byName());
+		housekeeper.triggers().list().stream().map(Trigger::group).filter(g -> !g.isEmpty()).forEach(groups::add);
+		StringBuilder options = new StringBuilder();
+		groups.forEach(g -> options.append("<option value=\"").append(Html.escape(g)).append("\"></option>"));
+		return options.toString();
 	}
 
 	private boolean sensiboShown(Form f) {

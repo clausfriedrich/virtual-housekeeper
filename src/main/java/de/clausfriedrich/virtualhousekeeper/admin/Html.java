@@ -64,12 +64,23 @@ final class Html {
 			table tr:not(:first-child):hover td{background:var(--vh-tint)!important}
 			/* The form below a row of the triggers: as wide as the visible part of the table, also when that scrolls sideways */
 			.triggers{container-type:inline-size;scroll-margin-top:1rem}
-			.triggers>table{overflow:clip;margin-bottom:0}
+			.triggers>table{overflow:clip;margin-bottom:0;table-layout:fixed;min-width:58rem}
+			.triggers>table>tbody>tr>td{overflow-wrap:break-word}
+			.triggers th:nth-child(1){width:18%}.triggers th:nth-child(2){width:10%}.triggers th:nth-child(3){width:17%}.triggers th:nth-child(4){width:8.5%}.triggers th:nth-child(5){width:10.5%}.triggers th:nth-child(6){width:10.5%}.triggers th:nth-child(7){width:9.5%}
+			details.group{margin-bottom:.75rem;border-bottom:none;padding-bottom:0}
+			details.group>summary,details.group[open]>summary:not([role]){color:inherit}
+			details.group>summary{padding:.75rem 1rem;font-weight:600;background:var(--vh-surface);border-radius:var(--pico-border-radius);box-shadow:var(--vh-shadow);list-style:none}
+			details.group>summary::-webkit-details-marker{display:none}
+			/* Pico's arrow is a data: image, too: an own one on the left */
+			details.group>summary::after{display:none}
+			details.group>summary::before{content:"▸";display:inline-block;width:1.2rem;color:var(--pico-primary)}
+			details.group[open]>summary{margin-bottom:.5rem}
+			details.group[open]>summary::before{content:"▾"}
+			details.group>summary .muted,details.group>summary .problems{font-weight:400;margin-left:.5rem;font-size:.9rem}
 			.triggers tr[id]{scroll-margin-top:.5rem}
 			.triggers a.edit{display:inline-block;padding:.35rem .9rem;margin-top:.35rem;border:1px solid var(--pico-primary);border-radius:var(--pico-border-radius);font-size:.85rem;text-decoration:none}
 			.triggers tr.editing>td{background:var(--vh-tint)!important;border-bottom:none}
 			.triggers td.editor{padding:0}
-			.triggers tr[id]>td:first-child{min-width:12rem}
 			.triggers table tr.editor:hover td{background:transparent!important}
 			.triggers .panel{position:sticky;left:0;width:100cqw;box-sizing:border-box;padding:1rem;border-left:4px solid var(--pico-primary)}
 			.triggers .panel>*{max-width:60rem}

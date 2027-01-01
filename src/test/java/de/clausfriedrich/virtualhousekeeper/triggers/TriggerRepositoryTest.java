@@ -58,6 +58,27 @@ class TriggerRepositoryTest {
 	}
 
 	@Test
+	void theGroupIsKept() {
+		Trigger t = trigger("light", "light.living", "true", "", null);
+		assertEquals("", triggers.save(t).group());
+		assertEquals("", TriggerRepository.open(dataDir, registry).list().getFirst().group());
+
+		Trigger saved = triggers.save(withGroup(t, " Licht "));
+		assertEquals("Licht", saved.group());
+		assertEquals("Licht", saved.withActive(false).group());
+		assertEquals("Licht", saved.withTimes(t.start(), t.end(), t.weekdays()).group());
+		assertEquals(List.of(saved), TriggerRepository.open(dataDir, registry).list());
+
+		assertThrows(IllegalArgumentException.class, () -> withGroup(t, "x".repeat(41)));
+	}
+
+	private static Trigger withGroup(Trigger t, String group) {
+		return new Trigger(t.id(), t.name(), t.active(), t.aiMayEdit(), t.onlyDuringSimulation(), t.weekdays(),
+				t.variable(), t.value(), t.endValue(), t.start(), t.end(), t.pauses(), t.conditions(), false, false, null,
+				null, false, null, null, group);
+	}
+
+	@Test
 	void numberNeedsAnEndValue() {
 		assertThrows(IllegalArgumentException.class, () -> triggers.save(trigger("dim", "dimmer", "0.5", "", null)));
 		assertEquals("0", triggers.save(trigger("dim", "dimmer", "0.50", "0.0", null)).endValue());
