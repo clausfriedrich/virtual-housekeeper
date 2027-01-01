@@ -55,6 +55,13 @@ class OpenMeteoClientTest {
 	}
 
 	@Test
+	void daysBeforeYesterdayAreLeftOutButTheirHoursAreKept() {
+		Forecast f = OpenMeteoClient.parse(ANSWER, NOW.plus(java.time.Duration.ofDays(1)));
+		assertEquals(java.util.Set.of(LocalDate.of(2026, 12, 14), LocalDate.of(2026, 12, 15)), f.days().keySet());
+		assertEquals(2, f.hourly(HourlyValue.TEMPERATURE).size());
+	}
+
+	@Test
 	void parsesHourlyPrecipitationByTheStartOfTheHour() {
 		Forecast f = OpenMeteoClient.parse(ANSWER, NOW);
 		// "01:00" local (00:00 UTC) is the sum of 00:00 to 01:00 local, i.e. the hour from 23:00 UTC
@@ -102,11 +109,11 @@ class OpenMeteoClientTest {
 	}
 
 	@Test
-	void uriAsksForYesterdayTodayAndTheNextTwoDays() {
+	void uriAsksForTheLastWeekTodayAndTheNextTwoDays() {
 		String uri = new OpenMeteoClient(new Location(52.52, 13.405), ZoneId.of("Europe/Berlin"), u -> ANSWER).uri()
 			.toString();
 		assertTrue(uri.startsWith("https://api.open-meteo.com/v1/forecast?latitude=52.5200&longitude=13.4050"), uri);
-		assertTrue(uri.contains("past_days=1&forecast_days=3"), uri);
+		assertTrue(uri.contains("past_days=7&forecast_days=3"), uri);
 		assertTrue(uri.contains("&hourly=precipitation,precipitation_probability,temperature_2m,wind_speed_10m,"
 				+ "wind_gusts_10m,shortwave_radiation,et0_fao_evapotranspiration&wind_speed_unit=kmh"), uri);
 		assertTrue(uri.contains("timezone=Europe%2FBerlin"), uri);

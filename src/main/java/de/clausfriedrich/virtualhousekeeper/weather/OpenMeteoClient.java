@@ -29,7 +29,7 @@ import tools.jackson.databind.json.JsonMapper;
  * Weather of the location from Open-Meteo ({@code api.open-meteo.com}, free, no key): per day the
  * precipitation sum, highest and lowest temperature, weather code and highest wind speed and gusts
  * of yesterday, today and the next two days, in the housekeeper's time zone; per hour the
- * {@link HourlyValue}s. Wind is in km/h.
+ * {@link HourlyValue}s, also for the last {@link Forecast#PAST_DAYS} days. Wind is in km/h.
  */
 public final class OpenMeteoClient {
 
@@ -57,9 +57,10 @@ public final class OpenMeteoClient {
 		return URI.create(URL + String.format(Locale.ROOT,
 				"?latitude=%.4f&longitude=%.4f&daily=precipitation_sum,temperature_2m_max,temperature_2m_min,"
 						+ "weather_code,wind_speed_10m_max,wind_gusts_10m_max&hourly=%s"
-						+ "&wind_speed_unit=kmh&past_days=1&forecast_days=3&timezone=%s",
+						+ "&wind_speed_unit=kmh&past_days=%d&forecast_days=3&timezone=%s",
 				location.latitude(), location.longitude(),
-				Arrays.stream(HourlyValue.values()).map(HourlyValue::id).collect(Collectors.joining(",")), zone.getId().replace("/", "%2F")));
+				Arrays.stream(HourlyValue.values()).map(HourlyValue::id).collect(Collectors.joining(",")),
+				Forecast.PAST_DAYS, zone.getId().replace("/", "%2F")));
 	}
 
 	/** @throws IllegalStateException if Open-Meteo cannot be reached or answers with an error */
@@ -77,10 +78,16 @@ public final class OpenMeteoClient {
 		if (!time.isArray() || time.isEmpty()) {
 			throw new IllegalStateException("Open-Meteo answered without daily values.");
 		}
+		// Only the hourly values are needed for the days before yesterday.
+		LocalDate yesterday = LocalDate.ofInstant(now, offset(root)).minusDays(1);
 		Map<LocalDate, Forecast.Day> days = new LinkedHashMap<>();
 		for (int i = 0; i < time.size(); i++) {
+			LocalDate date = LocalDate.parse(time.get(i).asString());
+			if (date.isBefore(yesterday)) {
+				continue;
+			}
 			JsonNode code = daily.path("weather_code").path(i);
-			days.put(LocalDate.parse(time.get(i).asString()),
+			days.put(date,
 					new Forecast.Day(number(daily.path("precipitation_sum").path(i)),
 							number(daily.path("temperature_2m_max").path(i)),
 							number(daily.path("temperature_2m_min").path(i)),
@@ -102,7 +109,7 @@ public final class OpenMeteoClient {
 		Map<Instant, BigDecimal> result = new TreeMap<>();
 		JsonNode time = root.path("hourly").path("time");
 		JsonNode values = root.path("hourly").path(name);
-		ZoneOffset offset = ZoneOffset.ofTotalSeconds(root.path("utc_offset_seconds").asInt(0));
+		ZoneOffset offset = offset(root);
 		for (int i = 0; i < time.size(); i++) {
 			BigDecimal value = number(values.path(i));
 			if (value != null) {
@@ -111,6 +118,10 @@ public final class OpenMeteoClient {
 			}
 		}
 		return result;
+	}
+
+	private static ZoneOffset offset(JsonNode root) {
+		return ZoneOffset.ofTotalSeconds(root.path("utc_offset_seconds").asInt(0));
 	}
 
 	private static BigDecimal number(JsonNode n) {

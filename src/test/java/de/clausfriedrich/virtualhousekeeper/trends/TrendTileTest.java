@@ -69,7 +69,9 @@ class TrendTileTest {
 		assertThrows(IllegalArgumentException.class, () -> new TrendTile("x", "X", Source.HISTORIAN, 1L, Chart.LINE,
 				"next48h", "1h", Aggregate.MEAN, "", 1, 1).validate(), "historian ahead");
 		assertThrows(IllegalArgumentException.class, () -> new TrendTile("x", "X", Source.OPEN_METEO, null, Chart.BAR,
-				"48h", "1h", Aggregate.SUM, "", 1, 1).validate(), "forecast backwards");
+				"8d", "1h", Aggregate.SUM, "", 1, 1).validate(), "forecast too far back");
+		assertDoesNotThrow(() -> new TrendTile("x", "X", Source.OPEN_METEO, null, Chart.BAR, "7d", "1h", Aggregate.SUM,
+				"", 1, 1).validate());
 		assertThrows(IllegalArgumentException.class, () -> new TrendTile("x", "X", Source.OPEN_METEO, null, Chart.BAR,
 				"next72h", "1h", Aggregate.SUM, "", 1, 1).validate(), "too far ahead");
 		assertThrows(IllegalArgumentException.class, () -> new TrendTile("x", "X", Source.HISTORIAN, 1L, Chart.LINE,

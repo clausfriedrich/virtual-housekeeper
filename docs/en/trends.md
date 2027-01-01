@@ -12,7 +12,7 @@ hours as bars. No tile is built in; you add them on the **Trends** page.
 | Source | **CCU-Historian** (archived values) or one of the **Open-Meteo forecasts** (see below) |
 | CCU-Historian data point | Type part of the name, room or id and choose the data point from the list (from the CCU-Historian, refreshed every hour). Its id can still be typed by hand. |
 | Chart | **Line**, **Line with min/max band** or **Bars** |
-| Period | `48h` or `7d` back from now (CCU-Historian), `next48h` ahead (Open-Meteo, at most 48 h) |
+| Period | `48h` or `7d` back from now (Open-Meteo: at most 7 days), `next48h` ahead (only Open-Meteo, at most 48 h) |
 | Interval | Width of one value: `15m`, `1h`, `1d`; at most 400 values per chart |
 | Value | `mean`, `min`, `max` or `delta` (increase of a meter, e.g. a rain counter) for the CCU-Historian; for forecasts see below |
 | Unit, decimals | How the numbers are shown. A forecast without a unit gets its own. |
@@ -26,7 +26,7 @@ without values stay empty.
 
 ## Forecasts
 
-Open-Meteo gives these values per hour, for at most 48 hours ahead:
+Open-Meteo gives these values per hour, for at most 48 hours ahead and 7 days back:
 
 | Forecast | Unit | Value | Meaning |
 |---|---|---|---|
@@ -40,6 +40,10 @@ Open-Meteo gives these values per hour, for at most 48 hours ahead:
 
 With the interval `1h`, `mean`, `min` and `max` are the same. They differ with a wider interval,
 e.g. `max` for the highest gusts in `3h`.
+
+With a period back from now, e.g. `48h`, the tile shows what Open-Meteo calculated for the past
+hours, over the same period as a CCU-Historian tile. These are archived forecasts for the location,
+not measurements, and not the forecast as it was two days before.
 
 ## Several trends in one tile
 
@@ -67,6 +71,8 @@ sorts them within the tile. Each trend keeps its number, period and lowest and h
   the weather station), chart line, period `48h`, value `mean`; a second one with source Open-Meteo
   temperature forecast, chart line, period `next48h`, value `mean`. Both with interval `1h`, unit `°C`
   and the group `Temperature`.
+- Compare forecast and measurement: two tiles with the same period `48h`, interval, unit and group, one
+  with source CCU-Historian and one with the matching Open-Meteo forecast.
 - Wind: in the same way, unit `km/h`, with the Open-Meteo wind and gusts forecasts in one group.
 - Rain measured by a HomeMatic weather station: source CCU-Historian, id of its rain counter, chart
   bars, period `48h`, interval `1h`, value `delta`, unit `mm`. The station must be archived by the

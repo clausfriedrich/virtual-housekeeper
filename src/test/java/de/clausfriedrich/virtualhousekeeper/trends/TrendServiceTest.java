@@ -260,6 +260,34 @@ class TrendServiceTest {
 	}
 
 	@Test
+	void forecastOfThePastHasThePeriodOfTheHistorian() {
+		Instant hour = Instant.parse("2026-12-15T04:00:00Z");
+		Map<Instant, BigDecimal> hourly = new TreeMap<>();
+		for (int i = -200; i < 48; i++) {
+			hourly.put(hour.plus(Duration.ofHours(i)), BigDecimal.valueOf(i));
+		}
+		FakeHistorian h = new FakeHistorian();
+		TrendService s = service(h, new Forecast(NOW, Map.of(), Map.of(HourlyValue.TEMPERATURE, hourly,
+				HourlyValue.PRECIPITATION, hourly)), NOW);
+		TrendTile measured = s.save(TrendTileTest.line());
+		s.refresh();
+		TrendTile tile = new TrendTile("t", "T", Source.OPEN_METEO, null, Chart.LINE, "48h", "1h", Aggregate.MEAN, "°C",
+				1, 1, "", HourlyValue.TEMPERATURE);
+		TrendService.Series back = s.series(tile);
+		assertEquals(s.series(measured).from(), back.from());
+		assertEquals(s.series(measured).to(), back.to());
+		assertEquals(48, back.points().stream().filter(p -> p.value() != null).count());
+		assertEquals(hour, back.points().get(47).begin());
+		assertEquals(0, BigDecimal.ZERO.compareTo(back.big()), "the current hour");
+
+		TrendService.Series days = s.series(new TrendTile("d", "D", Source.OPEN_METEO, null, Chart.BAR, "7d", "1d",
+				Aggregate.SUM, "mm", 1, 1));
+		assertEquals(7, days.points().size());
+		// 00:00 to 05:00 local are the hours -5 to 0
+		assertEquals(new BigDecimal("-15"), days.points().get(6).value(), "today only until now");
+	}
+
+	@Test
 	void kindOfForecastIsSavedAndLoaded() throws Exception {
 		TrendService s = service(null, null, NOW);
 		s.save(forecast(HourlyValue.GUSTS, "1h", Aggregate.MAX));

@@ -11,10 +11,14 @@ import java.util.Map;
  *
  * @param fetchedAt when they were fetched
  * @param days      per day; a value may be {@code null} if Open-Meteo has none
- * @param hourly    per value and by the start of the hour, sorted; hours without a value are missing
+ * @param hourly    per value and by the start of the hour, sorted, from {@link #PAST_DAYS} days ago on; hours
+ *                  without a value are missing
  */
 public record Forecast(Instant fetchedAt, Map<LocalDate, Day> days,
 		Map<HourlyValue, Map<Instant, BigDecimal>> hourly) {
+
+	/** The hourly values reach this many days back, for the trends. */
+	public static final int PAST_DAYS = 7;
 
 	/** Without hourly values. */
 	public Forecast(Instant fetchedAt, Map<LocalDate, Day> days) {
