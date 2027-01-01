@@ -15,7 +15,10 @@ A trigger is a time window in which a variable gets a value. Create it on **Trig
 
 - **Target variable** and **value**; the end value is the opposite for on/off variables.
 - **Start and end:** a clock time, sunrise or sunset, each with an offset and a random scatter of
-  up to ± the given minutes. If the end lies before the start, the window ends the next day.
+  up to ± the given minutes. If the end lies before the start, e.g. 22:00 to 05:00,
+  the window ends on the next day. If that happens only by the season (sunset +60 min to 22:30 in
+  June) or by the random scatter, the trigger is skipped on that day and listed as a problem on
+  **Triggers**.
 - **End as duration:** instead of an end time, choose `duration` and enter the minutes. The window
   then ends that many minutes after the start (after its random scatter), e.g. 30 minutes per
   irrigation zone. A random scatter on the end makes the duration vary by up to ± those minutes.

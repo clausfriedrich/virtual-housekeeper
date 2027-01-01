@@ -26,14 +26,17 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import de.clausfriedrich.virtualhousekeeper.astro.Location;
 import de.clausfriedrich.virtualhousekeeper.triggers.CalendarMark;
 import de.clausfriedrich.virtualhousekeeper.triggers.CalendarSlots;
 import de.clausfriedrich.virtualhousekeeper.triggers.CalendarSymbol;
 import de.clausfriedrich.virtualhousekeeper.triggers.Condition;
 import de.clausfriedrich.virtualhousekeeper.triggers.TemperatureDuration;
+import de.clausfriedrich.virtualhousekeeper.triggers.SunTimesSource;
 import de.clausfriedrich.virtualhousekeeper.triggers.TimePoint;
 import de.clausfriedrich.virtualhousekeeper.triggers.Trigger;
 import de.clausfriedrich.virtualhousekeeper.triggers.TriggerRepository;
+import de.clausfriedrich.virtualhousekeeper.triggers.WindowTimes;
 import de.clausfriedrich.virtualhousekeeper.triggers.TriggerScheduler;
 import de.clausfriedrich.virtualhousekeeper.variables.ChangeSource;
 import de.clausfriedrich.virtualhousekeeper.variables.VariableDefinition;
@@ -347,9 +350,26 @@ class CalendarServiceTest {
 				"eg.wohnen", "true", "", new TimePoint(TimePoint.Kind.TIME, LocalTime.of(19, 0), 15, 20),
 				new TimePoint(TimePoint.Kind.TIME, LocalTime.of(21, 0), -30, 30), null,
 				Condition.parseLines("presence.simulation on"), true);
-		Instant[] times = service.standardTimes(t, DAY).orElseThrow();
-		assertEquals(at(DAY, 19, 15), times[0]);
-		assertEquals(at(DAY, 20, 30), times[1]);
+		WindowTimes.Times times = service.standardTimes(t, DAY);
+		assertEquals(at(DAY, 19, 15), times.start());
+		assertEquals(at(DAY, 20, 30), times.end());
+	}
+
+	@Test
+	void noEntryIsPlannedWhenTheEndLiesBeforeTheStartOnlyInSummer() {
+		SunTimesSource sun = SunTimesSource.calculated(Optional.of(new Location(52.52, 13.405)), BERLIN);
+		service = new CalendarService(fake, "Family", dataDir, triggers, registry, sun, clock, BERLIN);
+		triggers.save(new Trigger("wohnen", "Erdgeschoss Wohnen", true, false, false, EnumSet.allOf(DayOfWeek.class),
+				"eg.wohnen", "true", "", new TimePoint(TimePoint.Kind.SUNSET, null, 60, 0),
+				new TimePoint(TimePoint.Kind.TIME, LocalTime.of(22, 30), 0, 0), null,
+				Condition.parseLines("presence.simulation on"), true));
+		LocalDate june = LocalDate.of(2027, 6, 20);
+		clock.now = at(june, 18, 0);
+		service.tick();
+		assertEquals(List.of("Geplant"), fake.entries.stream().map(CalendarEntry::title).toList());
+		clock.now = at(DAY.plusYears(1), 18, 0);
+		service.tick();
+		assertEquals(3, fake.entries.size(), "planned in December");
 	}
 
 	@Test
@@ -358,9 +378,9 @@ class CalendarServiceTest {
 				"eg.wohnen", "true", "", new TimePoint(TimePoint.Kind.TIME, LocalTime.of(23, 30), 15, 20),
 				new TimePoint(TimePoint.Kind.DURATION, null, 40, 5), null,
 				Condition.parseLines("presence.simulation on"), true);
-		Instant[] times = service.standardTimes(t, DAY).orElseThrow();
-		assertEquals(at(DAY, 23, 45), times[0]);
-		assertEquals(at(DAY.plusDays(1), 0, 25), times[1]);
+		WindowTimes.Times times = service.standardTimes(t, DAY);
+		assertEquals(at(DAY, 23, 45), times.start());
+		assertEquals(at(DAY.plusDays(1), 0, 25), times.end());
 	}
 
 	@Test

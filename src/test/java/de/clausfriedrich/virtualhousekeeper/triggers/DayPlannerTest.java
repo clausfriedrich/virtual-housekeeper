@@ -186,4 +186,76 @@ class DayPlannerTest {
 		}
 	}
 
+	private static final LocalDate JUNE = LocalDate.of(2027, 6, 21);
+
+	private static TimePoint sun(TimePoint.Kind kind, int offset) {
+		return new TimePoint(kind, null, offset, 0);
+	}
+
+	private static Trigger daily(TimePoint start, TimePoint end) {
+		return trigger(start, end, null, EnumSet.allOf(DayOfWeek.class));
+	}
+
+	private static DayPlanner.Result result(Trigger trigger, LocalDate date, long seed) {
+		return PLANNER.plan(trigger, date, new Random(seed)).orElseThrow();
+	}
+
+	@Test
+	void scatterNeverTurnsAShortWindowIntoAWholeDay() {
+		Trigger t = daily(at(22, 0, 15), at(22, 10, 15));
+		int skipped = 0;
+		for (long seed = 0; seed < 300; seed++) {
+			DayPlanner.Result r = result(t, DAY, seed);
+			if (r.window().isEmpty()) {
+				skipped++;
+				assertTrue(r.problem().startsWith("Skipped on this day, because of the random scatter the end ("),
+						r.problem());
+			}
+			else {
+				DayPlanner.Window w = r.window().get();
+				assertTrue(w.end().isBefore(w.start().plusSeconds(41 * 60)), w.toString());
+			}
+		}
+		assertTrue(skipped > 0 && skipped < 150, "skipped: " + skipped);
+	}
+
+	@Test
+	void scatterAroundMidnightIsSkippedToo() {
+		Trigger t = daily(at(23, 55, 15), at(0, 5, 15));
+		for (long seed = 0; seed < 300; seed++) {
+			result(t, DAY, seed).window()
+				.ifPresent(w -> assertTrue(w.end().isBefore(w.start().plusSeconds(41 * 60)), w.toString()));
+		}
+	}
+
+	@Test
+	void anEndBeforeTheStartOnlyInSummerIsSkipped() {
+		Trigger t = daily(sun(TimePoint.Kind.SUNSET, 60), at(22, 30, 0));
+		assertEquals(local(DAY, 22, 30), window(t, DAY, 1).end());
+		DayPlanner.Result june = result(t, JUNE, 1);
+		assertTrue(june.window().isEmpty());
+		assertEquals("Skipped on this day: the end (22:30) is not after the start (22:33).", june.problem());
+	}
+
+	@Test
+	void windowsMeantToRunOvernightStay() {
+		for (LocalDate date : List.of(DAY, JUNE)) {
+			LocalDate next = date.plusDays(1);
+			assertEquals(local(next, 5, 0), window(daily(at(22, 0, 0), at(5, 0, 0)), date, 1).end());
+			assertEquals(local(next, 1, 0),
+					window(daily(sun(TimePoint.Kind.SUNSET, 0), at(1, 0, 0)), date, 1).end());
+			DayPlanner.Window night = window(
+					daily(sun(TimePoint.Kind.SUNSET, 0), sun(TimePoint.Kind.SUNRISE, 0)), date, 1);
+			assertEquals(next, LocalDate.ofInstant(night.end(), BERLIN));
+		}
+	}
+
+	@Test
+	void theChangeToSummerTimeDoesNotTurnAWindowRound() {
+		LocalDate change = LocalDate.of(2027, 3, 28);
+		// 02:30 does not exist on this day and becomes 03:30.
+		assertTrue(result(daily(at(2, 30, 0), at(3, 0, 0)), change, 1).window().isEmpty());
+		assertEquals(local(change.plusDays(1), 2, 30), window(daily(at(3, 0, 0), at(2, 30, 0)), change, 1).end());
+	}
+
 }

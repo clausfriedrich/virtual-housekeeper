@@ -114,7 +114,9 @@ entry is among the entries it reads (up to a week back); switching never waits f
 
 At 18:00 the housekeeper plans the next day: from the own times and weekdays of every calendar
 trigger it creates trigger entries (including the offset, without the random scatter) and an all-day entry **Geplant**. If the day already has
-**Geplant**, e.g. because the AI planned it, the housekeeper leaves it alone. The created entries
+**Geplant**, e.g. because the AI planned it, the housekeeper leaves it alone. If the end of a trigger
+lies before its start only because of the season (e.g. sunset +60 min to 22:30 in June), it gets no
+entry for that day, and **Triggers** lists it as a problem on the day itself. The created entries
 are ordinary calendar entries: move or delete them in the calendar app as you like.
 
 ### Duration by temperature
