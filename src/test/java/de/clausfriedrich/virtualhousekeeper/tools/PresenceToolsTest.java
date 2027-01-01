@@ -45,7 +45,7 @@ class PresenceToolsTest {
 		ZoneId zone = ZoneId.of("Europe/Berlin");
 		TriggerScheduler scheduler = new TriggerScheduler(registry, triggers, date -> Optional.empty(), clock, zone,
 				new Random(1));
-		tools = new PresenceTools(registry, triggers, scheduler, zone, McpJsonDefaults.getMapper());
+		tools = new PresenceTools(registry, triggers, scheduler, zone, null, McpJsonDefaults.getMapper());
 	}
 
 	private static String text(CallToolResult result) {

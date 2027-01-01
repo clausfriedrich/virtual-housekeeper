@@ -19,7 +19,7 @@ planned.
 - [Conditions and weather](conditions-and-weather.md): conditions, CCU-Historian values, rain logic, irrigation
 - [Messages to the phone](phone-messages.md): when a trigger starts, does not start or stops early
 - [Air conditioners](climate.md): state from Sensibo, as a condition, and switched by triggers
-- [Radio](radio.md): internet radio on Sonos speakers
+- [Radio](radio.md): internet radio on Sonos speakers, played by triggers during the presence simulation
 - [Trends](trends.md): small charts on the overview
 - [Cameras](cameras.md): variables from camera events
 - [Mail](mail.md): reading the inbox for the AI

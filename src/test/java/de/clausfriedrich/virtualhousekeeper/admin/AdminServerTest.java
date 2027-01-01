@@ -623,6 +623,26 @@ class AdminServerTest {
 		assertEquals("STOPPED", sonos.boxes.getFirst().state());
 		assertEquals(40, sonos.boxes.getFirst().volume());
 
+		// A trigger that plays it
+		String triggers = httpsBase + "/triggers";
+		String form = get(client, triggers).body();
+		assertTrue(form.contains("name=\"targetSonos\""), form);
+		String fields = "action=save&name=Radio+am+Morgen&active=on&targets=1&targetSonos=on&day:MONDAY=on&startKind=time"
+				+ "&startTime=08:00&startRandom=60&endKind=duration&endDuration=45&endRandom=15&radioVolume:buero=11"
+				+ "&radioStation:talk=on&radioPercent=60";
+		HttpResponse<String> noSpeaker = post(client, triggers, fields);
+		assertEquals(400, noSpeaker.statusCode());
+		assertTrue(noSpeaker.body().contains("At least one speaker is required."), noSpeaker.body());
+		assertEquals(303, post(client, triggers, fields + "&radioSpeaker:buero=on").statusCode());
+		form = get(client, triggers + "?edit=radio-am-morgen").body();
+		assertTrue(form.contains("radio in Büro (11): Talk (off); on 60 % of the days"), form);
+		assertTrue(form.contains("name=\"radioSpeaker:buero\" checked"), form);
+		assertTrue(form.contains("name=\"radioVolume:buero\" value=\"11\""), form);
+		HttpResponse<String> used = post(client, url, "action=deleteSpeaker&id=buero");
+		assertEquals(400, used.statusCode());
+		assertTrue(used.body().contains("used by these triggers: Radio am Morgen"), used.body());
+		assertEquals(303, post(client, triggers, "action=delete&id=radio-am-morgen").statusCode());
+
 		assertEquals(303, post(client, url, "action=deleteSpeaker&id=buero").statusCode());
 		assertEquals(400, post(client, url, "action=deleteSpeaker&id=buero").statusCode());
 	}

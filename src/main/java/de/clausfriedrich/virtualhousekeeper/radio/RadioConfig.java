@@ -29,7 +29,7 @@ public record RadioConfig(List<Speaker> speakers, List<Station> stations, LocalT
 	static final String FILE = "radio.json";
 
 	/** The longest a sleep timer of the speaker can be set, minus some reserve. */
-	static final int MAX_MINUTES = 12 * 60;
+	public static final int MAX_MINUTES = 12 * 60;
 
 	private static final int FORMAT_VERSION = 1;
 
@@ -128,7 +128,8 @@ public record RadioConfig(List<Speaker> speakers, List<Station> stations, LocalT
 			List<Speaker> speakers = new ArrayList<>();
 			for (Map<String, Object> m : objects(root, "speakers", file)) {
 				speakers.add(new Speaker(JsonFiles.string(m, "id", file), JsonFiles.string(m, "room", file),
-						JsonFiles.string(m, "address", file), number(m, "volume", 15, file)));
+						JsonFiles.string(m, "address", file), number(m, "volume", 15, file),
+						JsonFiles.bool(m, "aiMayControl", false, file)));
 			}
 			List<Station> stations = new ArrayList<>();
 			for (Map<String, Object> m : objects(root, "stations", file)) {
@@ -152,6 +153,7 @@ public record RadioConfig(List<Speaker> speakers, List<Station> stations, LocalT
 			m.put("room", s.room());
 			m.put("address", s.address());
 			m.put("volume", s.volume());
+			m.put("aiMayControl", s.aiMayControl());
 			speakerList.add(m);
 		}
 		List<Map<String, Object>> stationList = new ArrayList<>();

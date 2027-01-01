@@ -37,6 +37,8 @@ the simulation needs it on `presence.simulation`. Secret variables can never be 
 - Read the calendar feeds released to it, e.g. waste collection or school holidays
   ([Calendar feeds](calendar-feeds.md)).
 - If configured: read the state of the air conditioners ([Air conditioners](climate.md)); it cannot switch them.
+- See the speakers and radio stations, and start or stop [radio](radio.md). Starting and stopping needs write access
+  for the AI **and** "The AI may start and stop radio here" on the speaker. Triggers stay as they are.
 - Search the archive of news and read the articles, e.g. for an overview ([News](news.md)).
 
 The AI cannot change the switches in Settings and cannot edit triggers.

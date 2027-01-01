@@ -107,6 +107,13 @@ final class TriggerStore {
 				c.put("runOnMinutes", t.climate().runOnMinutes());
 				m.put("climate", c);
 			}
+			if (t.radio() != null) {
+				Map<String, Object> r = new LinkedHashMap<>();
+				r.put("speakers", t.radio().speakers());
+				r.put("stations", t.radio().stations());
+				r.put("percent", t.radio().percent());
+				m.put("radio", r);
+			}
 			m.put("start", timePoint(t.start()));
 			m.put("end", timePoint(t.end()));
 			if (t.pauses() != null) {
@@ -157,7 +164,21 @@ final class TriggerStore {
 				conditions(t.get("conditions")), JsonFiles.bool(t, "calendar", false, file),
 				JsonFiles.bool(t, "onOverview", false, file), CalendarSymbol.parse(JsonFiles.string(t, "symbol", file)),
 				temperatureDuration(JsonFiles.object(t, "temperatureDuration", file)),
-				JsonFiles.bool(t, "notifyPhone", false, file), climate(JsonFiles.object(t, "climate", file)));
+				JsonFiles.bool(t, "notifyPhone", false, file), climate(JsonFiles.object(t, "climate", file)),
+				radio(JsonFiles.object(t, "radio", file)));
+	}
+
+	private RadioTarget radio(Map<String, Object> r) {
+		if (r.isEmpty()) {
+			return null;
+		}
+		Map<String, Object> volumes = JsonFiles.object(r, "speakers", file);
+		Map<String, Integer> speakers = new LinkedHashMap<>();
+		volumes.keySet().forEach(id -> speakers.put(id, required(volumes, id)));
+		if (!(r.get("stations") instanceof List<?> stations)) {
+			throw new IllegalArgumentException("'stations' must be a JSON array.");
+		}
+		return new RadioTarget(speakers, stations.stream().map(String::valueOf).toList(), required(r, "percent"));
 	}
 
 	private ClimateTarget climate(Map<String, Object> c) {

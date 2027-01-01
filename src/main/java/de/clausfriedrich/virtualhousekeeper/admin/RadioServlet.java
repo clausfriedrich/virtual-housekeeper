@@ -6,6 +6,7 @@ import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
 import org.slf4j.Logger;
@@ -18,6 +19,8 @@ import de.clausfriedrich.virtualhousekeeper.radio.RadioService.SpeakerStatus;
 import de.clausfriedrich.virtualhousekeeper.radio.Speaker;
 import de.clausfriedrich.virtualhousekeeper.radio.SpeakerControl;
 import de.clausfriedrich.virtualhousekeeper.radio.Station;
+import de.clausfriedrich.virtualhousekeeper.triggers.RadioTarget;
+import de.clausfriedrich.virtualhousekeeper.triggers.Trigger;
 import jakarta.servlet.http.HttpServlet;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -37,7 +40,7 @@ class RadioServlet extends HttpServlet {
 	private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("HH:mm:ss");
 
 	/** What the speaker form shows; as typed, so that nothing is lost after an error. */
-	private record SpeakerForm(String id, String room, String address, String volume) {
+	private record SpeakerForm(String id, String room, String address, String volume, boolean ai) {
 	}
 
 	/** Likewise for the station form. */
@@ -66,7 +69,7 @@ class RadioServlet extends HttpServlet {
 		send(request, response, HttpServletResponse.SC_OK, ok, null,
 				speaker == null ? null
 						: new SpeakerForm(speaker.id(), speaker.room(), speaker.address(),
-								Integer.toString(speaker.volume())),
+								Integer.toString(speaker.volume()), speaker.aiMayControl()),
 				station == null ? null
 						: new StationForm(station.id(), station.name(), station.url(), station.active()));
 	}
@@ -88,11 +91,12 @@ class RadioServlet extends HttpServlet {
 			switch (action) {
 				case "speaker" -> {
 					speakerForm = new SpeakerForm(id, text(request, "room"), text(request, "address"),
-							text(request, "volume"));
+							text(request, "volume"), request.getParameter("ai") != null);
 					Speaker s = new Speaker(
 							id.isEmpty() ? RadioConfig.newId(speakerForm.room(),
 									c.speakers().stream().map(Speaker::id).toList()) : id,
-							speakerForm.room(), speakerForm.address(), integer(speakerForm.volume(), "The volume"));
+							speakerForm.room(), speakerForm.address(), integer(speakerForm.volume(), "The volume"),
+							speakerForm.ai());
 					radio.save(c.withSpeakers(with(c.speakers(), id, c.speaker(id), s)));
 				}
 				case "station" -> {
@@ -105,10 +109,12 @@ class RadioServlet extends HttpServlet {
 					radio.save(c.withStations(with(c.stations(), id, c.station(id), s)));
 				}
 				case "deleteSpeaker" -> {
+					checkUnused(id, t -> t.speakers().containsKey(id));
 					radio.save(c.withSpeakers(with(c.speakers(), id, c.speaker(id), null)));
 					result = "deleted";
 				}
 				case "deleteStation" -> {
+					checkUnused(id, t -> t.stations().contains(id));
 					radio.save(c.withStations(with(c.stations(), id, c.station(id), null)));
 					result = "deleted";
 				}
@@ -133,6 +139,19 @@ class RadioServlet extends HttpServlet {
 		}
 		log.info("Radio: {} {} by '{}'", action, result, AdminFilter.loggedInUser(request));
 		response.sendRedirect(PATH + "?" + result, HttpServletResponse.SC_SEE_OTHER);
+	}
+
+	/** An entry that a trigger uses stays, otherwise the trigger would silently play less or nothing. */
+	private void checkUnused(String id, Predicate<RadioTarget> uses) {
+		String names = housekeeper.triggers()
+			.list()
+			.stream()
+			.filter(t -> t.radio() != null && uses.test(t.radio()))
+			.map(Trigger::name)
+			.collect(Collectors.joining(", "));
+		if (!names.isEmpty()) {
+			throw new IllegalArgumentException("It is used by these triggers: " + names + ".");
+		}
 	}
 
 	/**
@@ -220,7 +239,7 @@ class RadioServlet extends HttpServlet {
 			return html.append("<p class=\"muted\">No speakers yet.</p>\n").toString();
 		}
 		html.append("<div class=\"scroll\"><table><tr><th>Room</th><th>IP address</th><th>Model</th><th>State</th>"
-				+ "<th>Volume now</th><th>Volume for radio</th><th>Group</th><th></th></tr>");
+				+ "<th>Volume now</th><th>Volume for radio</th><th>AI</th><th>Group</th><th></th></tr>");
 		for (SpeakerStatus s : speakers) {
 			Speaker speaker = s.speaker();
 			html.append("<tr><td>").append(Html.escape(speaker.room()))
@@ -231,6 +250,7 @@ class RadioServlet extends HttpServlet {
 				.append("</td><td>").append(state(s))
 				.append("</td><td>").append(s.volume() == null ? "" : s.volume())
 				.append("</td><td>").append(speaker.volume())
+				.append("</td><td>").append(speaker.aiMayControl() ? "may control" : "–")
 				.append("</td><td>").append(group(s.group()))
 				.append("</td><td>").append(change("speaker", "deleteSpeaker", speaker.id()))
 				.append("</td></tr>");
@@ -292,13 +312,15 @@ class RadioServlet extends HttpServlet {
 				<label>IP address<input name="address" value="%s" placeholder="192.168.1.20" required></label>
 				<label>Volume for radio (1–100)<input name="volume" value="%s" inputmode="numeric" required></label>
 				</div>
+				<label class="check"><input type="checkbox" name="ai" value="true"%s> The AI may start and stop radio here, \
+				while write access for the AI is on in the Settings</label>
 				<p class="muted">The router must always give the speaker the same IP address. In the Sonos app, UPnP must be \
 				on under Connection security.</p>
 				<button type="submit">%s</button>%s
 				</form>
 				""".formatted(edit ? "Edit speaker" : "New speaker", PATH, Html.escape(f == null ? "" : f.id()),
 				Html.escape(f == null ? "" : f.room()), Html.escape(f == null ? "" : f.address()),
-				Html.escape(f == null ? "15" : f.volume()), edit ? "Save" : "Add", cancel(edit));
+				Html.escape(f == null ? "15" : f.volume()), Html.checked(f != null && f.ai()), edit ? "Save" : "Add", cancel(edit));
 	}
 
 	private static String stations(RadioConfig c) {
