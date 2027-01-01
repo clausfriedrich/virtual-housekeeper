@@ -82,7 +82,7 @@ class TrendsServlet extends HttpServlet {
 				TrendTile.Chart.of(nonNull(r.getParameter("chart"))), r.getParameter("range"),
 				r.getParameter("interval"), TrendTile.Aggregate.of(nonNull(r.getParameter("aggregate"))),
 				r.getParameter("unit"), integer(r.getParameter("decimals"), "Decimals"),
-				integer(r.getParameter("order"), "Order"));
+				integer(r.getParameter("order"), "Order"), r.getParameter("group"));
 	}
 
 	private static int integer(String text, String name) {
@@ -121,11 +121,12 @@ class TrendsServlet extends HttpServlet {
 		if (trends.list().isEmpty()) {
 			return "";
 		}
-		StringBuilder html = new StringBuilder("<h2>Tiles</h2>\n<table><tr><th>Order</th><th>Title</th><th>Source</th>"
+		StringBuilder html = new StringBuilder("<h2>Tiles</h2>\n<table><tr><th>Order</th><th>Title</th><th>Group</th><th>Source</th>"
 				+ "<th>Chart</th><th>Period</th><th>Interval</th><th>Value</th><th></th></tr>");
 		for (TrendTile t : trends.list()) {
 			html.append("<tr><td>").append(t.order())
 				.append("</td><td>").append(Html.escape(t.title()))
+				.append("</td><td>").append(Html.escape(t.group()))
 				.append("</td><td>").append(Html.escape(t.source() == TrendTile.Source.HISTORIAN
 						? "CCU-Historian " + t.historianId() : "Open-Meteo rain"))
 				.append("</td><td>").append(t.chart().id())
@@ -142,7 +143,7 @@ class TrendsServlet extends HttpServlet {
 		return html.append("</table>\n").toString();
 	}
 
-	private static String form(TrendService trends, TrendTile t, String editId) {
+	static String form(TrendService trends, TrendTile t, String editId) {
 		boolean edit = editId != null && trends.get(editId).isPresent();
 		TrendService.DataPoints points = HistorianDataPoints.of(trends);
 		TrendTile.Source source = t == null ? TrendTile.Source.HISTORIAN : t.source();
@@ -171,6 +172,9 @@ class TrendsServlet extends HttpServlet {
 				case SUM -> "sum (Open-Meteo)";
 			}, a == aggregate));
 		}
+		StringBuilder groups = new StringBuilder();
+		trends.list().stream().map(TrendTile::group).filter(g -> !g.isEmpty()).distinct()
+			.forEach(g -> groups.append("<option value=\"").append(Html.escape(g)).append("\"></option>"));
 		return """
 				<h2>%s</h2>
 				<form method="post" action="%s">
@@ -192,22 +196,27 @@ class TrendsServlet extends HttpServlet {
 				<label>Unit<input name="unit" value="%s" maxlength="10"></label>
 				<label>Decimals<input name="decimals" value="%s" inputmode="numeric"></label>
 				<label>Order<input name="order" value="%s" inputmode="numeric"></label>
+				<label>Group<input name="group" value="%s" maxlength="40" list="trend-groups" \
+				placeholder="own tile" autocomplete="off"></label>
 				</div>
+				<datalist id="trend-groups">%s</datalist>
 				<p class="muted">Period: <code>48h</code> or <code>7d</code> back from now (CCU-Historian), \
 				<code>next48h</code> ahead (Open-Meteo, at most 48 h). Interval: width of one value, e.g. \
 				<code>15m</code>, <code>1h</code>, <code>1d</code>; at most 400 values. The CCU-Historian id is the \
 				number of the data point in the CCU-Historian: type part of its name, room or id and choose it \
 				from the list. Rain from a weather station: its rain counter with \
 				value "increase" and bars. The big number shows the latest value, for increase and sum the total \
-				of the period.</p>
+				of the period. Group: trends with the same group share one tile that has the group as title; \
+				empty: an own tile.</p>
 				<button type="submit">%s</button>%s
 				</form>""".formatted(edit ? "Edit tile" : "New tile", PATH, Html.escape(edit ? editId : ""),
 				Html.escape(t == null ? "" : t.title()), sources,
-				HistorianDataPoints.LIST, Html.escape(HistorianDataPoints.field(t == null ? null : t.historianId(), points)),
+				Html.escape(HistorianDataPoints.field(t == null ? null : t.historianId(), points)), HistorianDataPoints.LIST,
 				HistorianDataPoints.dataList(points), charts,
 				Html.escape(t == null ? "48h" : t.range()), Html.escape(t == null ? "1h" : t.interval()), aggregates,
 				Html.escape(t == null ? "" : t.unit()), t == null ? "1" : Integer.toString(t.decimals()),
 				t == null ? Integer.toString(trends.list().size() + 1) : Integer.toString(t.order()),
+				Html.escape(t == null ? "" : t.group()), groups,
 				edit ? "Save" : "Add", edit ? " <a href=\"" + PATH + "\">Cancel</a>" : "");
 	}
 

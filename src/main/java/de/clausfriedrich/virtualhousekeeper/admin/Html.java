@@ -113,9 +113,23 @@ final class Html {
 			.tiles .big .lbl{font-size:.8rem;font-weight:600;letter-spacing:0;color:var(--pico-muted-color);margin-right:.2rem}
 			.tiles .astro{margin-top:.45rem}.tiles .astro small{display:block}
 			.tiles svg.chart{display:block;width:100%;height:4.5rem;margin-top:.75rem;overflow:visible}
-			svg.chart .line{fill:none;stroke:var(--pico-primary);stroke-width:2.25;vector-effect:non-scaling-stroke;stroke-linejoin:round;stroke-linecap:round}
-			svg.chart .band{fill:var(--pico-primary);opacity:.16}
-			svg.chart .bar{fill:var(--pico-primary);opacity:.85}
+			:root{--vh-s2:#d9622b;--vh-s3:#6b4fc8;--vh-s4:#b8860b}
+			@media (prefers-color-scheme:dark){:root{--vh-s2:#d95926;--vh-s3:#9085e9;--vh-s4:#c98500}}
+			.s2{--c:var(--vh-s2)}.s3{--c:var(--vh-s3)}.s4{--c:var(--vh-s4)}
+			.tiles>article.group{grid-column:span 2}
+			.tiles .trend{display:grid;grid-template-columns:auto 1fr auto;column-gap:.5rem;align-items:baseline;margin-top:.5rem}
+			.tiles .trend .key{width:.7rem;height:.7rem;border-radius:.2rem;background:var(--c,var(--pico-primary))}
+			.tiles .trend .name{grid-column:2}.tiles .trend.solo .name{grid-column:1/3}.tiles .trend.solo small{grid-column:1/-1}
+			.tiles .trend .value{font-size:1.35rem;font-weight:700;line-height:1.2;font-variant-numeric:tabular-nums;white-space:nowrap}
+			.tiles .trend small{grid-column:2/-1}
+			.tiles .plot{position:relative;margin-bottom:1rem}.tiles .plot:last-child{margin-bottom:0}
+			.tiles .plot.with-now{padding-top:1.1rem}
+			.tiles .plot>.now{position:absolute;top:0;transform:translateX(-50%);font-size:.7rem;line-height:1.1rem;color:var(--pico-muted-color)}
+			.tiles .plot.with-now svg.chart{margin-top:.5rem}
+			svg.chart .now{stroke:var(--pico-muted-color);stroke-width:1;vector-effect:non-scaling-stroke}
+			svg.chart .line{fill:none;stroke:var(--c,var(--pico-primary));stroke-width:2.25;vector-effect:non-scaling-stroke;stroke-linejoin:round;stroke-linecap:round}
+			svg.chart .band{fill:var(--c,var(--pico-primary));opacity:.16}
+			svg.chart .bar{fill:var(--c,var(--pico-primary));opacity:.85}
 			svg.chart .base{stroke:var(--pico-muted-border-color);stroke-width:1;vector-effect:non-scaling-stroke}
 			svg.chart .day{stroke:var(--pico-muted-border-color);stroke-width:1;stroke-dasharray:2 3;vector-effect:non-scaling-stroke}
 			button,[role=button],input,select,textarea{transition:background-color .15s,border-color .15s,box-shadow .15s}

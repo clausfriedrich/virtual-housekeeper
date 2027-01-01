@@ -2,8 +2,13 @@ package de.clausfriedrich.virtualhousekeeper.admin;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.Instant;
 import java.time.ZoneId;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 
 import de.clausfriedrich.virtualhousekeeper.trends.TrendChart;
 import de.clausfriedrich.virtualhousekeeper.trends.TrendService;
@@ -11,6 +16,9 @@ import de.clausfriedrich.virtualhousekeeper.trends.TrendTile;
 
 /** The HTML of the trend tiles, for the overview and the preview on the admin page. */
 final class TrendTiles {
+
+	/** More series of a group start another chart: there are this many colours. */
+	static final int MAX_SERIES = 4;
 
 	private TrendTiles() {
 	}
@@ -25,40 +33,139 @@ final class TrendTiles {
 			return "";
 		}
 		StringBuilder html = new StringBuilder("<section class=\"tiles trends\">\n");
-		for (TrendTile t : list) {
-			html.append(tile(t, trends.series(t), zone));
+		for (List<TrendTile> group : groups(list)) {
+			if (group.size() == 1) {
+				html.append(tile(group.get(0), trends.series(group.get(0)), zone));
+			}
+			else {
+				Map<TrendTile, TrendService.Series> series = new LinkedHashMap<>();
+				group.forEach(t -> series.put(t, trends.series(t)));
+				html.append(groupTile(series, trends.now(), zone));
+			}
 		}
 		return html.append("</section>\n").toString();
 	}
 
 	/** One tile: title, big value, min/max and period, chart. */
 	static String tile(TrendTile t, TrendService.Series s, ZoneId zone) {
-		String unit = t.unit().isEmpty() ? "" : " " + t.unit();
 		StringBuilder html = new StringBuilder("<article>").append(Html.tileHead(t.title(), icon(t)));
 		if (!s.hasValues()) {
 			html.append("<span class=\"big\">").append(Html.dot("off")).append("–</span><small class=\"muted\">")
-				.append(Html.escape(s.problem() != null ? s.problem() : "No values"))
-				.append(" · ")
-				.append(Html.escape(t.rangeText()))
+				.append(Html.escape(small(t, s)))
 				.append("</small>");
 			return html.append("</article>\n").toString();
 		}
-		String big = s.big() == null ? "–" : number(s.big(), t.decimals()) + unit;
-		String per = switch (t.interval()) {
+		html.append("<span class=\"big\">")
+			.append(Html.escape(big(t, s)))
+			.append("</span><small class=\"muted\">")
+			.append(Html.escape(small(t, s)))
+			.append("</small>");
+		html.append(TrendChart.svg(t.chart(), s, zone, label(t, s)));
+		return html.append("</article>\n").toString();
+	}
+
+	/** Trends with the same group (upper and lower case are the same) at the place of the first one. */
+	static List<List<TrendTile>> groups(List<TrendTile> list) {
+		Map<String, List<TrendTile>> groups = new LinkedHashMap<>();
+		for (TrendTile t : list) {
+			// Ids have no space, so a trend without group never meets the name of a group.
+			String key = t.group().isEmpty() ? "id " + t.id() : "group " + t.group().toLowerCase(Locale.ROOT);
+			groups.computeIfAbsent(key, k -> new ArrayList<>()).add(t);
+		}
+		return List.copyOf(groups.values());
+	}
+
+	/** One tile for several trends: the group as title, then the charts with a line per trend. */
+	static String groupTile(Map<TrendTile, TrendService.Series> series, Instant now, ZoneId zone) {
+		List<TrendTile> tiles = List.copyOf(series.keySet());
+		List<String> icons = tiles.stream().map(TrendTiles::icon).distinct().toList();
+		StringBuilder html = new StringBuilder("<article class=\"group\">")
+			.append(Html.tileHead(tiles.get(0).group(), icons.size() == 1 ? icons.get(0) : "chart-line"));
+		for (List<TrendTile> chart : charts(tiles)) {
+			List<TrendChart.Entry> entries = new ArrayList<>();
+			List<String> labels = new ArrayList<>();
+			boolean past = false;
+			boolean ahead = false;
+			for (TrendTile t : chart) {
+				TrendService.Series s = series.get(t);
+				entries.add(new TrendChart.Entry(t.chart(), s));
+				html.append("<div class=\"trend s").append(entries.size()).append(chart.size() > 1 ? "\">" : " solo\">")
+					.append(chart.size() > 1 ? "<span class=\"key\"></span>" : "")
+					.append("<span class=\"name\">").append(Html.escape(t.title()))
+					.append("</span><span class=\"value\">").append(Html.escape(s.hasValues() ? big(t, s) : "–"))
+					.append("</span><small class=\"muted\">").append(Html.escape(small(t, s)))
+					.append("</small></div>");
+				if (s.hasValues()) {
+					labels.add(label(t, s));
+					past |= !t.ahead();
+					ahead |= t.ahead();
+				}
+			}
+			if (labels.isEmpty()) {
+				continue;
+			}
+			boolean mark = past && ahead;
+			html.append("<div class=\"plot").append(mark ? " with-now" : "").append("\">");
+			if (mark) {
+				double x = Math.max(4, Math.min(96, TrendChart.percent(entries, now)));
+				html.append(String.format(Locale.ROOT, "<span class=\"now\" style=\"left:%.1f%%\">now</span>", x));
+			}
+			html.append(TrendChart.svg(entries, mark ? now : null, zone, String.join("; ", labels))).append("</div>");
+		}
+		return html.append("</article>\n").toString();
+	}
+
+	/**
+	 * Which trends of a group share a chart: those with the same unit. Sums and bars also need the
+	 * same interval, because millimetres per hour and per day do not compare.
+	 */
+	private static List<List<TrendTile>> charts(List<TrendTile> tiles) {
+		Map<String, List<TrendTile>> open = new LinkedHashMap<>();
+		List<List<TrendTile>> charts = new ArrayList<>();
+		for (TrendTile t : tiles) {
+			boolean perInterval = t.aggregate().summed() || t.chart() == TrendTile.Chart.BAR;
+			String key = t.unit().isEmpty() ? "id " + t.id()
+					: "unit " + t.unit() + " " + t.aggregate().summed() + (perInterval ? " " + t.intervalDuration() : "");
+			List<TrendTile> chart = open.get(key);
+			if (chart == null || chart.size() == MAX_SERIES) {
+				chart = new ArrayList<>();
+				open.put(key, chart);
+				charts.add(chart);
+			}
+			chart.add(t);
+		}
+		return charts;
+	}
+
+	private static String big(TrendTile t, TrendService.Series s) {
+		return s.big() == null ? "–" : number(s.big(), t.decimals()) + unit(t);
+	}
+
+	private static String small(TrendTile t, TrendService.Series s) {
+		if (!s.hasValues()) {
+			return (s.problem() != null ? s.problem() : "No values") + " · " + t.rangeText();
+		}
+		return (t.aggregate().summed() ? "total " : "") + t.rangeText() + " · " + minMax(t, s);
+	}
+
+	private static String label(TrendTile t, TrendService.Series s) {
+		return t.title() + ": " + t.rangeText() + ", " + minMax(t, s);
+	}
+
+	private static String minMax(TrendTile t, TrendService.Series s) {
+		String max = "max " + number(s.max(), t.decimals()) + unit(t);
+		if (!t.aggregate().summed()) {
+			return "min " + number(s.min(), t.decimals()) + " · " + max;
+		}
+		return max + switch (t.interval()) {
 			case "1h" -> "/h";
 			case "1d" -> "/d";
 			default -> " per " + t.interval();
 		};
-		String range = t.aggregate().summed() ? "max " + number(s.max(), t.decimals()) + unit + per : "min " + number(s.min(), t.decimals()) + " · max " + number(s.max(), t.decimals()) + unit;
-		String small = (t.aggregate().summed() ? "total " : "") + t.rangeText() + " · " + range;
-		html.append("<span class=\"big\">")
-			.append(Html.escape(big))
-			.append("</span><small class=\"muted\">")
-			.append(Html.escape(small))
-			.append("</small>");
-		String label = t.title() + ": " + t.rangeText() + ", " + range;
-		html.append(TrendChart.svg(t.chart(), s, zone, label));
-		return html.append("</article>\n").toString();
+	}
+
+	private static String unit(TrendTile t) {
+		return t.unit().isEmpty() ? "" : " " + t.unit();
 	}
 
 	/** Icon by unit: thermometer for temperatures, rain for millimetres, drops for percent, else a chart. */
