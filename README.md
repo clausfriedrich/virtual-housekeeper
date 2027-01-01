@@ -28,6 +28,8 @@ The user guide is in [docs/en](docs/en/index.md) and in the admin interface unde
 | `get_mail_attachments` | The attachments of one mail, limited in number and size |
 | `list_birthdays_and_anniversaries` | Birthdays and anniversaries of the contacts for a period of up to 12 months: name, day, label, and year and age if known; nothing else of the contacts. Only with `CONTACTS_DATES=true` |
 | `get_climate_status` | The air conditioners as Sensibo reports them: on or off, mode, target temperature, room temperature and humidity; switches nothing. Only with `SENSIBO_API_KEY` |
+| `list_speakers`, `list_radio_stations` | The Sonos speakers with state, volume, group and what plays; the radio stations and the limits |
+| `start_radio`, `stop_radio` | Plays a station on a speaker for some minutes, or stops what the housekeeper plays. Only on speakers released for the AI, within quiet hours, highest volume and longest time |
 | `search_news` | News items from the archive, newest first, without the article text; filters: period, source, section, top news, words (full-text search), number of items |
 | `get_news_article` | One news item with the text of the article and the status of the text |
 | `list_news_feeds` | The configured feeds with last successful fetch, last error and number of stored items; article texts per source, size of the database, last cleanup |
@@ -442,8 +444,11 @@ device. Versions before 0.22 cannot read a `triggers.json` with a trigger that h
 Plays internet radio on Sonos speakers over their local UPnP interface (SOAP over HTTP on port 1400), with the
 HTTP client of the JDK. Speakers are addressed by fixed IP addresses, because discovery by multicast usually does
 not work from a container in a bridge network. Speakers, stations, quiet hours and limits are edited on `/radio` and
-stored in `DATA_DIR/radio.json`. So far the admin can listen to a station for 30 seconds; triggers and MCP tools
-do not use the radio yet.
+stored in `DATA_DIR/radio.json`. The admin can listen to a station for 30 seconds, triggers play radio during the
+presence simulation, and the AI can start and stop it on released speakers.
+
+A trigger with radio draws its speaker, station, times and whether it plays that day from a seed in
+`DATA_DIR/radio-seed.json`, its window and the date, so that a restart does not draw the day anew.
 
 What plays is written to `DATA_DIR/radio-runs.json` before the first command, with the volumes and the source
 before, so that it is stopped after a restart too. The speaker also gets a sleep timer of its own. Commands go to
@@ -475,7 +480,8 @@ If the database cannot be opened, the housekeeper logs an error and runs without
 
 A trigger is a time window in which a variable gets a value: at the start it is set to the value,
 at the end to the end value. The housekeeper sets variables, and the CCU programs switch the
-devices. Instead or in addition a trigger can switch an [air conditioner](#air-conditioners-sensibo).
+devices. Instead or in addition a trigger can switch an [air conditioner](#air-conditioners-sensibo) or play
+[radio](#radio).
 
 - **Start and end:** each a clock time, sunrise or sunset, with an offset and a random scatter of
   up to ± the given minutes. If the end lies before the start, the window ends on the next day.

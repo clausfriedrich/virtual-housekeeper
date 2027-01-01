@@ -99,7 +99,7 @@ public final class TriggerRepository {
 				trigger.onlyDuringSimulation(), trigger.weekdays(), d == null ? null : d.key(), value, endValue, trigger.start(),
 				trigger.end(), trigger.pauses(), checkConditions(trigger.conditions()), trigger.calendar(),
 				trigger.onOverview(), trigger.symbol(), trigger.temperatureDuration(), trigger.notifyPhone(),
-				trigger.climate());
+				trigger.climate(), trigger.radio());
 	}
 
 	private VariableDefinition target(String key) {

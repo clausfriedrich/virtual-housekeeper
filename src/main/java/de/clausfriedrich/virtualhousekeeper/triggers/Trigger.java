@@ -39,12 +39,14 @@ import java.util.stream.Collectors;
  *                             only for calendar triggers; {@code null} for the normal duration
  * @param notifyPhone          reports to the phone when the trigger starts, does not start or stops early
  * @param climate              the air conditioner it switches, {@code null} for none
+ * @param radio                the radio it plays, {@code null} for none; such a trigger always switches
+ *                             only during the simulation
  */
 public record Trigger(String id, String name, boolean active, boolean aiMayEdit, boolean onlyDuringSimulation,
 		Set<DayOfWeek> weekdays, String variable, String value, String endValue, TimePoint start, TimePoint end,
 		Pauses pauses, List<Condition> conditions, boolean calendar, boolean onOverview,
 		CalendarSymbol symbol, TemperatureDuration temperatureDuration, boolean notifyPhone,
-		ClimateTarget climate) {
+		ClimateTarget climate, RadioTarget radio) {
 
 	private static final Pattern ID = Pattern.compile("[a-z0-9]+(-[a-z0-9]+)*");
 
@@ -71,7 +73,7 @@ public record Trigger(String id, String name, boolean active, boolean aiMayEdit,
 		}
 		weekdays = Set.copyOf(EnumSet.copyOf(weekdays));
 		if (variable == null || variable.isBlank()) {
-			if (climate == null) {
+			if (climate == null && radio == null) {
 				throw new IllegalArgumentException("A target variable is required.");
 			}
 			variable = null;
@@ -85,12 +87,30 @@ public record Trigger(String id, String name, boolean active, boolean aiMayEdit,
 		if (climate != null && pauses != null) {
 			throw new IllegalArgumentException("Random pauses are not possible with an air conditioner.");
 		}
+		if (radio != null) {
+			if (climate != null) {
+				throw new IllegalArgumentException("One trigger cannot switch an air conditioner and play radio.");
+			}
+			if (pauses != null) {
+				throw new IllegalArgumentException("Random pauses are not possible with radio.");
+			}
+			onlyDuringSimulation = true;
+		}
 		Objects.requireNonNull(start, "start");
 		Objects.requireNonNull(end, "end");
 		if (start.duration()) {
 			throw new IllegalArgumentException("Only the end can be a duration.");
 		}
 		conditions = conditions == null ? List.of() : List.copyOf(conditions);
+	}
+
+	/** A trigger that plays no radio. */
+	public Trigger(String id, String name, boolean active, boolean aiMayEdit, boolean onlyDuringSimulation,
+			Set<DayOfWeek> weekdays, String variable, String value, String endValue, TimePoint start, TimePoint end,
+			Pauses pauses, List<Condition> conditions, boolean calendar, boolean onOverview, CalendarSymbol symbol,
+			TemperatureDuration temperatureDuration, boolean notifyPhone, ClimateTarget climate) {
+		this(id, name, active, aiMayEdit, onlyDuringSimulation, weekdays, variable, value, endValue, start, end, pauses,
+				conditions, calendar, onOverview, symbol, temperatureDuration, notifyPhone, climate, null);
 	}
 
 	/** A trigger that switches no air conditioner. */
@@ -147,13 +167,14 @@ public record Trigger(String id, String name, boolean active, boolean aiMayEdit,
 	public Trigger withTimes(TimePoint newStart, TimePoint newEnd, Set<DayOfWeek> newWeekdays) {
 		return new Trigger(id, name, active, aiMayEdit, onlyDuringSimulation, newWeekdays, variable, value, endValue,
 				newStart, newEnd, pauses, conditions, calendar, onOverview, symbol, temperatureDuration, notifyPhone,
-				climate);
+				climate, radio);
 	}
 
 	/** The same trigger switched active or inactive. */
 	public Trigger withActive(boolean newActive) {
 		return new Trigger(id, name, newActive, aiMayEdit, onlyDuringSimulation, weekdays, variable, value, endValue,
-				start, end, pauses, conditions, calendar, onOverview, symbol, temperatureDuration, notifyPhone, climate);
+				start, end, pauses, conditions, calendar, onOverview, symbol, temperatureDuration, notifyPhone, climate,
+				radio);
 	}
 
 	/** The title of its calendar entries, e.g. {@code 💧 BEW Kreis 1} or {@code TR: BEW Kreis 1}. */

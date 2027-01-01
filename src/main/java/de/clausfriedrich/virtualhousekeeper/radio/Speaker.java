@@ -11,8 +11,9 @@ import java.util.regex.Pattern;
  * @param room    name shown to the admin
  * @param address fixed IPv4 address in the home network
  * @param volume  volume at which the housekeeper plays, 0 to 100
+ * @param aiMayControl whether the AI may start and stop radio on it over MCP
  */
-public record Speaker(String id, String room, String address, int volume) {
+public record Speaker(String id, String room, String address, int volume, boolean aiMayControl) {
 
 	public static final int MAX_NAME = 60;
 
@@ -33,6 +34,11 @@ public record Speaker(String id, String room, String address, int volume) {
 		if (volume < 1 || volume > 100) {
 			throw new IllegalArgumentException("The volume must be 1 to 100.");
 		}
+	}
+
+	/** A speaker the AI may not control. */
+	public Speaker(String id, String room, String address, int volume) {
+		this(id, room, address, volume, false);
 	}
 
 	/** Whether the text is an IPv4 address of a private network (or this machine); no name is looked up. */

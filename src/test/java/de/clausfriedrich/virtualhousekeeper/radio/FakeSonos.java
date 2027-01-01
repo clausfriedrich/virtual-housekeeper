@@ -19,7 +19,8 @@ import de.clausfriedrich.virtualhousekeeper.events.EventLog;
 
 /**
  * Imitates Sonos speakers: every speaker is an HTTP server on its own loopback address, all on the same
- * port, and answers the SOAP calls the housekeeper uses. All speakers are in one group.
+ * port, and answers the SOAP calls the housekeeper uses. All speakers are in one group, unless
+ * {@link #grouped} is off.
  */
 public final class FakeSonos implements AutoCloseable {
 
@@ -75,6 +76,9 @@ public final class FakeSonos implements AutoCloseable {
 	}
 
 	public final List<Box> boxes = new ArrayList<>();
+
+	/** Off: every speaker is on its own. */
+	public volatile boolean grouped = true;
 
 	private int port;
 
@@ -144,7 +148,7 @@ public final class FakeSonos implements AutoCloseable {
 		}
 		String values = switch (action) {
 			case "GetZoneGroupState" -> value("ZoneGroupState", topology());
-			case "GetTransportInfo" -> value("CurrentTransportState", box == boxes.getFirst() ? box.state : "PLAYING");
+			case "GetTransportInfo" -> value("CurrentTransportState", !grouped || box == boxes.getFirst() ? box.state : "PLAYING");
 			case "GetMediaInfo" -> value("CurrentURI", box.uri) + value("CurrentURIMetaData", box.metadata);
 			case "GetPositionInfo" -> value("Track", box.track);
 			case "GetVolume" -> value("CurrentVolume", Integer.toString(box.volume));
@@ -175,14 +179,19 @@ public final class FakeSonos implements AutoCloseable {
 	}
 
 	private String topology() {
-		StringBuilder xml = new StringBuilder("<ZoneGroupState><ZoneGroups><ZoneGroup Coordinator=\"")
-			.append(boxes.getFirst().id()).append("\" ID=\"g\">");
+		StringBuilder xml = new StringBuilder("<ZoneGroupState><ZoneGroups>");
 		for (Box b : boxes) {
+			if (!grouped || b == boxes.getFirst()) {
+				xml.append("<ZoneGroup Coordinator=\"").append(b.id()).append("\" ID=\"g\">");
+			}
 			xml.append("<ZoneGroupMember UUID=\"").append(b.id()).append("\" ZoneName=\"").append(escape(b.room))
 				.append("\" Location=\"http://").append(b.address).append(':').append(port)
 				.append("/xml/device_description.xml\" ").append(b.extra).append("/>");
+			if (!grouped || b == boxes.getLast()) {
+				xml.append("</ZoneGroup>");
+			}
 		}
-		return xml.append("</ZoneGroup></ZoneGroups></ZoneGroupState>").toString();
+		return xml.append("</ZoneGroups></ZoneGroupState>").toString();
 	}
 
 	private static String argument(String body, String name) {

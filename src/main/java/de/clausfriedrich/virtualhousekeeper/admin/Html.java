@@ -50,8 +50,8 @@ final class Html {
 			.segments label:has(:checked){background:var(--pico-primary-background);color:var(--pico-primary-inverse);font-weight:600}
 			.segments label:has([type=checkbox]:checked)::before{content:"✓ "}
 			.segments label:has(:focus-visible){outline:2px solid var(--pico-primary);outline-offset:2px}
-			form:has([name=targetCcu]:not(:checked)) .target-ccu,form:has([name=targetSensibo]:not(:checked)) .target-sensibo,form:has([name=acEnd][value=off]:checked) .run-on{display:none}
-			form:not(:has([name=targetSensibo])) .target-sensibo{display:none}
+			form:has([name=targetCcu]:not(:checked)) .target-ccu,form:has([name=targetSensibo]:not(:checked)) .target-sensibo,form:has([name=targetSonos]:not(:checked)) .target-sonos,form:has([name=acEnd][value=off]:checked) .run-on{display:none}
+			form:not(:has([name=targetSensibo])) .target-sensibo,form:not(:has([name=targetSonos])) .target-sonos{display:none}
 			td input,td select{margin-bottom:0;padding:.25rem .5rem;min-width:4rem;height:auto}
 			/* Pico's arrow is a data: image, which the Content-Security-Policy blocks: draw it with gradients. */
 			select:not([multiple],[size]){background-image:linear-gradient(45deg,transparent 50%,currentColor 50%),linear-gradient(-45deg,transparent 50%,currentColor 50%);background-position:right 1rem center,right .65rem center;background-size:.35rem .35rem;background-repeat:no-repeat}

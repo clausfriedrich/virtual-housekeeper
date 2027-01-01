@@ -8,10 +8,13 @@ import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.EnumSet;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -22,11 +25,15 @@ import org.slf4j.LoggerFactory;
 import de.clausfriedrich.virtualhousekeeper.VirtualHousekeeperServer.Housekeeper;
 import de.clausfriedrich.virtualhousekeeper.climate.AirConditioner;
 import de.clausfriedrich.virtualhousekeeper.climate.SensiboDevice;
+import de.clausfriedrich.virtualhousekeeper.radio.RadioConfig;
+import de.clausfriedrich.virtualhousekeeper.radio.Speaker;
+import de.clausfriedrich.virtualhousekeeper.radio.Station;
 import de.clausfriedrich.virtualhousekeeper.trends.TrendService;
 import de.clausfriedrich.virtualhousekeeper.triggers.CalendarSymbol;
 import de.clausfriedrich.virtualhousekeeper.triggers.ClimateTarget;
 import de.clausfriedrich.virtualhousekeeper.triggers.Condition;
 import de.clausfriedrich.virtualhousekeeper.triggers.Pauses;
+import de.clausfriedrich.virtualhousekeeper.triggers.RadioTarget;
 import de.clausfriedrich.virtualhousekeeper.triggers.TemperatureDuration;
 import de.clausfriedrich.virtualhousekeeper.triggers.TimePoint;
 import de.clausfriedrich.virtualhousekeeper.triggers.Trigger;
@@ -59,18 +66,25 @@ class TriggersServlet extends HttpServlet {
 			String conditions, boolean calendar, boolean onOverview, String symbol,
 			boolean byTemperature, String tempBase, String tempPercent, String tempMin, String tempMax,
 			boolean notifyPhone, boolean ccu, boolean sensibo, String device, String mode, String fanLevel,
-			String temperature, boolean runOn, String runOnMinutes) {
+			String temperature, boolean runOn, String runOnMinutes, boolean sonos, Map<String, String> radioSpeakers,
+			Map<String, String> radioVolumes, Set<String> radioStations, String radioPercent) {
 
 		static Form empty() {
 			return new Form("", "", true, false, true, EnumSet.allOf(DayOfWeek.class), "", "true", "", "sunset",
 					"", "0", "0", "time", "22:30", "0", "60", "0", false, "20", "60", "5", "15", "", false, false, "",
-					false, "20", "5", "", "", false, true, false, "", "", "", "", false, "15");
+					false, "20", "5", "", "", false, true, false, "", "", "", "", false, "15", false, Map.of(),
+					Map.of(), Set.of(), "100");
 		}
 
 		static Form of(Trigger t) {
 			Pauses p = t.pauses();
 			TemperatureDuration d = t.temperatureDuration();
 			ClimateTarget c = t.climate();
+			RadioTarget r = t.radio();
+			Map<String, String> volumes = new LinkedHashMap<>();
+			if (r != null) {
+				r.speakers().forEach((id, volume) -> volumes.put(id, text(volume)));
+			}
 			return new Form(t.id(), t.name(), t.active(), t.aiMayEdit(), t.onlyDuringSimulation(), t.weekdays(),
 					t.variable() == null ? "" : t.variable(), t.variable() == null ? "true" : t.value(),
 					t.variable() == null ? "" : t.endValue(), kind(t.start()), time(t.start()),
@@ -87,7 +101,8 @@ class TriggersServlet extends HttpServlet {
 					c == null ? "" : c.mode(), c == null || c.fanLevel() == null ? "" : c.fanLevel(),
 					c == null || c.temperature() == null ? "" : c.temperature().toPlainString(),
 					c != null && c.runOnMinutes() > 0,
-					c == null || c.runOnMinutes() == 0 ? "15" : text(c.runOnMinutes()));
+					c == null || c.runOnMinutes() == 0 ? "15" : text(c.runOnMinutes()), r != null, volumes, volumes,
+					r == null ? Set.of() : new LinkedHashSet<>(r.stations()), r == null ? "100" : text(r.percent()));
 		}
 
 		static Form of(HttpServletRequest r) {
@@ -110,7 +125,20 @@ class TriggersServlet extends HttpServlet {
 					// Without the marker the form had no choice of the target: the CCU
 					r.getParameter("targets") == null || r.getParameter("targetCcu") != null,
 					r.getParameter("targetSensibo") != null, p(r, "acDevice"), p(r, "acMode"), p(r, "acFanLevel"),
-					p(r, "acTemperature"), "runOn".equals(p(r, "acEnd")), p(r, "acRunOn"));
+					p(r, "acTemperature"), "runOn".equals(p(r, "acEnd")), p(r, "acRunOn"),
+					r.getParameter("targetSonos") != null, entries(r, "radioSpeaker:"), entries(r, "radioVolume:"),
+					entries(r, "radioStation:").keySet(), p(r, "radioPercent"));
+		}
+
+		/** The fields whose name starts with the prefix, by the rest of their name. */
+		private static Map<String, String> entries(HttpServletRequest r, String prefix) {
+			Map<String, String> entries = new LinkedHashMap<>();
+			for (String name : Collections.list(r.getParameterNames())) {
+				if (name.startsWith(prefix)) {
+					entries.put(name.substring(prefix.length()), p(r, name));
+				}
+			}
+			return entries;
 		}
 
 		/**
@@ -145,7 +173,7 @@ class TriggersServlet extends HttpServlet {
 
 		/** @param devices the known air conditioners, empty if Sensibo cannot be read right now */
 		Trigger toTrigger(String newId, List<AirConditioner> devices, ClimateTarget before) {
-			if (!ccu && !sensibo) {
+			if (!ccu && !sensibo && !sonos) {
 				throw new IllegalArgumentException("Choose at least one target.");
 			}
 			return new Trigger(id.isBlank() ? newId : id, name, active, aiMayEdit, onlyDuringSimulation, weekdays,
@@ -157,7 +185,24 @@ class TriggersServlet extends HttpServlet {
 					byTemperature ? new TemperatureDuration(decimal("base temperature", tempBase),
 							decimal("percentage per degree", tempPercent), number("shortest duration", tempMin),
 							number("longest duration", tempMax)) : null, notifyPhone,
-					sensibo ? climate(devices, before) : null);
+					sensibo ? climate(devices, before) : null, sonos ? radio() : null);
+		}
+
+		private RadioTarget radio() {
+			Map<String, Integer> speakers = new LinkedHashMap<>();
+			for (String id : radioSpeakers.keySet()) {
+				speakers.put(id, whole("volume of a speaker", radioVolumes.getOrDefault(id, "")));
+			}
+			return new RadioTarget(speakers, List.copyOf(radioStations), whole("probability", radioPercent));
+		}
+
+		private static int whole(String what, String text) {
+			try {
+				return Integer.parseInt(text.strip());
+			}
+			catch (NumberFormatException e) {
+				throw new IllegalArgumentException("The " + what + " must be a whole number.");
+			}
 		}
 
 		/** The settings, checked against what the device offers, as far as Sensibo says it. */
@@ -372,7 +417,7 @@ class TriggersServlet extends HttpServlet {
 				%s</table>""".formatted(rows);
 	}
 
-	private static String targets(Trigger t) {
+	private String targets(Trigger t) {
 		List<String> parts = new ArrayList<>();
 		if (t.variable() != null) {
 			parts.add(Html.escape(t.variable()));
@@ -380,6 +425,10 @@ class TriggersServlet extends HttpServlet {
 		if (t.climate() != null) {
 			parts.add(Html.escape(t.climate().room() + ": " + t.climate().describeSettings() + "; at the end "
 					+ t.climate().describeEnd()));
+		}
+		if (t.radio() != null) {
+			parts.add(housekeeper.radio() == null ? "radio (not available)"
+					: Html.escape(housekeeper.radio().describe(t.radio(), t.calendar())));
 		}
 		return String.join("<br>", parts);
 	}
@@ -413,6 +462,10 @@ class TriggersServlet extends HttpServlet {
 		for (TriggerScheduler.Problem p : s.problems()) {
 			sb.append(Html.message("error", p.triggerName() + ", " + p.date() + ": " + p.message()));
 		}
+		if (!s.resting().isEmpty()) {
+			sb.append("<p class=\"muted\">No radio today, by the probability: ")
+				.append(Html.escape(String.join(", ", s.resting()))).append("</p>\n");
+		}
 		StringBuilder rows = new StringBuilder();
 		ZoneId zone = housekeeper.zone();
 		for (TriggerScheduler.PlannedAction a : s.plan()) {
@@ -425,7 +478,8 @@ class TriggersServlet extends HttpServlet {
 				<table>
 				<tr><th>Time</th><th>Trigger</th><th>Action</th><th>Sets</th><th>State</th></tr>
 				%s</table>
-				<p class="muted">Random times are drawn anew every day and after every change of a trigger.</p>"""
+				<p class="muted">Random times are drawn anew every day and after every change of a trigger; \
+				those of a trigger with radio only every day.</p>"""
 			.formatted(rows));
 		return sb.toString();
 	}
@@ -501,7 +555,7 @@ class TriggersServlet extends HttpServlet {
 				<label>End value<input name="endValue" value="%s" placeholder="boolean: opposite of the value">\
 				</label>
 				</div>
-				<p class="muted target-sensibo">With both targets the variable follows the air conditioner: it gets the \
+				<p class="muted target-sensibo">With the air conditioner the variable follows the air conditioner: it gets the \
 				value once Sensibo has switched the device on, and the end value when the run-on starts or the device is \
 				off, also if it was switched off by hand.</p></fieldset>
 				%s
@@ -543,7 +597,7 @@ class TriggersServlet extends HttpServlet {
 				Html.escape(f.id()), Html.escape(f.name()), Html.checked(f.active()),
 				Html.checked(f.onlyDuringSimulation()), Html.checked(f.calendar()), symbolOptions(f.symbol()), Html.checked(f.onOverview()),
 				Html.checked(f.notifyPhone()), Html.checked(f.aiMayEdit()), days,
-				climateFields(f), variables,
+				targetChoice(f) + climateFields(f) + radioFields(f), variables,
 				Html.escape(f.value()), Html.escape(f.endValue()),
 				timeFields("start", "Start", f.startKind(), f.startTime(), f.startOffset(), null, f.startRandom()),
 				timeFields("end", "End", f.endKind(), f.endTime(), f.endOffset(), f.endDuration(), f.endRandom()),
@@ -557,7 +611,71 @@ class TriggersServlet extends HttpServlet {
 		return f.sensibo() || housekeeper.climate() != null && housekeeper.climate().status().configured();
 	}
 
-	/** The choice of the targets and the settings of the air conditioner; nothing without Sensibo. */
+	private boolean sonosShown(Form f) {
+		return f.sonos() || housekeeper.radio() != null && !housekeeper.radio().config().speakers().isEmpty();
+	}
+
+	/** The choice of the targets; nothing if there is only the CCU. */
+	private String targetChoice(Form f) {
+		if (!sensiboShown(f) && !sonosShown(f)) {
+			return "";
+		}
+		return """
+				<input type="hidden" name="targets" value="1">
+				<fieldset><legend>Targets (one, or the CCU together with one of the others)</legend><div class="segments">
+				<label><input type="checkbox" name="targetCcu"%s>CCU</label>
+				%s%s</div></fieldset>
+				""".formatted(Html.checked(f.ccu()),
+				!sensiboShown(f) ? "" : "<label><input type=\"checkbox\" name=\"targetSensibo\"" + Html.checked(f.sensibo())
+						+ ">Sensibo</label>\n",
+				!sonosShown(f) ? "" : "<label><input type=\"checkbox\" name=\"targetSonos\"" + Html.checked(f.sonos())
+						+ ">Sonos</label>\n");
+	}
+
+	/** Speakers, stations and probability; nothing without speakers. */
+	private String radioFields(Form f) {
+		if (!sonosShown(f)) {
+			return "";
+		}
+		if (housekeeper.radio() == null) {
+			return "<fieldset class=\"target-sonos\"><legend>Radio</legend><p class=\"warning\">The radio is not available."
+					+ "</p></fieldset>\n";
+		}
+		RadioConfig c = housekeeper.radio().config();
+		StringBuilder speakers = new StringBuilder();
+		for (Speaker s : c.speakers()) {
+			String id = Html.escape(s.id());
+			speakers.append("<div class=\"row\"><label class=\"check\"><input type=\"checkbox\" name=\"radioSpeaker:")
+				.append(id).append('"').append(Html.checked(f.radioSpeakers().containsKey(s.id()))).append("> ")
+				.append(Html.escape(s.room())).append("</label><label>Volume<input name=\"radioVolume:").append(id)
+				.append("\" value=\"")
+				.append(Html.escape(f.radioVolumes().getOrDefault(s.id(), Integer.toString(s.volume()))))
+				.append("\" inputmode=\"numeric\"></label></div>\n");
+		}
+		StringBuilder stations = new StringBuilder();
+		for (Station s : c.stations()) {
+			stations.append("<label class=\"check\"><input type=\"checkbox\" name=\"radioStation:").append(Html.escape(s.id()))
+				.append('"').append(Html.checked(f.radioStations().contains(s.id()))).append("> ")
+				.append(Html.escape(s.name())).append(s.active() ? "" : " (off)").append("</label>\n");
+		}
+		return """
+				<fieldset class="target-sonos"><legend>Radio: speakers, one is drawn for each window</legend>
+				%s</fieldset>
+				<fieldset class="target-sonos"><legend>Radio: stations, one is drawn for each window</legend>
+				%s</fieldset>
+				<fieldset class="target-sonos"><legend>Radio: how often</legend>
+				<label>Plays on this share of its days (%%)<input name="radioPercent" value="%s" inputmode="numeric"></label>
+				<p class="muted">A calendar trigger plays at every entry. Radio plays only during the presence simulation, \
+				even if that is not ticked above, and never in the quiet hours, louder than volume %d or longer than %d \
+				minutes (see Radio). If something else plays on the drawn speaker, the window is skipped; if the speaker \
+				is not reachable, another one is taken. Random pauses are not possible. With the CCU as a second target \
+				the variable has its value while the radio plays.</p></fieldset>
+				""".formatted(speakers, stations.isEmpty()
+				? "<p class=\"warning\">There are no stations yet, add them on the page Radio.</p>\n" : stations,
+				Html.escape(f.radioPercent()), c.maxVolume(), c.maxMinutes());
+	}
+
+	/** The settings of the air conditioner; nothing without Sensibo. */
 	private String climateFields(Form f) {
 		if (!sensiboShown(f)) {
 			return "";
@@ -588,11 +706,6 @@ class TriggersServlet extends HttpServlet {
 		addIfMissing(modes, f.mode());
 		addIfMissing(fanLevels, f.fanLevel());
 		return """
-				<input type="hidden" name="targets" value="1">
-				<fieldset><legend>Targets (one or both)</legend><div class="segments">
-				<label><input type="checkbox" name="targetCcu"%s>CCU</label>
-				<label><input type="checkbox" name="targetSensibo"%s>Sensibo</label>
-				</div></fieldset>
 				<fieldset class="target-sensibo"><legend>Air conditioner</legend>
 				%s<div class="row">
 				<label>Device<select name="acDevice">%s</select></label>
@@ -601,8 +714,7 @@ class TriggersServlet extends HttpServlet {
 				<label>Target temperature (°C)<input name="acTemperature" value="%s" inputmode="decimal"></label>
 				</div>
 				%s</fieldset>
-				""".formatted(Html.checked(f.ccu()), Html.checked(f.sensibo()),
-				devices.isEmpty() ? "<p class=\"warning\">Sensibo is not readable right now.</p>\n" : "", options,
+				""".formatted(devices.isEmpty() ? "<p class=\"warning\">Sensibo is not readable right now.</p>\n" : "", options,
 				options(modes, f.mode()), options(fanLevels, f.fanLevel()), Html.escape(f.temperature()),
 				offers.isEmpty() ? "" : """
 						<details><summary>▸ What your devices offer</summary><div class="scroll"><table>\

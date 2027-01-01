@@ -72,25 +72,30 @@ public final class TriggerScheduler implements AutoCloseable {
 	/**
 	 * A planned switching action of a window.
 	 *
-	 * @param variable {@code null} if the trigger switches only an air conditioner
-	 * @param device   what happens to the air conditioner, {@code null} without one
+	 * @param variable {@code null} if the trigger switches only a device
+	 * @param device   what happens to the air conditioner or the speaker, {@code null} without one
+	 * @param radio    whether the device is a speaker
 	 */
 	public record PlannedAction(Instant time, String triggerId, String triggerName, String variable, String value,
-			String kind, boolean done, String device) {
+			String kind, boolean done, String device, boolean radio) {
 	}
 
 	/** An action that was carried out or skipped. */
 	public record ExecutedAction(Instant time, String triggerId, String triggerName, String variable, String value,
-			String kind, String result, String device) {
+			String kind, String result, String device, boolean radio) {
 	}
 
 	/** A trigger that could not be planned for a day, with the reason. */
 	public record Problem(String triggerId, String triggerName, LocalDate date, String message) {
 	}
 
-	/** Snapshot for the admin page and the MCP tools. */
+	/**
+	 * Snapshot for the admin page and the MCP tools.
+	 *
+	 * @param resting names of the triggers with radio that do not play today, by their probability
+	 */
 	public record Status(boolean simulationRunning, List<PlannedAction> plan, List<ExecutedAction> history,
-			List<Problem> problems) {
+			List<Problem> problems, List<String> resting) {
 	}
 
 	/** A planned window with the index of its next action still to come. */
@@ -118,14 +123,18 @@ public final class TriggerScheduler implements AutoCloseable {
 		/** Whether the end is noted in the calendar entry. */
 		boolean endNoted;
 
-		PlannedWindow(DayPlanner.Window window, CalendarSlots.Slot slot) {
+		/** Speakers and stations in the order drawn for this window, {@code null} without radio. */
+		final RadioTarget radio;
+
+		PlannedWindow(DayPlanner.Window window, CalendarSlots.Slot slot, RadioTarget radio) {
 			this.window = window;
 			this.slot = slot;
+			this.radio = radio;
 		}
 
 		/** How the window appears in the hold rule; the same after a change of the entry's times. */
 		String holder() {
-			return "trigger " + trigger().id() + (slot == null ? "" : " (" + slot.uid() + ")");
+			return TriggerScheduler.holder(trigger(), slot);
 		}
 
 		Trigger trigger() {
@@ -172,6 +181,9 @@ public final class TriggerScheduler implements AutoCloseable {
 	/** {@code null} if Sensibo is not configured. */
 	private ClimateSwitch climateSwitch;
 
+	/** {@code null} if the radio is not available. */
+	private RadioSwitch radioSwitch;
+
 	/** The first tick after the start, which brings windows that are already running to their state. */
 	private boolean resuming;
 
@@ -183,6 +195,9 @@ public final class TriggerScheduler implements AutoCloseable {
 	private final Map<LocalDate, List<PlannedWindow>> windows = new LinkedHashMap<>();
 
 	private final Map<LocalDate, List<Problem>> problems = new LinkedHashMap<>();
+
+	/** Triggers with radio whose draw says that they do not play that day. */
+	private final Map<LocalDate, List<Trigger>> resting = new LinkedHashMap<>();
 
 	/**
 	 * The keys of the calendar entries that were switched on, with the day of their window: a window
@@ -258,6 +273,12 @@ public final class TriggerScheduler implements AutoCloseable {
 		climate.addListener(this::climateEvent);
 	}
 
+	/** Connects the radio; call before {@link #start()}. Without, triggers cannot play it. */
+	public synchronized void useRadio(RadioSwitch radio) {
+		this.radioSwitch = radio;
+		radio.addListener(this::radioEvent);
+	}
+
 	/** Plans yesterday and today, brings running windows to their state and starts the clock tick. */
 	public synchronized void start() {
 		resuming = true;
@@ -299,6 +320,7 @@ public final class TriggerScheduler implements AutoCloseable {
 		LocalDate today = LocalDate.ofInstant(now, zone);
 		windows.keySet().removeIf(date -> date.isBefore(today.minusDays(1)));
 		problems.keySet().removeIf(date -> date.isBefore(today.minusDays(1)));
+		resting.keySet().removeIf(date -> date.isBefore(today.minusDays(1)));
 		ranSlots.values().removeIf(date -> date.isBefore(today.minusDays(1)));
 		for (LocalDate date : List.of(today.minusDays(1), today)) {
 			if (!windows.containsKey(date)) {
@@ -354,7 +376,7 @@ public final class TriggerScheduler implements AutoCloseable {
 					DayPlanner.Action a = actions.get(i);
 					// Today's actions, and those of yesterday's windows that reach into today
 					if (!LocalDate.ofInstant(a.time(), zone).isBefore(today)) {
-						plan.add(planned(w.trigger(), a, i < w.next));
+						plan.add(planned(w, a, i < w.next));
 						runOnEnd(w.trigger(), a, now).ifPresent(plan::add);
 					}
 				}
@@ -363,7 +385,8 @@ public final class TriggerScheduler implements AutoCloseable {
 		plan.sort(Comparator.comparing(PlannedAction::time));
 		List<Problem> allProblems = new ArrayList<>();
 		problems.values().forEach(allProblems::addAll);
-		return new Status(simulationRunning, plan, List.copyOf(history), allProblems);
+		return new Status(simulationRunning, plan, List.copyOf(history), allProblems,
+				resting.getOrDefault(today, List.of()).stream().map(Trigger::name).toList());
 	}
 
 	/** Plans one trigger anew after it was created, changed or deleted. */
@@ -385,6 +408,7 @@ public final class TriggerScheduler implements AutoCloseable {
 				}
 			}
 			problems.get(entry.getKey()).removeIf(p -> p.triggerId().equals(id));
+			resting.get(entry.getKey()).removeIf(t -> t.id().equals(id));
 			if (changed.isPresent()) {
 				plan(changed.get(), entry.getKey(), now);
 			}
@@ -394,6 +418,7 @@ public final class TriggerScheduler implements AutoCloseable {
 	private void planDay(LocalDate date, Instant now) {
 		windows.put(date, new ArrayList<>());
 		problems.put(date, new ArrayList<>());
+		resting.put(date, new ArrayList<>());
 		for (Trigger trigger : triggers.list()) {
 			plan(trigger, date, now);
 		}
@@ -500,7 +525,7 @@ public final class TriggerScheduler implements AutoCloseable {
 			planWindow(changed, date, slot, now);
 			return;
 		}
-		Optional<DayPlanner.Window> fresh = draw(changed, date);
+		Optional<DayPlanner.Window> fresh = draw(changed, slot, date);
 		if (fresh.isEmpty() || fresh.get().start().isAfter(now) || !fresh.get().end().isAfter(now)) {
 			switchOff(old, "end (calendar entry changed)", "Kalendertermin geändert", now);
 			if (!slot.end().isAfter(now)) {
@@ -519,7 +544,7 @@ public final class TriggerScheduler implements AutoCloseable {
 		}
 		actions.add(new DayPlanner.Action(end, DayPlanner.Kind.END));
 		PlannedWindow w = new PlannedWindow(
-				new DayPlanner.Window(changed, date, old.window.start(), end, List.copyOf(actions)), slot);
+				new DayPlanner.Window(changed, date, old.window.start(), end, List.copyOf(actions)), slot, old.radio);
 		w.next = Math.min(old.next, actions.size() - 1);
 		w.aborted = old.aborted;
 		w.lastWrite = old.lastWrite;
@@ -530,6 +555,9 @@ public final class TriggerScheduler implements AutoCloseable {
 		w.startNoted = old.startNoted;
 		w.endNoted = old.endNoted;
 		windows.get(date).add(w);
+		if (w.radio != null && w.started && w.aborted == null && !w.endNoted && allowed(changed) && radioSwitch != null) {
+			radioSwitch.start(radioRun(w));
+		}
 		log.info("Calendar entry of trigger '{}' changed: the running window now ends at {}", trigger.id(), end);
 	}
 
@@ -547,7 +575,7 @@ public final class TriggerScheduler implements AutoCloseable {
 
 	/** Plans the window of a trigger on a day and brings it to its current state. */
 	private void planWindow(Trigger trigger, LocalDate date, CalendarSlots.Slot slot, Instant now) {
-		draw(trigger, date)
+		draw(trigger, slot, date)
 			// Drawn anew (e.g. after a restart), the random scatter must not play a finished entry again.
 			.filter(window -> slot == null || !done(slot, now) || !window.end().isAfter(now))
 			.ifPresent(window -> add(window, slot, now));
@@ -559,14 +587,20 @@ public final class TriggerScheduler implements AutoCloseable {
 	}
 
 	/** The window of a trigger on a day; a reason why there is none is noted as a problem. */
-	private Optional<DayPlanner.Window> draw(Trigger trigger, LocalDate date) {
+	private Optional<DayPlanner.Window> draw(Trigger trigger, CalendarSlots.Slot slot, LocalDate date) {
 		String blocked = Variables.blockedTarget(trigger.variable());
 		if (blocked != null && trigger.active()) {
 			problems.get(date).add(new Problem(trigger.id(), trigger.name(), date, blocked));
 			log.warn("Trigger '{}' is not carried out: {}", trigger.id(), blocked);
 			return Optional.empty();
 		}
-		Optional<DayPlanner.Result> result = planner.plan(trigger, date, random);
+		RandomGenerator numbers = random;
+		boolean rests = false;
+		if (trigger.radio() != null) {
+			numbers = radioRandom(trigger, slot, date, "times");
+			rests = numbers.nextInt(100) >= trigger.radio().percent() && !trigger.calendar();
+		}
+		Optional<DayPlanner.Result> result = planner.plan(trigger, date, numbers);
 		if (result.isEmpty()) {
 			return Optional.empty();
 		}
@@ -576,13 +610,31 @@ public final class TriggerScheduler implements AutoCloseable {
 			log.warn("Trigger '{}' cannot be planned for {}: {}", trigger.id(), date, message);
 			return Optional.empty();
 		}
+		if (rests) {
+			resting.get(date).add(trigger);
+			log.info("Trigger '{}' does not play on {}: by its probability", trigger.id(), date);
+			return Optional.empty();
+		}
 		return result.get().window();
+	}
+
+	private static String holder(Trigger trigger, CalendarSlots.Slot slot) {
+		return "trigger " + trigger.id() + (slot == null ? "" : " (" + slot.uid() + ")");
+	}
+
+	/**
+	 * The random numbers of a window with radio. They stay the same after a restart, otherwise a radio that
+	 * is already playing could change, or play a second time that day.
+	 */
+	private RandomGenerator radioRandom(Trigger trigger, CalendarSlots.Slot slot, LocalDate date, String use) {
+		return radioSwitch == null ? random : radioSwitch.random(holder(trigger, slot) + " " + date + " " + use);
 	}
 
 	/** Adds a planned window and brings it to its current state. */
 	private void add(DayPlanner.Window window, CalendarSlots.Slot slot, Instant now) {
 		LocalDate date = window.date();
-		PlannedWindow w = new PlannedWindow(window, slot);
+		PlannedWindow w = new PlannedWindow(window, slot, window.trigger().radio() == null ? null
+				: window.trigger().radio().shuffled(radioRandom(window.trigger(), slot, date, "choice")));
 		List<DayPlanner.Action> actions = w.window.actions();
 		while (w.next < actions.size() && !actions.get(w.next).time().isAfter(now)) {
 			w.next++;
@@ -602,6 +654,9 @@ public final class TriggerScheduler implements AutoCloseable {
 		}
 		simulationRunning = running;
 		log.info("Presence simulation {}.", running ? "started" : "stopped");
+		if (!running && radioSwitch != null) {
+			radioSwitch.simulationStopped();
+		}
 		for (List<PlannedWindow> list : windows.values()) {
 			for (PlannedWindow w : list) {
 				if (!w.trigger().onlyDuringSimulation() || !w.running(now)) {
@@ -659,13 +714,14 @@ public final class TriggerScheduler implements AutoCloseable {
 			}
 		}
 		// After a restart within a window the variable still has the value: no new start to report.
-		boolean resumed = resuming && action.kind().on() && trigger.climate() == null && hasValue(trigger.variable(), trigger.value());
+		boolean device = trigger.climate() != null || trigger.radio() != null;
+		boolean resumed = resuming && action.kind().on() && !device && hasValue(trigger.variable(), trigger.value());
 		String result = set(w, action.kind().on(), kind, now);
 		if (result.equals(PENDING)) {
 			return;
 		}
 		if (action.kind().on()) {
-			started(w, result, resumed || trigger.climate() != null, now);
+			started(w, result, resumed || device, now);
 		}
 		else if (action.kind() == DayPlanner.Kind.END) {
 			noteEnd(w, now, "ended", result, null, false);
@@ -717,7 +773,7 @@ public final class TriggerScheduler implements AutoCloseable {
 		boolean failed = event.kind() == ClimateSwitch.Kind.START_FAILED
 				|| event.kind() == ClimateSwitch.Kind.END_FAILED;
 		record(new ExecutedAction(now, run.triggerId(), run.triggerName(), run.variable(), value, kind,
-				failed ? "error: " + event.detail() : event.detail(), device));
+				failed ? "error: " + event.detail() : event.detail(), device, false));
 		if (event.kind() == ClimateSwitch.Kind.END_FAILED && run.notifyPhone()) {
 			phone.send(now, run.triggerName() + ": Klimagerät lässt sich nicht ausschalten, bitte prüfen");
 		}
@@ -730,6 +786,84 @@ public final class TriggerScheduler implements AutoCloseable {
 					started(w, failed ? "error: " + event.detail() : "ok", false, now);
 				}
 			}
+		}
+	}
+
+	/** What became of a command to the radio. */
+	private synchronized void radioEvent(RadioSwitch.Event event) {
+		Instant now = clock.instant();
+		RadioSwitch.Run run = event.run();
+		RadioSwitch.Kind what = event.kind();
+		PlannedWindow w = windows.values()
+			.stream()
+			.flatMap(List::stream)
+			.filter(p -> p.holder().equals(run.holder()) && p.running(now) && p.aborted == null)
+			.findFirst()
+			.orElse(null);
+		boolean on = what == RadioSwitch.Kind.STARTED;
+		String result = switch (what) {
+			case STARTED -> "ok";
+			case SKIPPED -> "skipped: " + event.detail();
+			case END_FAILED -> "error: " + event.detail();
+			case ENDED, ENDED_EARLY -> event.detail();
+		};
+		if (run.variable() != null && what != RadioSwitch.Kind.SKIPPED) {
+			String variable = follow(run, on, now);
+			if (!variable.equals("ok")) {
+				result += "; variable " + variable;
+			}
+		}
+		record(new ExecutedAction(now, run.triggerId(), run.triggerName(), run.variable(),
+				on || what == RadioSwitch.Kind.SKIPPED ? run.value() : run.endValue(),
+				on || what == RadioSwitch.Kind.SKIPPED ? "start" : "end", result, event.device(), true));
+		if (what == RadioSwitch.Kind.END_FAILED && run.notifyPhone()) {
+			phone.send(now, run.triggerName() + ": Radio lässt sich nicht stoppen, bitte prüfen");
+		}
+		if (w == null) {
+			return;
+		}
+		switch (what) {
+			case STARTED -> {
+				w.lastWrite = run.variable() == null ? null : now;
+				started(w, "ok", false, now);
+			}
+			case SKIPPED -> {
+				w.aborted = event.detail();
+				if (!w.startNoted) {
+					w.startNoted = true;
+					note(w, now, "not started: " + event.detail(), notStarted(w));
+					report(w, now, "ausgefallen: Radio nicht gestartet, Grund im Ereignislog");
+				}
+			}
+			case ENDED_EARLY -> {
+				w.aborted = event.detail();
+				noteEndedEarly(w, now, event.detail(), "Radio beendet, Grund im Ereignislog", "ok", true);
+			}
+			case ENDED, END_FAILED -> w.lastWrite = null;
+		}
+	}
+
+	/** Keeps the variable of a run in step with the radio. */
+	private String follow(RadioSwitch.Run run, boolean on, Instant now) {
+		VariableHolds holds = registry.holds();
+		if (on) {
+			holds.hold(run.variable(), run.holder());
+		}
+		else if (!holds.release(run.variable(), run.holder())) {
+			return "still held by " + String.join(", ", holds.holders(run.variable()));
+		}
+		try {
+			if (on) {
+				registry.setAndResend(run.variable(), run.value(), ChangeSource.TRIGGER, run.triggerName());
+			}
+			else {
+				registry.set(run.variable(), run.endValue(), ChangeSource.TRIGGER, run.triggerName());
+			}
+			return "ok";
+		}
+		catch (RuntimeException e) {
+			log.warn("Trigger '{}' could not set '{}': {}", run.triggerId(), run.variable(), e.getMessage());
+			return "not set: " + e.getMessage();
 		}
 	}
 
@@ -948,6 +1082,9 @@ public final class TriggerScheduler implements AutoCloseable {
 		if (trigger.climate() != null) {
 			return switchClimate(w, on, kind, now);
 		}
+		if (trigger.radio() != null) {
+			return switchRadio(w, on, kind, now);
+		}
 		String value = on ? trigger.value() : trigger.endValue();
 		VariableHolds holds = registry.holds();
 		String holder = w.holder();
@@ -1004,13 +1141,42 @@ public final class TriggerScheduler implements AutoCloseable {
 				t.variable(), t.value(), t.endValue())) ? "ok" : PENDING;
 	}
 
+	/** Hands the window over to the radio. Whether it plays comes later as an event. */
+	private String switchRadio(PlannedWindow w, boolean on, String kind, Instant now) {
+		Trigger t = w.trigger();
+		if (radioSwitch == null) {
+			String result = "error: the radio is not available";
+			record(t, on ? t.value() : t.endValue(), kind, result, now);
+			return result;
+		}
+		if (!on) {
+			radioSwitch.end(w.holder(), kind);
+			return "ok";
+		}
+		RadioSwitch.Run run = radioRun(w);
+		if (!radioSwitch.start(run)) {
+			return PENDING;
+		}
+		if (run.variable() != null) {
+			follow(run, true, now);
+			w.lastWrite = now;
+		}
+		return "ok";
+	}
+
+	private static RadioSwitch.Run radioRun(PlannedWindow w) {
+		Trigger t = w.trigger();
+		return new RadioSwitch.Run(w.holder(), t.id(), t.name(), t.notifyPhone(), w.radio, t.variable(), t.value(),
+				t.endValue(), w.window.end());
+	}
+
 	private boolean allowed(Trigger trigger) {
 		return !trigger.onlyDuringSimulation() || simulationRunning;
 	}
 
 	private void record(Trigger trigger, String value, String kind, String result, Instant now) {
 		record(new ExecutedAction(now, trigger.id(), trigger.name(), trigger.variable(), value, kind, result,
-				trigger.climate() == null ? null : trigger.climate().room()));
+				trigger.climate() == null ? null : trigger.climate().room(), trigger.radio() != null));
 	}
 
 	private void record(ExecutedAction action) {
@@ -1026,10 +1192,17 @@ public final class TriggerScheduler implements AutoCloseable {
 			.orElse(false);
 	}
 
-	private static PlannedAction planned(Trigger trigger, DayPlanner.Action action, boolean done) {
+	private PlannedAction planned(PlannedWindow w, DayPlanner.Action action, boolean done) {
+		Trigger trigger = w.trigger();
 		return new PlannedAction(action.time(), trigger.id(), trigger.name(), trigger.variable(),
 				action.kind().on() ? trigger.value() : trigger.endValue(), action.kind().name().toLowerCase(), done,
-				device(trigger, action.kind().on()));
+				w.radio == null ? device(trigger, action.kind().on()) : device(w.radio, action.kind().on()),
+				w.radio != null);
+	}
+
+	private String device(RadioTarget radio, boolean on) {
+		return radioSwitch == null ? "radio"
+				: radioSwitch.room(radio) + ": " + (on ? radioSwitch.station(radio) : "off");
 	}
 
 	private static String device(Trigger trigger, boolean on) {
@@ -1046,7 +1219,7 @@ public final class TriggerScheduler implements AutoCloseable {
 		}
 		Instant time = action.time().plus(Duration.ofMinutes(c.runOnMinutes()));
 		return Optional.of(new PlannedAction(time, trigger.id(), trigger.name(), trigger.variable(),
-				trigger.endValue(), "run-on end", !time.isAfter(now), c.room() + ": off"));
+				trigger.endValue(), "run-on end", !time.isAfter(now), c.room() + ": off", false));
 	}
 
 }
