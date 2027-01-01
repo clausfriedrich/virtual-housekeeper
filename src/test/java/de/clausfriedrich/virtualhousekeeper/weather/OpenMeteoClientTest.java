@@ -32,7 +32,11 @@ class OpenMeteoClientTest {
 			 "hourly":{"time":["2026-12-14T00:00","2026-12-14T01:00","2026-12-14T02:00"],
 			  "precipitation":[0.0,0.4,null],
 			  "wind_speed_10m":[10.1,22.5,null],
-			  "wind_gusts_10m":[20.0,41.3,null]}}
+			  "wind_gusts_10m":[20.0,41.3,null],
+			  "temperature_2m":[1.5,1.2,null],
+			  "precipitation_probability":[5,60,null],
+			  "shortwave_radiation":[0.0,12.0,null],
+			  "et0_fao_evapotranspiration":[0.00,0.02,null]}}
 			""";
 
 	@Test
@@ -54,18 +58,35 @@ class OpenMeteoClientTest {
 	void parsesHourlyPrecipitationByTheStartOfTheHour() {
 		Forecast f = OpenMeteoClient.parse(ANSWER, NOW);
 		// "01:00" local (00:00 UTC) is the sum of 00:00 to 01:00 local, i.e. the hour from 23:00 UTC
-		assertEquals(new BigDecimal("0.4"), f.hourlyRainMm().get(Instant.parse("2026-12-13T23:00:00Z")));
-		assertEquals(new BigDecimal("0.0"), f.hourlyRainMm().get(Instant.parse("2026-12-13T22:00:00Z")));
-		assertEquals(2, f.hourlyRainMm().size(), "null is left out");
+		assertEquals(new BigDecimal("0.4"), f.hourly(HourlyValue.PRECIPITATION).get(Instant.parse("2026-12-13T23:00:00Z")));
+		assertEquals(new BigDecimal("0.0"), f.hourly(HourlyValue.PRECIPITATION).get(Instant.parse("2026-12-13T22:00:00Z")));
+		assertEquals(2, f.hourly(HourlyValue.PRECIPITATION).size(), "null is left out");
 	}
 
 	@Test
-	void parsesHourlyWindAtTheFullHour() {
+	void parsesHourlyTemperatureAndWindAtTheFullHour() {
 		Forecast f = OpenMeteoClient.parse(ANSWER, NOW);
-		// "01:00" local is 00:00 UTC; wind is the value at that time, not moved
-		assertEquals(new BigDecimal("22.5"), f.hourlyWindKmh().get(Instant.parse("2026-12-14T00:00:00Z")));
-		assertEquals(new BigDecimal("41.3"), f.hourlyGustsKmh().get(Instant.parse("2026-12-14T00:00:00Z")));
-		assertEquals(2, f.hourlyWindKmh().size(), "null is left out");
+		// "01:00" local is 00:00 UTC; the value at that time, not moved
+		Instant hour = Instant.parse("2026-12-14T00:00:00Z");
+		assertEquals(new BigDecimal("22.5"), f.hourly(HourlyValue.WIND).get(hour));
+		assertEquals(new BigDecimal("1.2"), f.hourly(HourlyValue.TEMPERATURE).get(hour));
+		assertEquals(2, f.hourly(HourlyValue.WIND).size(), "null is left out");
+	}
+
+	@Test
+	void parsesValuesOfThePrecedingHourByItsStart() {
+		Forecast f = OpenMeteoClient.parse(ANSWER, NOW);
+		Instant hour = Instant.parse("2026-12-13T23:00:00Z");
+		assertEquals(new BigDecimal("41.3"), f.hourly(HourlyValue.GUSTS).get(hour));
+		assertEquals(new BigDecimal("60"), f.hourly(HourlyValue.PRECIPITATION_PROBABILITY).get(hour));
+		assertEquals(new BigDecimal("12.0"), f.hourly(HourlyValue.RADIATION).get(hour));
+		assertEquals(new BigDecimal("0.02"), f.hourly(HourlyValue.EVAPOTRANSPIRATION).get(hour));
+	}
+
+	@Test
+	void hourlyValuesMissingInTheAnswerAreEmpty() {
+		Forecast f = OpenMeteoClient.parse(ANSWER.replace("shortwave_radiation", "other"), NOW);
+		assertTrue(f.hourly(HourlyValue.RADIATION).isEmpty());
 	}
 
 	@Test
@@ -86,7 +107,8 @@ class OpenMeteoClientTest {
 			.toString();
 		assertTrue(uri.startsWith("https://api.open-meteo.com/v1/forecast?latitude=52.5200&longitude=13.4050"), uri);
 		assertTrue(uri.contains("past_days=1&forecast_days=3"), uri);
-		assertTrue(uri.contains("hourly=precipitation"), uri);
+		assertTrue(uri.contains("&hourly=precipitation,precipitation_probability,temperature_2m,wind_speed_10m,"
+				+ "wind_gusts_10m,shortwave_radiation,et0_fao_evapotranspiration&wind_speed_unit=kmh"), uri);
 		assertTrue(uri.contains("timezone=Europe%2FBerlin"), uri);
 		assertTrue(uri.contains("precipitation_sum"), uri);
 	}

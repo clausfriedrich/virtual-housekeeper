@@ -5,6 +5,8 @@ import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+import de.clausfriedrich.virtualhousekeeper.weather.HourlyValue;
+
 /**
  * One trend tile of the overview: a small chart of one value over a period. Tiles are pure
  * configuration ({@code trends.json}); none is built in.
@@ -21,9 +23,11 @@ import java.util.regex.Pattern;
  * @param decimals    decimal places, 0 to 3
  * @param order       position among the trend tiles, smaller first
  * @param group       trends with the same group are shown together in one tile with this title; empty for an own tile
+ * @param forecast    what Open-Meteo forecasts, only with {@link Source#OPEN_METEO}; {@code null} is the precipitation
  */
 public record TrendTile(String id, String title, Source source, Long historianId, Chart chart, String range,
-		String interval, Aggregate aggregate, String unit, int decimals, int order, String group) {
+		String interval, Aggregate aggregate, String unit, int decimals, int order, String group,
+		HourlyValue forecast) {
 
 	/** At most this many values per chart. */
 	public static final int MAX_POINTS = 400;
@@ -40,7 +44,7 @@ public record TrendTile(String id, String title, Source source, Long historianId
 	public enum Source {
 		/** Archived values of the CCU-Historian. */
 		HISTORIAN("historian"),
-		/** Hourly precipitation forecast of Open-Meteo. */
+		/** Hourly forecast of Open-Meteo, see {@link HourlyValue}. */
 		OPEN_METEO("openmeteo");
 
 		private final String id;
@@ -92,15 +96,15 @@ public record TrendTile(String id, String title, Source source, Long historianId
 	}
 
 	public enum Aggregate {
-		/** Time-weighted mean of the interval (CCU-Historian). */
+		/** Mean of the interval, time-weighted for the CCU-Historian. */
 		MEAN("mean"),
-		/** Lowest value of the interval (CCU-Historian). */
+		/** Lowest value of the interval. */
 		MIN("min"),
-		/** Highest value of the interval (CCU-Historian). */
+		/** Highest value of the interval. */
 		MAX("max"),
 		/** Increase of a meter reading in the interval, e.g. rain from a rain counter (CCU-Historian). */
 		DELTA("delta"),
-		/** Sum of the hourly values in the interval (Open-Meteo). */
+		/** Sum of the hourly millimetres in the interval (Open-Meteo rain and evapotranspiration). */
 		SUM("sum");
 
 		private final String id;
@@ -134,6 +138,13 @@ public record TrendTile(String id, String title, Source source, Long historianId
 		range = range == null ? "" : range.strip().toLowerCase(Locale.ROOT);
 		interval = interval == null ? "" : interval.strip().toLowerCase(Locale.ROOT);
 		group = group == null ? "" : group.strip();
+		forecast = source != Source.OPEN_METEO ? null : forecast == null ? HourlyValue.PRECIPITATION : forecast;
+	}
+
+	/** Without the kind of forecast: precipitation. */
+	public TrendTile(String id, String title, Source source, Long historianId, Chart chart, String range,
+			String interval, Aggregate aggregate, String unit, int decimals, int order, String group) {
+		this(id, title, source, historianId, chart, range, interval, aggregate, unit, decimals, order, group, null);
 	}
 
 	/** A trend with its own tile. */
@@ -145,7 +156,7 @@ public record TrendTile(String id, String title, Source source, Long historianId
 	/** The same tile with another id. */
 	public TrendTile withId(String newId) {
 		return new TrendTile(newId, title, source, historianId, chart, range, interval, aggregate, unit, decimals,
-				order, group);
+				order, group, forecast);
 	}
 
 	/** Whether the period lies ahead (forecast). */
@@ -240,8 +251,12 @@ public record TrendTile(String id, String title, Source source, Long historianId
 				if (i.toSeconds() % 3600 != 0) {
 					throw new IllegalArgumentException("Open-Meteo: the interval must be whole hours.");
 				}
-				if (aggregate != Aggregate.SUM) {
-					throw new IllegalArgumentException("Open-Meteo: the value must be 'sum'.");
+				if (forecast.summed() && aggregate != Aggregate.SUM) {
+					throw new IllegalArgumentException("Open-Meteo " + forecast.label() + ": the value must be 'sum'.");
+				}
+				if (!forecast.summed() && (aggregate == Aggregate.SUM || aggregate == Aggregate.DELTA)) {
+					throw new IllegalArgumentException(
+							"Open-Meteo " + forecast.label() + ": the value must be 'mean', 'min' or 'max'.");
 				}
 				if (chart == Chart.BAND) {
 					throw new IllegalArgumentException("Open-Meteo: choose line or bar.");

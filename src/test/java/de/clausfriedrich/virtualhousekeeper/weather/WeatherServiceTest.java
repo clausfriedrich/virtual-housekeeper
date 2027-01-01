@@ -115,12 +115,14 @@ class WeatherServiceTest {
 	@Test
 	void givesValuesOfWeatherConditions() {
 		clock.now = Instant.parse("2026-12-14T00:30:00Z"); // 01:30 in Berlin
+		// Gusts at 02:00 are the highest from 01:00 to 02:00
+		answer = answer.replace("41.3,null", "41.3,52.0");
 		WeatherService weather = service();
 		weather.tick();
 		assertEquals(Optional.of(new BigDecimal("6.0")), weather.value(Condition.Weather.TEMP_MAX));
 		assertEquals(Optional.of(new BigDecimal("0.5")), weather.value(Condition.Weather.TEMP_MIN));
 		assertEquals(Optional.of(new BigDecimal("22.5")), weather.value(Condition.Weather.WIND));
-		assertEquals(Optional.of(new BigDecimal("41.3")), weather.value(Condition.Weather.GUSTS));
+		assertEquals(Optional.of(new BigDecimal("52.0")), weather.value(Condition.Weather.GUSTS));
 		assertEquals(4, weather.conditionValues().size());
 		clock.now = Instant.parse("2026-12-14T01:30:00Z"); // hour without wind values
 		assertEquals(Optional.empty(), weather.value(Condition.Weather.WIND));

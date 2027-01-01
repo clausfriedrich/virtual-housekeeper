@@ -75,17 +75,24 @@ final class TrendTiles {
 		return List.copyOf(groups.values());
 	}
 
-	/** One tile for several trends: the group as title, then the charts with a line per trend. */
+	/**
+	 * One tile for several trends: the group as title, then the charts with a line per trend. All
+	 * charts show the same period, so that a time stands at the same place in each of them.
+	 */
 	static String groupTile(Map<TrendTile, TrendService.Series> series, Instant now, ZoneId zone) {
 		List<TrendTile> tiles = List.copyOf(series.keySet());
 		List<String> icons = tiles.stream().map(TrendTiles::icon).distinct().toList();
 		StringBuilder html = new StringBuilder("<article class=\"group\">")
 			.append(Html.tileHead(tiles.get(0).group(), icons.size() == 1 ? icons.get(0) : "chart-line"));
+		TrendChart.Axis axis = TrendChart.axis(series.values());
+		// Past and forecast in one tile: every chart marks the current time.
+		boolean mark = tiles.stream().anyMatch(t -> t.ahead() && series.get(t).hasValues())
+				&& tiles.stream().anyMatch(t -> !t.ahead() && series.get(t).hasValues());
 		for (List<TrendTile> chart : charts(tiles)) {
 			List<TrendChart.Entry> entries = new ArrayList<>();
 			List<String> labels = new ArrayList<>();
-			boolean past = false;
-			boolean ahead = false;
+			// The descriptions of several trends stand side by side above their chart.
+			html.append(chart.size() > 1 ? "<div class=\"legend\">" : "");
 			for (TrendTile t : chart) {
 				TrendService.Series s = series.get(t);
 				entries.add(new TrendChart.Entry(t.chart(), s));
@@ -97,20 +104,18 @@ final class TrendTiles {
 					.append("</small></div>");
 				if (s.hasValues()) {
 					labels.add(label(t, s));
-					past |= !t.ahead();
-					ahead |= t.ahead();
 				}
 			}
+			html.append(chart.size() > 1 ? "</div>" : "");
 			if (labels.isEmpty()) {
 				continue;
 			}
-			boolean mark = past && ahead;
 			html.append("<div class=\"plot").append(mark ? " with-now" : "").append("\">");
 			if (mark) {
-				double x = Math.max(4, Math.min(96, TrendChart.percent(entries, now)));
+				double x = Math.max(4, Math.min(96, axis.percent(now)));
 				html.append(String.format(Locale.ROOT, "<span class=\"now\" style=\"left:%.1f%%\">now</span>", x));
 			}
-			html.append(TrendChart.svg(entries, mark ? now : null, zone, String.join("; ", labels))).append("</div>");
+			html.append(TrendChart.svg(entries, axis, mark ? now : null, zone, String.join("; ", labels))).append("</div>");
 		}
 		return html.append("</article>\n").toString();
 	}
@@ -168,12 +173,14 @@ final class TrendTiles {
 		return t.unit().isEmpty() ? "" : " " + t.unit();
 	}
 
-	/** Icon by unit: thermometer for temperatures, rain for millimetres, drops for percent, else a chart. */
+	/** Icon by unit: e.g. thermometer for temperatures, rain for millimetres; else a chart. */
 	static String icon(TrendTile t) {
 		return switch (t.unit().strip()) {
 			case "°C", "°F", "K" -> "thermometer";
 			case "mm", "l/m²" -> "cloud-rain";
 			case "%" -> "droplets";
+			case "km/h", "m/s" -> "wind";
+			case "W/m²" -> "sun";
 			default -> "chart-line";
 		};
 	}

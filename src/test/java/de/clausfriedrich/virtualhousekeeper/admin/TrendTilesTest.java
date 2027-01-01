@@ -26,6 +26,7 @@ import de.clausfriedrich.virtualhousekeeper.trends.TrendTile;
 import de.clausfriedrich.virtualhousekeeper.trends.TrendTile.Aggregate;
 import de.clausfriedrich.virtualhousekeeper.trends.TrendTile.Chart;
 import de.clausfriedrich.virtualhousekeeper.trends.TrendTile.Source;
+import de.clausfriedrich.virtualhousekeeper.weather.HourlyValue;
 
 class TrendTilesTest {
 
@@ -93,6 +94,45 @@ class TrendTilesTest {
 	}
 
 	@Test
+	void measuredTemperatureAndForecastShareOneChart() {
+		TrendTile next = new TrendTile("next", "Forecast", Source.OPEN_METEO, null, Chart.LINE, "next48h", "1h",
+				Aggregate.MEAN, "°C", 1, 3, "Temperature", HourlyValue.TEMPERATURE);
+		TrendTile past = temperature("past", "°C", "Temperature");
+		Map<TrendTile, Series> m = new LinkedHashMap<>();
+		m.put(past, series(past, i -> "4"));
+		m.put(next, series(next, i -> "6"));
+		String html = tile(m);
+		assertEquals(1, count(html, "<svg class=\"chart\""), html);
+		assertEquals(1, count(html, "<line class=\"now\""), html);
+	}
+
+	@Test
+	void allChartsOfATileShareTheTimeAxis() {
+		TrendTile past = temperature("past", "°C", "Weather");
+		Map<TrendTile, Series> m = new LinkedHashMap<>();
+		m.put(past, series(past, i -> "4"));
+		m.put(forecast("Weather"), series(forecast(""), i -> "2"));
+		String html = tile(m);
+		assertEquals(2, count(html, "<svg class=\"chart\""), "other units: " + html);
+		assertEquals(2, count(html, "style=\"left:49.8%\">now</span>"), html);
+		// 95 hours: the line ends at hour 47.5, the first bar starts at hour 47
+		assertTrue(html.contains("L150.0 "), html);
+		assertTrue(html.contains("class=\"bar\" x=\"148.7\""), html);
+	}
+
+	@Test
+	void formOffersAndKeepsTheForecast(@TempDir Path dir) {
+		try (TrendService trends = new TrendService(null, null, dir, Clock.fixed(NOW, ZONE), ZONE)) {
+			String empty = TrendsServlet.form(trends, null, null);
+			assertEquals(HourlyValue.values().length, count(empty, "<option value=\"openmeteo:"), empty);
+			TrendTile saved = trends.save(new TrendTile("", "Sun", Source.OPEN_METEO, null, Chart.LINE, "next48h", "1h",
+					Aggregate.MEAN, "W/m²", 0, 1, "", HourlyValue.RADIATION));
+			String form = TrendsServlet.form(trends, saved, saved.id());
+			assertTrue(form.contains("<option value=\"openmeteo:shortwave_radiation\" selected>"), form);
+		}
+	}
+
+	@Test
 	void barsOfTheSameHourStandSideBySide() {
 		TrendTile a = station("Rain");
 		TrendTile b = a.withId("other");
@@ -115,6 +155,7 @@ class TrendTilesTest {
 		}
 		String html = tile(m);
 		assertEquals(4, count(html, "<svg class=\"chart\""), html);
+		assertEquals(1, count(html, "<div class=\"legend\"><div class=\"trend s1\">"), "side by side: " + html);
 		assertEquals(2, count(html, "class=\"key\""), "only charts with several trends need the colours");
 	}
 

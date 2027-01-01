@@ -28,6 +28,7 @@ import de.clausfriedrich.virtualhousekeeper.trends.TrendTile.Aggregate;
 import de.clausfriedrich.virtualhousekeeper.trends.TrendTile.Chart;
 import de.clausfriedrich.virtualhousekeeper.trends.TrendTile.Source;
 import de.clausfriedrich.virtualhousekeeper.weather.Forecast;
+import de.clausfriedrich.virtualhousekeeper.weather.HourlyValue;
 
 class TrendServiceTest {
 
@@ -220,7 +221,7 @@ class TrendServiceTest {
 			hourly.put(Instant.parse("2026-12-15T04:00:00Z").plus(Duration.ofHours(i)), new BigDecimal("0.5"));
 		}
 		Forecast f = new Forecast(NOW.minus(Duration.ofMinutes(30)), Map.of(LocalDate.of(2026, 12, 15),
-				new Forecast.Day(null, null, null, null)), hourly);
+				new Forecast.Day(null, null, null, null)), Map.of(HourlyValue.PRECIPITATION, hourly));
 		TrendService s = service(null, f, NOW);
 		TrendTile tile = new TrendTile("regen", "Regen", Source.OPEN_METEO, null, Chart.BAR, "next48h", "6h",
 				Aggregate.SUM, "mm", 1, 1);
@@ -231,8 +232,42 @@ class TrendServiceTest {
 		assertEquals(new BigDecimal("24.0"), series.big(), "total of the period");
 
 		assertEquals("No forecast", service(null, null, NOW).series(tile).problem());
-		Forecast old = new Forecast(NOW.minus(Duration.ofHours(7)), Map.of(), hourly);
+		Forecast old = new Forecast(NOW.minus(Duration.ofHours(7)), Map.of(),
+				Map.of(HourlyValue.PRECIPITATION, hourly));
 		assertFalse(service(null, old, NOW).series(tile).hasValues());
+	}
+
+	private static TrendTile forecast(HourlyValue value, String interval, Aggregate aggregate) {
+		return new TrendTile("t", "T", Source.OPEN_METEO, null, Chart.LINE, "next48h", interval, aggregate,
+				value.unit(), 1, 1, "", value);
+	}
+
+	@Test
+	void forecastOfOtherValuesHasMeanMinAndMax() {
+		Map<Instant, BigDecimal> hourly = new TreeMap<>();
+		for (int i = 0; i < 48; i++) {
+			hourly.put(Instant.parse("2026-12-15T04:00:00Z").plus(Duration.ofHours(i)), BigDecimal.valueOf(i));
+		}
+		TrendService s = service(null, new Forecast(NOW, Map.of(), Map.of(HourlyValue.TEMPERATURE, hourly)), NOW);
+		TrendService.Series hours = s.series(forecast(HourlyValue.TEMPERATURE, "1h", Aggregate.MEAN));
+		assertEquals(48, hours.points().size());
+		assertEquals(0, BigDecimal.ZERO.compareTo(hours.big()), "the current hour, not the last one or the total");
+		assertEquals(0, new BigDecimal("47").compareTo(hours.max()));
+		assertEquals(new BigDecimal("1"), s.series(forecast(HourlyValue.TEMPERATURE, "3h", Aggregate.MEAN)).big());
+		assertEquals(new BigDecimal("0"), s.series(forecast(HourlyValue.TEMPERATURE, "3h", Aggregate.MIN)).big());
+		assertEquals(new BigDecimal("2"), s.series(forecast(HourlyValue.TEMPERATURE, "3h", Aggregate.MAX)).big());
+		assertEquals("No forecast", s.series(forecast(HourlyValue.WIND, "1h", Aggregate.MEAN)).problem());
+	}
+
+	@Test
+	void kindOfForecastIsSavedAndLoaded() throws Exception {
+		TrendService s = service(null, null, NOW);
+		s.save(forecast(HourlyValue.GUSTS, "1h", Aggregate.MAX));
+		assertEquals(HourlyValue.GUSTS, service(null, null, NOW).get("t").orElseThrow().forecast());
+		Path file = dir.resolve("trends.json");
+		String json = Files.readString(file);
+		Files.writeString(file, json.replace("wind_gusts_10m", "unknown"));
+		assertThrows(IllegalStateException.class, () -> service(null, null, NOW));
 	}
 
 	@Test
