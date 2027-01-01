@@ -9,19 +9,37 @@ hours as bars. No tile is built in; you add them on the **Trends** page.
 | Field | Meaning |
 |---|---|
 | Title | Shown on the tile |
-| Source | **CCU-Historian** (archived values) or **Open-Meteo rain forecast** |
+| Source | **CCU-Historian** (archived values) or one of the **Open-Meteo forecasts** (see below) |
 | CCU-Historian data point | Type part of the name, room or id and choose the data point from the list (from the CCU-Historian, refreshed every hour). Its id can still be typed by hand. |
 | Chart | **Line**, **Line with min/max band** or **Bars** |
 | Period | `48h` or `7d` back from now (CCU-Historian), `next48h` ahead (Open-Meteo, at most 48 h) |
 | Interval | Width of one value: `15m`, `1h`, `1d`; at most 400 values per chart |
-| Value | `mean`, `min`, `max` or `delta` (increase of a meter, e.g. a rain counter) for the CCU-Historian; `sum` for Open-Meteo |
-| Unit, decimals | How the numbers are shown |
+| Value | `mean`, `min`, `max` or `delta` (increase of a meter, e.g. a rain counter) for the CCU-Historian; for forecasts see below |
+| Unit, decimals | How the numbers are shown. A forecast without a unit gets its own. |
 | Order | Position among the trend tiles |
 | Group | Trends with the same group share one tile; empty: an own tile |
 
-The big number shows the latest value; for `delta` and `sum` it shows the total of the period.
+The big number shows the latest value, for a forecast the one of the current interval; for `delta`
+and `sum` it shows the total of the period.
 Below it are the lowest and highest value of the chart. Dotted lines mark midnight. Intervals
 without values stay empty.
+
+## Forecasts
+
+Open-Meteo gives these values per hour, for at most 48 hours ahead:
+
+| Forecast | Unit | Value | Meaning |
+|---|---|---|---|
+| Rain | mm | `sum` | Rain, showers and snow |
+| Rain probability | % | `mean`, `min`, `max` | Probability of more than 0.1 mm in the hour |
+| Temperature | °C | `mean`, `min`, `max` | 2 m above ground, at the full hour |
+| Wind | km/h | `mean`, `min`, `max` | Wind speed 10 m above ground, at the full hour |
+| Gusts | km/h | `mean`, `min`, `max` | Highest gusts of the hour, 10 m above ground |
+| Solar radiation | W/m² | `mean`, `min`, `max` | Mean radiation on a horizontal surface |
+| Evapotranspiration | mm | `sum` | Water a well watered lawn loses (reference evapotranspiration ET₀, FAO-56); commonly used to estimate irrigation |
+
+With the interval `1h`, `mean`, `min` and `max` are the same. They differ with a wider interval,
+e.g. `max` for the highest gusts in `3h`.
 
 ## Several trends in one tile
 
@@ -32,8 +50,10 @@ sorts them within the tile. Each trend keeps its number, period and lowest and h
 - Trends with the same unit share one chart on one time axis, each in its own colour (at most four
   per chart). Totals and bars also need the same interval, because mm per hour and mm per day do not
   compare.
+- All charts of a tile show the same period, from the earliest start to the latest end of its trends.
+  Where a trend has no values, its chart stays empty.
 - Other units, and trends without a unit, get their own chart below in the same tile.
-- If a chart shows both past values and a forecast, a line marks the current time. In the current
+- If a tile shows both past values and a forecast, a line in every chart marks the current time. In the current
   hour the measured and the forecast rain stand side by side.
 - A group with only one trend looks like a tile of its own, with the title of the trend.
 
@@ -43,6 +63,11 @@ sorts them within the tile. Each trend keeps its number, period and lowest and h
   `1h`, value `mean`, unit `°C`.
 - Rain forecast: source Open-Meteo, chart bars, period `next48h`, interval `1h`, value `sum`, unit
   `mm`.
+- Temperature, measured and forecast in one chart: a tile with source CCU-Historian (temperature of
+  the weather station), chart line, period `48h`, value `mean`; a second one with source Open-Meteo
+  temperature forecast, chart line, period `next48h`, value `mean`. Both with interval `1h`, unit `°C`
+  and the group `Temperature`.
+- Wind: in the same way, unit `km/h`, with the Open-Meteo wind and gusts forecasts in one group.
 - Rain measured by a HomeMatic weather station: source CCU-Historian, id of its rain counter, chart
   bars, period `48h`, interval `1h`, value `delta`, unit `mm`. The station must be archived by the
   CCU-Historian.
@@ -51,7 +76,7 @@ sorts them within the tile. Each trend keeps its number, period and lowest and h
 
 Values of the CCU-Historian (`HISTORIAN_MCP_URL`) are fetched every 10 minutes and right after a
 tile was saved; the overview only shows what was fetched and never waits for the CCU-Historian.
-Values older than 30 minutes are not shown. The rain forecast comes from the hourly Open-Meteo
+Values older than 30 minutes are not shown. The forecasts come from the hourly Open-Meteo
 fetch of the weather (needs `LOCATION_LATITUDE` and `LOCATION_LONGITUDE`). A tile without current
 values shows a grey dot and the reason.
 

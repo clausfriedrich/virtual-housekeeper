@@ -2,6 +2,7 @@ package de.clausfriedrich.virtualhousekeeper.trends;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -12,6 +13,7 @@ import org.junit.jupiter.api.Test;
 import de.clausfriedrich.virtualhousekeeper.trends.TrendTile.Aggregate;
 import de.clausfriedrich.virtualhousekeeper.trends.TrendTile.Chart;
 import de.clausfriedrich.virtualhousekeeper.trends.TrendTile.Source;
+import de.clausfriedrich.virtualhousekeeper.weather.HourlyValue;
 
 class TrendTileTest {
 
@@ -40,6 +42,24 @@ class TrendTileTest {
 		assertEquals("last 48 h", line().rangeText());
 		assertEquals("next 48 h", forecast().rangeText());
 		assertTrue(forecast().ahead());
+	}
+
+	private static TrendTile forecast(HourlyValue value, Aggregate aggregate) {
+		return new TrendTile("x", "X", Source.OPEN_METEO, null, Chart.LINE, "next48h", "1h", aggregate, value.unit(),
+				1, 1, "", value);
+	}
+
+	@Test
+	void everyForecastAllowsTheFittingValues() {
+		for (HourlyValue v : HourlyValue.values()) {
+			assertDoesNotThrow(() -> forecast(v, v.summed() ? Aggregate.SUM : Aggregate.MEAN).validate(), v.id());
+			assertThrows(IllegalArgumentException.class,
+					() -> forecast(v, v.summed() ? Aggregate.MEAN : Aggregate.SUM).validate(), v.id());
+			assertThrows(IllegalArgumentException.class, () -> forecast(v, Aggregate.DELTA).validate(), v.id());
+		}
+		assertEquals(HourlyValue.PRECIPITATION, forecast().forecast(), "the default");
+		assertNull(line().forecast());
+		assertEquals(HourlyValue.WIND, forecast(HourlyValue.WIND, Aggregate.MEAN).withId("y").forecast());
 	}
 
 	@Test

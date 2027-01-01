@@ -6,29 +6,24 @@ import java.time.LocalDate;
 import java.util.Map;
 
 /**
- * Values from Open-Meteo: per day yesterday, today and the next two days, and the precipitation and
- * wind per hour.
+ * Values from Open-Meteo: per day yesterday, today and the next two days, and the values per
+ * hour.
  *
- * @param fetchedAt      when they were fetched
- * @param days           per day; a value may be {@code null} if Open-Meteo has none
- * @param hourlyRainMm   precipitation in mm per hour, by the start of the hour, sorted; hours
- *                       without a value are missing
- * @param hourlyWindKmh  wind speed (10 m) in km/h at the full hour, sorted; hours without a value
- *                       are missing
- * @param hourlyGustsKmh gusts (10 m) in km/h at the full hour, sorted; hours without a value are
- *                       missing
+ * @param fetchedAt when they were fetched
+ * @param days      per day; a value may be {@code null} if Open-Meteo has none
+ * @param hourly    per value and by the start of the hour, sorted; hours without a value are missing
  */
-public record Forecast(Instant fetchedAt, Map<LocalDate, Day> days, Map<Instant, BigDecimal> hourlyRainMm,
-		Map<Instant, BigDecimal> hourlyWindKmh, Map<Instant, BigDecimal> hourlyGustsKmh) {
+public record Forecast(Instant fetchedAt, Map<LocalDate, Day> days,
+		Map<HourlyValue, Map<Instant, BigDecimal>> hourly) {
 
 	/** Without hourly values. */
 	public Forecast(Instant fetchedAt, Map<LocalDate, Day> days) {
 		this(fetchedAt, days, Map.of());
 	}
 
-	/** Without hourly wind. */
-	public Forecast(Instant fetchedAt, Map<LocalDate, Day> days, Map<Instant, BigDecimal> hourlyRainMm) {
-		this(fetchedAt, days, hourlyRainMm, Map.of(), Map.of());
+	/** One value by the start of the hour; empty if there is none. */
+	public Map<Instant, BigDecimal> hourly(HourlyValue value) {
+		return hourly.getOrDefault(value, Map.of());
 	}
 
 	/**

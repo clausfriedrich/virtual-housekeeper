@@ -12,11 +12,14 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
+import java.util.Arrays;
+import java.util.EnumMap;
 import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.function.Function;
+import java.util.stream.Collectors;
 
 import de.clausfriedrich.virtualhousekeeper.astro.Location;
 import tools.jackson.databind.JsonNode;
@@ -26,8 +29,7 @@ import tools.jackson.databind.json.JsonMapper;
  * Weather of the location from Open-Meteo ({@code api.open-meteo.com}, free, no key): per day the
  * precipitation sum, highest and lowest temperature, weather code and highest wind speed and gusts
  * of yesterday, today and the next two days, in the housekeeper's time zone; per hour the
- * precipitation (Open-Meteo gives it as sum of the preceding hour, stored here by the start of that
- * hour) and the wind speed and gusts (at the full hour), all in km/h.
+ * {@link HourlyValue}s. Wind is in km/h.
  */
 public final class OpenMeteoClient {
 
@@ -54,9 +56,10 @@ public final class OpenMeteoClient {
 	URI uri() {
 		return URI.create(URL + String.format(Locale.ROOT,
 				"?latitude=%.4f&longitude=%.4f&daily=precipitation_sum,temperature_2m_max,temperature_2m_min,"
-						+ "weather_code,wind_speed_10m_max,wind_gusts_10m_max&hourly=precipitation,wind_speed_10m,"
-						+ "wind_gusts_10m&wind_speed_unit=kmh&past_days=1&forecast_days=3&timezone=%s",
-				location.latitude(), location.longitude(), zone.getId().replace("/", "%2F")));
+						+ "weather_code,wind_speed_10m_max,wind_gusts_10m_max&hourly=%s"
+						+ "&wind_speed_unit=kmh&past_days=1&forecast_days=3&timezone=%s",
+				location.latitude(), location.longitude(),
+				Arrays.stream(HourlyValue.values()).map(HourlyValue::id).collect(Collectors.joining(",")), zone.getId().replace("/", "%2F")));
 	}
 
 	/** @throws IllegalStateException if Open-Meteo cannot be reached or answers with an error */
@@ -84,9 +87,11 @@ public final class OpenMeteoClient {
 							code.isNumber() ? code.asInt() : null, number(daily.path("wind_speed_10m_max").path(i)),
 							number(daily.path("wind_gusts_10m_max").path(i))));
 		}
-		// The precipitation at T is the sum of the hour before T, the wind the value at T.
-		return new Forecast(now, days, hourly(root, "precipitation", 3600), hourly(root, "wind_speed_10m", 0),
-				hourly(root, "wind_gusts_10m", 0));
+		Map<HourlyValue, Map<Instant, BigDecimal>> hourly = new EnumMap<>(HourlyValue.class);
+		for (HourlyValue v : HourlyValue.values()) {
+			hourly.put(v, hourly(root, v.id(), v.precedingHour() ? 3600 : 0));
+		}
+		return new Forecast(now, days, hourly);
 	}
 
 	/**

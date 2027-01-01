@@ -1,6 +1,7 @@
 package de.clausfriedrich.virtualhousekeeper.trends;
 
 import java.math.BigDecimal;
+import java.math.MathContext;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
@@ -9,6 +10,7 @@ import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -31,12 +33,13 @@ import de.clausfriedrich.virtualhousekeeper.trends.TrendTile.Aggregate;
 import de.clausfriedrich.virtualhousekeeper.trends.TrendTile.Source;
 import de.clausfriedrich.virtualhousekeeper.variables.JsonFiles;
 import de.clausfriedrich.virtualhousekeeper.weather.Forecast;
+import de.clausfriedrich.virtualhousekeeper.weather.HourlyValue;
 
 /**
  * The trend tiles of the overview: their configuration in {@code trends.json} and the values of
  * their charts. Values of the CCU-Historian are fetched in the background every {@link #REFRESH}
  * and after a tile was saved, so the overview never waits for the network. The forecast tiles take
- * the hourly precipitation the weather service fetched from Open-Meteo.
+ * the hourly values the weather service fetched from Open-Meteo.
  */
 public final class TrendService implements AutoCloseable {
 
@@ -73,7 +76,8 @@ public final class TrendService implements AutoCloseable {
 	 * @param from    start of the period
 	 * @param to      end of the period
 	 * @param points  one per interval, oldest first; empty if not known
-	 * @param big     the latest value, or the sum of the period for {@link Aggregate#summed()}; may be {@code null}
+	 * @param big     the latest value (forecast: the one of the current interval), or the sum of the period for
+	 *                {@link Aggregate#summed()}; may be {@code null}
 	 * @param min     lowest value in the chart, {@code null} without values
 	 * @param max     highest value in the chart, {@code null} without values
 	 * @param problem why there are no current values, {@code null} if all is well
@@ -321,7 +325,8 @@ public final class TrendService implements AutoCloseable {
 
 	private Series forecastSeries(TrendTile tile, Instant from, Instant to, Duration interval, Instant now) {
 		Forecast fc = forecast.get();
-		if (fc == null || fc.hourlyRainMm() == null || fc.hourlyRainMm().isEmpty()) {
+		Map<Instant, BigDecimal> hourly = fc == null ? Map.of() : fc.hourly(tile.forecast());
+		if (hourly.isEmpty()) {
 			return empty(from, to, "No forecast");
 		}
 		if (fc.fetchedAt().plus(MAX_FORECAST_AGE).isBefore(now)) {
@@ -329,16 +334,30 @@ public final class TrendService implements AutoCloseable {
 		}
 		List<Point> points = new ArrayList<>();
 		for (Instant t = from; t.isBefore(to); t = t.plus(interval)) {
-			BigDecimal sum = null;
+			List<BigDecimal> values = new ArrayList<>();
 			for (Instant h = t; h.isBefore(t.plus(interval)); h = h.plus(Duration.ofHours(1))) {
-				BigDecimal mm = fc.hourlyRainMm().get(h);
-				if (mm != null) {
-					sum = sum == null ? mm : sum.add(mm);
+				BigDecimal value = hourly.get(h);
+				if (value != null) {
+					values.add(value);
 				}
 			}
-			points.add(new Point(t, t.plus(interval), sum, null, null));
+			points.add(new Point(t, t.plus(interval), combine(tile.aggregate(), values), null, null));
 		}
-		return finish(tile, from, to, points, null);
+		return finish(tile, from, to, points, points.get(0).value());
+	}
+
+	/** One value for the hours of an interval, {@code null} without hours. */
+	private static BigDecimal combine(Aggregate aggregate, List<BigDecimal> values) {
+		if (values.isEmpty()) {
+			return null;
+		}
+		return switch (aggregate) {
+			case MIN -> Collections.min(values);
+			case MAX -> Collections.max(values);
+			case MEAN -> values.stream().reduce(BigDecimal.ZERO, BigDecimal::add)
+				.divide(BigDecimal.valueOf(values.size()), MathContext.DECIMAL32);
+			case SUM, DELTA -> values.stream().reduce(BigDecimal.ZERO, BigDecimal::add);
+		};
 	}
 
 	private static Series finish(TrendTile tile, Instant from, Instant to, List<Point> points, BigDecimal latest) {
@@ -464,7 +483,7 @@ public final class TrendService implements AutoCloseable {
 				source.put("id", t.historianId());
 			}
 			else {
-				source.put("value", "precipitation");
+				source.put("value", t.forecast().id());
 			}
 			m.put("source", source);
 			m.put("chart", t.chart().id());
@@ -507,6 +526,7 @@ public final class TrendService implements AutoCloseable {
 			try {
 				Map<String, Object> source = JsonFiles.object(m, "source", file);
 				Integer historianId = JsonFiles.integer(source, "id", file);
+				String forecast = JsonFiles.string(source, "value", file);
 				Integer decimals = JsonFiles.integer(m, "decimals", file);
 				Integer order = JsonFiles.integer(m, "order", file);
 				TrendTile t = new TrendTile(JsonFiles.string(m, "id", file), JsonFiles.string(m, "title", file),
@@ -516,7 +536,7 @@ public final class TrendService implements AutoCloseable {
 						JsonFiles.string(m, "range", file), JsonFiles.string(m, "interval", file),
 						Aggregate.of(Objects.requireNonNullElse(JsonFiles.string(m, "aggregate", file), "")),
 						JsonFiles.string(m, "unit", file), decimals == null ? 1 : decimals, order == null ? 0 : order,
-						JsonFiles.string(m, "group", file));
+						JsonFiles.string(m, "group", file), forecast == null ? null : HourlyValue.of(forecast));
 				t.validate();
 				result.add(t);
 			}

@@ -38,7 +38,7 @@ planned.
 | Calendar | The calendar entries and what each means; new entries from presets |
 | Calendar feeds | Calendars from an address (ICS), e.g. waste collection; what each is used for |
 | Weather | Forecast, rain balance, settings of the rain logic |
-| Trends | The trend tiles of the overview: small charts of CCU-Historian values and the rain forecast |
+| Trends | The trend tiles of the overview: small charts of CCU-Historian values and weather forecasts |
 | Triggers | The triggers, today's switching times, the last actions |
 | Presence | Whether anybody is at home and why; phones, motion sensors, outer doors |
 | Cameras | Cameras, camera types, which variable an event sets, and the monitoring for outages and covered lenses |

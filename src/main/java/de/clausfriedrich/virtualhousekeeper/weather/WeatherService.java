@@ -209,8 +209,9 @@ public final class WeatherService implements ConditionValues.Weather, AutoClosea
 		return Optional.ofNullable(switch (value) {
 			case TEMP_MAX -> today(f, now) == null ? null : today(f, now).maxC();
 			case TEMP_MIN -> today(f, now) == null ? null : today(f, now).minC();
-			case WIND -> f.hourlyWindKmh().get(now.truncatedTo(ChronoUnit.HOURS));
-			case GUSTS -> f.hourlyGustsKmh().get(now.truncatedTo(ChronoUnit.HOURS));
+			case WIND -> f.hourly(HourlyValue.WIND).get(now.truncatedTo(ChronoUnit.HOURS));
+			// The value Open-Meteo gives at the full hour: the highest gusts of the hour before it.
+			case GUSTS -> f.hourly(HourlyValue.GUSTS).get(now.truncatedTo(ChronoUnit.HOURS).minus(1, ChronoUnit.HOURS));
 		});
 	}
 
@@ -264,7 +265,7 @@ public final class WeatherService implements ConditionValues.Weather, AutoClosea
 		Instant midnight = LocalDate.ofInstant(now, zone).plusDays(1).atStartOfDay(zone).toInstant();
 		BigDecimal weighted = BigDecimal.ZERO;
 		long covered = 0;
-		for (Map.Entry<Instant, BigDecimal> hour : f.hourlyRainMm().entrySet()) {
+		for (Map.Entry<Instant, BigDecimal> hour : f.hourly(HourlyValue.PRECIPITATION).entrySet()) {
 			long from = Math.max(hour.getKey().getEpochSecond(), now.getEpochSecond());
 			long to = Math.min(hour.getKey().getEpochSecond() + 3600, midnight.getEpochSecond());
 			if (to > from) {

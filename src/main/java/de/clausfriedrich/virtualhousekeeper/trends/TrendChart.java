@@ -6,6 +6,7 @@ import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -36,7 +37,25 @@ public final class TrendChart {
 	 * @return the {@code <svg>} element, or an empty string without values
 	 */
 	public static String svg(TrendTile.Chart chart, Series series, ZoneId zone, String label) {
-		return svg(List.of(new Entry(chart, series)), null, zone, label);
+		return svg(List.of(new Entry(chart, series)), axis(List.of(series)), null, zone, label);
+	}
+
+	/** The period a chart shows. */
+	public record Axis(Instant from, Instant to) {
+
+		/** Position of a time, in percent of the width. */
+		public double percent(Instant t) {
+			double span = to.toEpochMilli() - from.toEpochMilli();
+			return Math.max(0, Math.min(100, (t.toEpochMilli() - from.toEpochMilli()) / span * 100));
+		}
+	}
+
+	/** From the earliest start to the latest end of the series with values, {@code null} without any. */
+	public static Axis axis(Collection<Series> series) {
+		List<Series> shown = series.stream().filter(Series::hasValues).toList();
+		return shown.isEmpty() ? null
+				: new Axis(shown.stream().map(Series::from).min(Instant::compareTo).orElseThrow(),
+						shown.stream().map(Series::to).max(Instant::compareTo).orElseThrow());
 	}
 
 	/** One series of a chart and how it is drawn. */
@@ -48,15 +67,16 @@ public final class TrendChart {
 	 * Bars of the same interval stand side by side.
 	 *
 	 * @param entries those without values are left out but keep their number
+	 * @param axis    the period the chart shows; it may be longer than that of the entries
 	 * @param now     where a line marks the current time, {@code null} for none
 	 * @return the {@code <svg>} element, or an empty string without values
 	 */
-	public static String svg(List<Entry> entries, Instant now, ZoneId zone, String label) {
+	public static String svg(List<Entry> entries, Axis axis, Instant now, ZoneId zone, String label) {
 		List<Entry> shown = entries.stream().filter(e -> e.series().hasValues()).toList();
 		if (shown.isEmpty()) {
 			return "";
 		}
-		Scale s = scale(shown);
+		Scale s = scale(shown, axis);
 		StringBuilder svg = new StringBuilder();
 		svg.append("<svg class=\"chart\" viewBox=\"0 0 ").append(WIDTH).append(' ').append(HEIGHT)
 			.append("\" preserveAspectRatio=\"none\" role=\"img\" aria-label=\"").append(escape(label))
@@ -104,16 +124,10 @@ public final class TrendChart {
 		return svg.append("</svg>").toString();
 	}
 
-	/** Position of a time in the chart of the series with values, in percent of the width. */
-	public static double percent(List<Entry> entries, Instant t) {
-		return scale(entries.stream().filter(e -> e.series().hasValues()).toList()).x(t) * 100 / WIDTH;
-	}
-
-	private record Scale(Instant from, Instant to, double lo, double hi) {
+	private record Scale(Axis axis, double lo, double hi) {
 
 		double x(Instant t) {
-			double span = to.toEpochMilli() - from.toEpochMilli();
-			return Math.max(0, Math.min(WIDTH, (t.toEpochMilli() - from.toEpochMilli()) / span * WIDTH));
+			return axis.percent(t) * WIDTH / 100;
 		}
 
 		double y(BigDecimal v) {
@@ -121,9 +135,7 @@ public final class TrendChart {
 		}
 	}
 
-	private static Scale scale(List<Entry> entries) {
-		Instant from = entries.stream().map(e -> e.series().from()).min(Instant::compareTo).orElseThrow();
-		Instant to = entries.stream().map(e -> e.series().to()).max(Instant::compareTo).orElseThrow();
+	private static Scale scale(List<Entry> entries, Axis axis) {
 		double lo = Double.MAX_VALUE;
 		double hi = -Double.MAX_VALUE;
 		for (Entry e : entries) {
@@ -146,7 +158,7 @@ public final class TrendChart {
 			if (hi - lo < 1e-9) {
 				hi = lo + 1;
 			}
-			return new Scale(from, to, lo, hi + (hi - lo) * 0.05);
+			return new Scale(axis, lo, hi + (hi - lo) * 0.05);
 		}
 		// At least one unit high, so that a flat course does not look like a storm.
 		double span = hi - lo;
@@ -155,15 +167,15 @@ public final class TrendChart {
 			lo = mid - 0.5;
 			hi = mid + 0.5;
 		}
-		return new Scale(from, to, lo, hi);
+		return new Scale(axis, lo, hi);
 	}
 
 	private static void midnights(StringBuilder svg, Scale s, ZoneId zone) {
-		if (ChronoUnit.DAYS.between(s.from(), s.to()) > 14) {
+		if (ChronoUnit.DAYS.between(s.axis().from(), s.axis().to()) > 14) {
 			return;
 		}
-		ZonedDateTime t = s.from().atZone(zone).truncatedTo(ChronoUnit.DAYS).plusDays(1);
-		for (; t.toInstant().isBefore(s.to()); t = t.plusDays(1)) {
+		ZonedDateTime t = s.axis().from().atZone(zone).truncatedTo(ChronoUnit.DAYS).plusDays(1);
+		for (; t.toInstant().isBefore(s.axis().to()); t = t.plusDays(1)) {
 			double x = s.x(t.toInstant());
 			svg.append("<line class=\"day\" x1=\"").append(f(x)).append("\" x2=\"").append(f(x))
 				.append("\" y1=\"0\" y2=\"").append(HEIGHT).append("\"/>");

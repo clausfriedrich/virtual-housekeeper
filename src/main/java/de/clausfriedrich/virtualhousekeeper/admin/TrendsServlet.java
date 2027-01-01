@@ -8,6 +8,7 @@ import org.slf4j.LoggerFactory;
 import de.clausfriedrich.virtualhousekeeper.VirtualHousekeeperServer.Housekeeper;
 import de.clausfriedrich.virtualhousekeeper.trends.TrendService;
 import de.clausfriedrich.virtualhousekeeper.trends.TrendTile;
+import de.clausfriedrich.virtualhousekeeper.weather.HourlyValue;
 import jakarta.servlet.http.HttpServlet;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -73,7 +74,14 @@ class TrendsServlet extends HttpServlet {
 	}
 
 	private static TrendTile fromForm(HttpServletRequest r, String id) {
-		TrendTile.Source source = TrendTile.Source.of(nonNull(r.getParameter("source")));
+		// "historian" or "openmeteo:<forecast>"
+		String[] choice = nonNull(r.getParameter("source")).split(":", 2);
+		TrendTile.Source source = TrendTile.Source.of(choice[0]);
+		HourlyValue forecast = choice.length == 2 ? HourlyValue.of(choice[1]) : null;
+		String unit = nonNull(r.getParameter("unit"));
+		if (unit.isBlank() && forecast != null) {
+			unit = forecast.unit();
+		}
 		Long historianId = null;
 		if (source == TrendTile.Source.HISTORIAN) {
 			historianId = HistorianDataPoints.id(r.getParameter("historianId"));
@@ -81,8 +89,8 @@ class TrendsServlet extends HttpServlet {
 		return new TrendTile(id, r.getParameter("title"), source, historianId,
 				TrendTile.Chart.of(nonNull(r.getParameter("chart"))), r.getParameter("range"),
 				r.getParameter("interval"), TrendTile.Aggregate.of(nonNull(r.getParameter("aggregate"))),
-				r.getParameter("unit"), integer(r.getParameter("decimals"), "Decimals"),
-				integer(r.getParameter("order"), "Order"), r.getParameter("group"));
+				unit, integer(r.getParameter("decimals"), "Decimals"),
+				integer(r.getParameter("order"), "Order"), r.getParameter("group"), forecast);
 	}
 
 	private static int integer(String text, String name) {
@@ -128,7 +136,7 @@ class TrendsServlet extends HttpServlet {
 				.append("</td><td>").append(Html.escape(t.title()))
 				.append("</td><td>").append(Html.escape(t.group()))
 				.append("</td><td>").append(Html.escape(t.source() == TrendTile.Source.HISTORIAN
-						? "CCU-Historian " + t.historianId() : "Open-Meteo rain"))
+						? "CCU-Historian " + t.historianId() : "Open-Meteo " + t.forecast().label()))
 				.append("</td><td>").append(t.chart().id())
 				.append("</td><td>").append(Html.escape(t.range()))
 				.append("</td><td>").append(Html.escape(t.interval()))
@@ -150,9 +158,10 @@ class TrendsServlet extends HttpServlet {
 		TrendTile.Chart chart = t == null ? TrendTile.Chart.LINE : t.chart();
 		TrendTile.Aggregate aggregate = t == null ? TrendTile.Aggregate.MEAN : t.aggregate();
 		StringBuilder sources = new StringBuilder();
-		for (TrendTile.Source s : TrendTile.Source.values()) {
-			sources.append(option(s.id(), s == TrendTile.Source.HISTORIAN ? "CCU-Historian" : "Open-Meteo rain forecast",
-					s == source));
+		sources.append(option(TrendTile.Source.HISTORIAN.id(), "CCU-Historian", source == TrendTile.Source.HISTORIAN));
+		for (HourlyValue v : HourlyValue.values()) {
+			sources.append(option(TrendTile.Source.OPEN_METEO.id() + ":" + v.id(),
+					"Open-Meteo " + v.label() + " forecast (" + v.unit() + ")", t != null && v == t.forecast()));
 		}
 		StringBuilder charts = new StringBuilder();
 		for (TrendTile.Chart c : TrendTile.Chart.values()) {
@@ -165,11 +174,11 @@ class TrendsServlet extends HttpServlet {
 		StringBuilder aggregates = new StringBuilder();
 		for (TrendTile.Aggregate a : TrendTile.Aggregate.values()) {
 			aggregates.append(option(a.id(), switch (a) {
-				case MEAN -> "mean (CCU-Historian)";
-				case MIN -> "min (CCU-Historian)";
-				case MAX -> "max (CCU-Historian)";
+				case MEAN -> "mean";
+				case MIN -> "min";
+				case MAX -> "max";
 				case DELTA -> "increase of a meter, e.g. rain counter (CCU-Historian)";
-				case SUM -> "sum (Open-Meteo)";
+				case SUM -> "sum (Open-Meteo rain and evapotranspiration)";
 			}, a == aggregate));
 		}
 		StringBuilder groups = new StringBuilder();
@@ -205,8 +214,9 @@ class TrendsServlet extends HttpServlet {
 				<code>15m</code>, <code>1h</code>, <code>1d</code>; at most 400 values. The CCU-Historian id is the \
 				number of the data point in the CCU-Historian: type part of its name, room or id and choose it \
 				from the list. Rain from a weather station: its rain counter with \
-				value "increase" and bars. The big number shows the latest value, for increase and sum the total \
-				of the period. Group: trends with the same group share one tile that has the group as title; \
+				value "increase" and bars. Forecasts: value "sum" for rain and evapotranspiration, "mean", "min" or "max" for the \
+				others; without a unit they get their own. The big number shows the latest value (forecast: \
+				the current one), for increase and sum the total of the period. Group: trends with the same group share one tile that has the group as title; \
 				empty: an own tile.</p>
 				<button type="submit">%s</button>%s
 				</form>""".formatted(edit ? "Edit tile" : "New tile", PATH, Html.escape(edit ? editId : ""),
