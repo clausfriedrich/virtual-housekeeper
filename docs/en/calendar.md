@@ -43,6 +43,8 @@ trigger on **Triggers**, field **Symbol in the calendar**:
 | 📷 | Camera |
 | 🏠 | Presence simulation |
 | 🔌 | Sockets |
+| 📻 | Radio |
+| ❄️ | Air conditioning, e.g. cooling (for heating there is also 🔥) |
 
 The housekeeper then writes the symbol in the entries it creates; entries that already exist keep
 their title. When reading, `TR:` and every symbol of the list are understood, whichever is chosen

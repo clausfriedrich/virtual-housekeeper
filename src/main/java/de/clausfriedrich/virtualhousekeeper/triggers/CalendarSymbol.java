@@ -11,7 +11,8 @@ public enum CalendarSymbol {
 
 	WATER("💧", "Irrigation"), LIGHT("💡", "Light"), WINDOW("🪟", "Shutters and blinds"),
 	THERMOMETER("🌡\uFE0F", "Heating (thermometer)"), FIRE("🔥", "Heating (flame)"), CAMERA("📷", "Camera"),
-	HOUSE("🏠", "Presence simulation"), PLUG("🔌", "Sockets");
+	HOUSE("🏠", "Presence simulation"), PLUG("🔌", "Sockets"), RADIO("📻", "Radio"),
+	SNOWFLAKE("❄\uFE0F", "Air conditioning");
 
 	private static final String VARIATION_SELECTOR = "\uFE0F";
 
