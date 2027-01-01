@@ -970,4 +970,26 @@ class TriggerSchedulerTest {
 		assertEquals(List.of("19:00 Light living room gestartet"), messages);
 	}
 
+	@Test
+	void aCalendarTriggerWithoutAnEntryBecauseOfTheSeasonIsAProblemUntilAnEntryAppears() {
+		LocalDate june = LocalDate.of(2027, 6, 21);
+		scheduler = new TriggerScheduler(registry, triggers, SunTimesSource.calculated(
+				Optional.of(new de.clausfriedrich.virtualhousekeeper.astro.Location(52.52, 13.405)), BERLIN), clock,
+				BERLIN, new Random(1));
+		Trigger t = calendarTrigger(0);
+		triggers.save(t.withTimes(new TimePoint(TimePoint.Kind.SUNSET, null, 60, 0), DayPlannerTest.at(22, 30, 0),
+				EnumSet.of(june.getDayOfWeek())));
+		TestSlots slots = useSlots();
+		clock.now = local(june, 12, 0);
+		scheduler.tick();
+		assertEquals(List.of("No calendar entry. Skipped on this day: the end (22:30) is not after the start (22:33)."),
+				scheduler.status().problems().stream().map(TriggerScheduler.Problem::message).toList());
+
+		slots.set(new CalendarSlots.Slot("light", "uid-1", "k1", local(june, 22, 0), local(june, 23, 0)));
+		assertTrue(scheduler.status().problems().isEmpty());
+		clock.now = local(june, 22, 0);
+		scheduler.tick();
+		assertEquals("true", light());
+	}
+
 }

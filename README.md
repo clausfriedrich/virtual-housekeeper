@@ -497,7 +497,10 @@ devices. Instead or in addition a trigger can switch an [air conditioner](#air-c
 [radio](#radio).
 
 - **Start and end:** each a clock time, sunrise or sunset, with an offset and a random scatter of
-  up to ± the given minutes. If the end lies before the start, the window ends on the next day.
+  up to ± the given minutes. If the end lies before the start, e.g. 22:00 to 05:00,
+  the window ends on the next day. If that happens only by the season (sunset +60 min to 22:30 in
+  June) or by the random scatter, the trigger is skipped on that day and listed as a problem on
+  **Triggers**.
 - **Weekdays:** the days on which the window starts.
 - **End value:** empty means the opposite of the value for boolean variables; other types need one.
 - **Random pauses** (optional): on phases and pauses of random length alternate within the window,

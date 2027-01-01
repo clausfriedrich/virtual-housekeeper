@@ -4,13 +4,10 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
-import java.time.ZonedDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.random.RandomGenerator;
-
-import de.clausfriedrich.virtualhousekeeper.astro.SunTimes;
 
 /**
  * Turns a trigger into the concrete switching times of one day: draws the random scatter of start
@@ -55,13 +52,18 @@ final class DayPlanner {
 
 	}
 
-	private final ZoneId zone;
-
-	private final SunTimesSource sun;
+	private final WindowTimes windowTimes;
 
 	DayPlanner(ZoneId zone, SunTimesSource sun) {
-		this.zone = zone;
-		this.sun = sun;
+		this.windowTimes = new WindowTimes(zone, sun);
+	}
+
+	/** Why the trigger has no window on the date by its own times, or empty if it has one or is not due. */
+	Optional<String> problem(Trigger trigger, LocalDate date) {
+		if (!trigger.active() || !trigger.weekdays().contains(date.getDayOfWeek())) {
+			return Optional.empty();
+		}
+		return Optional.ofNullable(windowTimes.of(trigger, date).problem());
 	}
 
 	/**
@@ -72,21 +74,17 @@ final class DayPlanner {
 		if (!trigger.active() || !trigger.weekdays().contains(date.getDayOfWeek())) {
 			return Optional.empty();
 		}
-		Instant start;
-		Instant end;
-		try {
-			start = instant(trigger.start(), date, random);
-			end = trigger.end().duration() ? afterStart(start, trigger.end(), random)
-					: instant(trigger.end(), date, random);
-			if (!end.isAfter(start) && !trigger.end().duration()) {
-				end = instant(trigger.end(), date.plusDays(1), random);
-			}
+		WindowTimes.Times times = windowTimes.of(trigger, date);
+		if (times.problem() != null) {
+			return Optional.of(Result.problem(times.problem()));
 		}
-		catch (NoSunEventException e) {
-			return Optional.of(Result.problem(e.getMessage()));
-		}
+		Instant start = scatter(times.start(), trigger.start(), random);
+		// A duration counts from the drawn start.
+		Instant end = scatter(trigger.end().duration()
+				? start.plus(Duration.ofMinutes(trigger.end().offsetMinutes())) : times.end(), trigger.end(), random);
 		if (!end.isAfter(start)) {
-			return Optional.of(Result.problem("The end lies before the start."));
+			return Optional.of(Result.problem("Skipped on this day, because of the random scatter "
+					+ windowTimes.endBeforeStart(start, end)));
 		}
 		List<Action> actions = new ArrayList<>();
 		actions.add(new Action(start, Kind.START));
@@ -110,23 +108,6 @@ final class DayPlanner {
 		return Optional.of(Result.of(new Window(trigger, date, start, end, List.copyOf(actions))));
 	}
 
-	private Instant instant(TimePoint point, LocalDate date, RandomGenerator random) {
-		ZonedDateTime base = switch (point.kind()) {
-			case TIME -> date.atTime(point.time()).atZone(zone);
-			case SUNRISE -> sunTimes(date).sunrise()
-				.orElseThrow(() -> new NoSunEventException("No sunrise on " + date + "."));
-			case SUNSET -> sunTimes(date).sunset()
-				.orElseThrow(() -> new NoSunEventException("No sunset on " + date + "."));
-			case DURATION -> throw new IllegalArgumentException("A duration needs the start.");
-		};
-		return scatter(base.toInstant().plus(Duration.ofMinutes(point.offsetMinutes())), point, random);
-	}
-
-	/** The end of a window given as a duration: the drawn start plus the duration, scattered. */
-	private static Instant afterStart(Instant start, TimePoint duration, RandomGenerator random) {
-		return scatter(start.plus(Duration.ofMinutes(duration.offsetMinutes())), duration, random);
-	}
-
 	private static Instant scatter(Instant time, TimePoint point, RandomGenerator random) {
 		if (point.randomMinutes() > 0) {
 			long scatter = point.randomMinutes() * 60L;
@@ -135,25 +116,9 @@ final class DayPlanner {
 		return time;
 	}
 
-	private SunTimes sunTimes(LocalDate date) {
-		return sun.sunTimes(date)
-			.orElseThrow(() -> new NoSunEventException("Sunrise and sunset are unknown: set LOCATION_LATITUDE "
-					+ "and LOCATION_LONGITUDE."));
-	}
-
 	/** A random length between min and max minutes, to the second. */
 	private static Duration minutes(RandomGenerator random, int min, int max) {
 		return Duration.ofSeconds(random.nextLong(min * 60L, max * 60L + 1));
-	}
-
-	private static final class NoSunEventException extends RuntimeException {
-
-		private static final long serialVersionUID = 1L;
-
-		NoSunEventException(String message) {
-			super(message);
-		}
-
 	}
 
 }

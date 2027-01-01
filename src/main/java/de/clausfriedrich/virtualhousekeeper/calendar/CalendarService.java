@@ -29,16 +29,15 @@ import java.util.function.Function;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import de.clausfriedrich.virtualhousekeeper.astro.SunTimes;
 import de.clausfriedrich.virtualhousekeeper.triggers.CalendarMark;
 import de.clausfriedrich.virtualhousekeeper.triggers.CalendarSlots;
 import de.clausfriedrich.virtualhousekeeper.triggers.CalendarSymbol;
 import de.clausfriedrich.virtualhousekeeper.triggers.Condition;
 import de.clausfriedrich.virtualhousekeeper.triggers.SunTimesSource;
 import de.clausfriedrich.virtualhousekeeper.triggers.TemperatureDuration;
-import de.clausfriedrich.virtualhousekeeper.triggers.TimePoint;
 import de.clausfriedrich.virtualhousekeeper.triggers.Trigger;
 import de.clausfriedrich.virtualhousekeeper.triggers.TriggerRepository;
+import de.clausfriedrich.virtualhousekeeper.triggers.WindowTimes;
 import de.clausfriedrich.virtualhousekeeper.variables.ChangeSource;
 import de.clausfriedrich.virtualhousekeeper.variables.VariableRegistry;
 import de.clausfriedrich.virtualhousekeeper.variables.VariableType;
@@ -627,14 +626,13 @@ public final class CalendarService implements CalendarSlots, AutoCloseable {
 					if (exists) {
 						continue;
 					}
-					Optional<Instant[]> times = standardTimes(t, tomorrow);
-					if (times.isEmpty()) {
-						log.warn("Calendar trigger '{}' cannot be planned for {}: no sunrise or sunset.", t.name(),
-								tomorrow);
+					WindowTimes.Times times = standardTimes(t, tomorrow);
+					if (times.problem() != null) {
+						log.warn("Calendar trigger '{}' gets no entry for {}: {}", t.name(), tomorrow, times.problem());
 						continue;
 					}
-					Instant start = times.get()[0];
-					Instant end = times.get()[1];
+					Instant start = times.start();
+					Instant end = times.end();
 					String description = note;
 					if (t.temperatureDuration() != null) {
 						long normal = Duration.between(start, end).toMinutes();
@@ -672,34 +670,8 @@ public final class CalendarService implements CalendarSlots, AutoCloseable {
 	 * Start and end of a trigger on a day by its own times, with the offset and without random
 	 * scatter. An entry is played at its times plus scatter only, so the offset goes into the entry.
 	 */
-	Optional<Instant[]> standardTimes(Trigger t, LocalDate date) {
-		Optional<ZonedDateTime> start = base(t.start(), date);
-		if (start.isEmpty()) {
-			return Optional.empty();
-		}
-		if (t.end().duration()) {
-			return Optional.of(new Instant[] { start.get().toInstant(),
-					start.get().plusMinutes(t.end().offsetMinutes()).toInstant() });
-		}
-		Optional<ZonedDateTime> end = base(t.end(), date);
-		if (end.isEmpty()) {
-			return Optional.empty();
-		}
-		ZonedDateTime e = end.get();
-		if (!e.isAfter(start.get())) {
-			e = base(t.end(), date.plusDays(1)).orElse(e.plusDays(1));
-		}
-		return Optional.of(new Instant[] { start.get().toInstant(), e.toInstant() });
-	}
-
-	private Optional<ZonedDateTime> base(TimePoint p, LocalDate date) {
-		Optional<ZonedDateTime> base = switch (p.kind()) {
-			case TIME -> Optional.of(LocalDateTime.of(date, p.time()).atZone(zone));
-			case SUNRISE -> sun.sunTimes(date).flatMap(SunTimes::sunrise);
-			case SUNSET -> sun.sunTimes(date).flatMap(SunTimes::sunset);
-			case DURATION -> Optional.<ZonedDateTime>empty();
-		};
-		return base.map(t -> t.plusMinutes(p.offsetMinutes()));
+	WindowTimes.Times standardTimes(Trigger t, LocalDate date) {
+		return new WindowTimes(zone, sun).of(t, date);
 	}
 
 	private static String newUid() {

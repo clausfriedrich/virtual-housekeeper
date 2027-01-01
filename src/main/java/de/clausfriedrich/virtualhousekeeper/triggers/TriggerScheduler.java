@@ -58,6 +58,9 @@ public final class TriggerScheduler implements AutoCloseable {
 	/** Result of a command that was handed over and whose outcome is not known yet. */
 	private static final String PENDING = "pending";
 
+	/** Begins the problem of a calendar trigger whose own times give no entry. */
+	private static final String NO_ENTRY = "No calendar entry. ";
+
 	private static final DateTimeFormatter NOTE_TIME = DateTimeFormatter.ofPattern("HH:mm");
 
 	/**
@@ -433,10 +436,18 @@ public final class TriggerScheduler implements AutoCloseable {
 			planWindow(trigger, date, null, now);
 			return;
 		}
+		boolean entry = false;
 		for (CalendarSlots.Slot slot : calendar.slots(date)) {
 			if (slot.triggerId().equals(trigger.id())) {
+				entry = true;
 				planSlot(trigger, slot, date, now);
 			}
+		}
+		if (!entry) {
+			// The planning at 18:00 creates no entry for such a day.
+			planner.problem(trigger, date)
+				.ifPresent(p -> problems.get(date)
+					.add(new Problem(trigger.id(), trigger.name(), date, NO_ENTRY + p)));
 		}
 	}
 
@@ -503,7 +514,11 @@ public final class TriggerScheduler implements AutoCloseable {
 			for (CalendarSlots.Slot slot : slots) {
 				triggers.get(slot.triggerId())
 					.filter(Trigger::calendar)
-					.ifPresent(t -> planSlot(t, slot, date, now));
+					.ifPresent(t -> {
+						problems.get(date)
+							.removeIf(p -> p.triggerId().equals(t.id()) && p.message().startsWith(NO_ENTRY));
+						planSlot(t, slot, date, now);
+					});
 			}
 		}
 	}
