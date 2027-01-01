@@ -40,7 +40,7 @@ planned.
 | Weather | Forecast, rain balance, settings of the rain logic |
 | Trends | The trend tiles of the overview: small charts of CCU-Historian values and weather forecasts |
 | Triggers | The triggers, today's switching times, the last actions |
-| Presence | Whether anybody is at home and why; phones, motion sensors, outer doors |
+| Presence | Whether anybody is at home and why; automatic simulation, phones, motion sensors, outer doors |
 | Cameras | Cameras, camera types, which variable an event sets, and the monitoring for outages and covered lenses |
 | Radio | Sonos speakers with their state, radio stations to listen to, quiet hours and limits |
 | News | The news feeds for the AI and their state; article texts and cleanup of the database |

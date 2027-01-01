@@ -28,6 +28,7 @@ import de.clausfriedrich.virtualhousekeeper.climate.AirConditioner;
 import de.clausfriedrich.virtualhousekeeper.climate.ClimateService;
 import de.clausfriedrich.virtualhousekeeper.presence.PresenceService;
 import de.clausfriedrich.virtualhousekeeper.triggers.TriggerScheduler;
+import de.clausfriedrich.virtualhousekeeper.variables.ChangeSource;
 import de.clausfriedrich.virtualhousekeeper.variables.Variable;
 import de.clausfriedrich.virtualhousekeeper.variables.VariableDefinition;
 import de.clausfriedrich.virtualhousekeeper.variables.VariableRegistry;
@@ -131,11 +132,23 @@ class OverviewServlet extends HttpServlet {
 		String simulation = value(Variables.PRESENCE_SIMULATION);
 		boolean running = Boolean.parseBoolean(simulation);
 		html.append(tile("Simulation", "lightbulb", Html.dot(running ? "ok" : "off") + (running ? "On" : "Off"),
-				running ? "The presence simulation runs" : "The presence simulation is off"));
+				running ? simulationText(dayStatus) : "The presence simulation is off"));
 		html.append(forecastTile(today));
 		html.append(stationTile());
 		html.append(climateTiles());
 		return html.append("</section>").toString();
+	}
+
+	/** Who switched the simulation on: the housekeeper itself, the calendar or somebody by hand. */
+	private String simulationText(List<String> dayStatus) {
+		ChangeSource source = registry.get(Variables.PRESENCE_SIMULATION).map(v -> v.value().source()).orElse(null);
+		return switch (source) {
+			case PRESENCE -> "Started by itself: nobody is at home";
+			case CALENDAR -> "Switched on by the calendar"
+					+ (dayStatus.isEmpty() ? "" : ": " + String.join(", ", dayStatus));
+			case ADMIN, AI, CCU -> "Switched on by hand (" + (source == ChangeSource.ADMIN ? "admin" : source) + ")";
+			case null, default -> "The presence simulation runs";
+		};
 	}
 
 	private String forecastTile(LocalDate today) {

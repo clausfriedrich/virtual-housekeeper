@@ -4,7 +4,8 @@ The housekeeper can send a short message to your phone over [Pushover](https://p
 trigger starts, does not start or stops early. You choose per trigger, e.g. for the irrigation but
 not for the lights. Reminders of dates, e.g. of the waste collection, are set up under
 [Calendar feeds](calendar-feeds.md#reminders), messages about cameras that are gone or covered
-under [Cameras](cameras.md#monitoring); they use the same access.
+under [Cameras](cameras.md#monitoring), those of the automatic simulation under
+[Presence](presence.md#automatic-simulation); they use the same access.
 
 ## Setup
 
@@ -43,7 +44,8 @@ The messages are in German:
 | `BEW Kreis 1 ausgefallen: Bedingung nicht erfüllt (garden.irrigation on)` | it did not switch on at its time |
 | `BEW Kreis 1 vorzeitig gestoppt: Bedingung nicht mehr erfüllt (garden.rain_enough off)` | it stopped before the planned end |
 
-Other reasons are a stopped simulation, a changed trigger, and a changed or deleted calendar entry.
+Other reasons are a stopped simulation, somebody coming home (the light then stays on), a changed trigger,
+and a changed or deleted calendar entry.
 The planned end sends no message. Saving a trigger while it is running switches it off and on
 again, so it reports both.
 
@@ -53,7 +55,8 @@ second time.
 
 ## What goes to Pushover
 
-The messages pass the servers of Pushover. Those of triggers hold only the name of the trigger, what happened and
+The messages pass the servers of Pushover. Those of the automatic simulation say that it started, or that it
+ended because somebody is at home. Those of triggers hold only the name of the trigger, what happened and
 the reason with the condition as written at the trigger, no measured values. Only messages about covered cameras and the test on the
 page **Cameras** carry a picture.
 

@@ -210,6 +210,16 @@ class RadioTriggerTest {
 		assertEquals("PLAYING", kitchen.state, "the window still runs");
 	}
 
+	@Test
+	void stopsWhenSomebodyComesHome() {
+		save(Map.of("kueche", 12), null);
+		at("14:00");
+		assertEquals("PLAYING", kitchen.state);
+		scheduler.endSimulationOnReturn("somebody is at home");
+		flush();
+		assertEquals("STOPPED", kitchen.state);
+	}
+
 	private static Trigger always() {
 		return new Trigger("morning", "Radio", true, false, false, EnumSet.allOf(DayOfWeek.class), null, null, null,
 				time("14:00", 0), time("15:00", 0), null, List.of(), false, false, null, null, true, null,
