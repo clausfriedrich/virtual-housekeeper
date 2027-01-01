@@ -155,7 +155,7 @@ class RadioTriggerTest {
 	}
 
 	private static Trigger trigger(RadioTarget target, String variable, TimePoint start, TimePoint end) {
-		return new Trigger("morning", "Radio", true, false, false, EnumSet.allOf(DayOfWeek.class), variable, "true",
+		return new Trigger("morning", "Radio", true, false, true, EnumSet.allOf(DayOfWeek.class), variable, "true",
 				"false", start, end, null, List.of(), false, false, null, null, true, null, target);
 	}
 
@@ -208,6 +208,26 @@ class RadioTriggerTest {
 		assertEquals(40, kitchen.volume);
 		simulation(true);
 		assertEquals("PLAYING", kitchen.state, "the window still runs");
+	}
+
+	private static Trigger always() {
+		return new Trigger("morning", "Radio", true, false, false, EnumSet.allOf(DayOfWeek.class), null, null, null,
+				time("14:00", 0), time("15:00", 0), null, List.of(), false, false, null, null, true, null,
+				new RadioTarget(Map.of("kueche", 12), List.of("talk"), 100));
+	}
+
+	@Test
+	void withoutTheTickItPlaysWithoutTheSimulation() {
+		simulation(false);
+		triggers.save(always());
+		at("14:00");
+		assertEquals("PLAYING", kitchen.state);
+		simulation(true);
+		simulation(false);
+		assertEquals("PLAYING", kitchen.state, "the end of the simulation does not touch it");
+		at("15:00");
+		assertEquals("STOPPED", kitchen.state);
+		assertEquals(40, kitchen.volume);
 	}
 
 	@Test
@@ -349,7 +369,9 @@ class RadioTriggerTest {
 			}
 		}
 		assertTrue(resting > 8 && resting < 42, "resting " + resting);
-		assertEquals(60 - resting, days.size(), "no fixed pattern");
+		// The times are drawn to the second from two hours with a random seed: in about one of ten runs two days
+		// share one by chance. More than three repetitions would be a pattern.
+		assertTrue(days.size() >= 60 - resting - 3, "no fixed pattern: " + days.size() + " of " + (60 - resting));
 	}
 
 	@Test
@@ -381,7 +403,9 @@ class RadioTriggerTest {
 	void theTriggerIsStoredWithItsRadio() {
 		save(Map.of("kueche", 12), null);
 		assertEquals(triggers.list(), TriggerRepository.open(dataDir, registry).list());
-		assertTrue(triggers.list().getFirst().onlyDuringSimulation());
+		Trigger always = always();
+		triggers.save(always);
+		assertEquals(always, TriggerRepository.open(dataDir, registry).get("morning").orElseThrow());
 		RadioTarget target = new RadioTarget(Map.of("kueche", 12), List.of("talk"), 100);
 		assertThrows(IllegalArgumentException.class,
 				() -> new Trigger("x", "X", true, false, true, EnumSet.allOf(DayOfWeek.class), null, null, null,

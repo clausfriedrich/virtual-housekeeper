@@ -39,8 +39,7 @@ import java.util.stream.Collectors;
  *                             only for calendar triggers; {@code null} for the normal duration
  * @param notifyPhone          reports to the phone when the trigger starts, does not start or stops early
  * @param climate              the air conditioner it switches, {@code null} for none
- * @param radio                the radio it plays, {@code null} for none; such a trigger always switches
- *                             only during the simulation
+ * @param radio                the radio it plays, {@code null} for none
  */
 public record Trigger(String id, String name, boolean active, boolean aiMayEdit, boolean onlyDuringSimulation,
 		Set<DayOfWeek> weekdays, String variable, String value, String endValue, TimePoint start, TimePoint end,
@@ -94,7 +93,6 @@ public record Trigger(String id, String name, boolean active, boolean aiMayEdit,
 			if (pauses != null) {
 				throw new IllegalArgumentException("Random pauses are not possible with radio.");
 			}
-			onlyDuringSimulation = true;
 		}
 		Objects.requireNonNull(start, "start");
 		Objects.requireNonNull(end, "end");

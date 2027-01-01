@@ -457,7 +457,7 @@ device. Versions before 0.22 cannot read a `triggers.json` with a trigger that h
 Plays internet radio on Sonos speakers over their local UPnP interface (SOAP over HTTP on port 1400), with the
 HTTP client of the JDK. Speakers are addressed by fixed IP addresses, because discovery by multicast usually does
 not work from a container in a bridge network. Speakers, stations, quiet hours and limits are edited on `/radio` and
-stored in `DATA_DIR/radio.json`. The admin can listen to a station for 30 seconds, triggers play radio during the
+stored in `DATA_DIR/radio.json`. The admin can listen to a station for 30 seconds, triggers play radio, e.g. during the
 presence simulation, and the AI can start and stop it on released speakers.
 
 A trigger with radio draws its speaker, station, times and whether it plays that day from a seed in
