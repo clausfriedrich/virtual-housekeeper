@@ -369,7 +369,9 @@ class RadioTriggerTest {
 			}
 		}
 		assertTrue(resting > 8 && resting < 42, "resting " + resting);
-		assertEquals(60 - resting, days.size(), "no fixed pattern");
+		// The times are drawn to the second from two hours with a random seed: in about one of ten runs two days
+		// share one by chance. More than three repetitions would be a pattern.
+		assertTrue(days.size() >= 60 - resting - 3, "no fixed pattern: " + days.size() + " of " + (60 - resting));
 	}
 
 	@Test

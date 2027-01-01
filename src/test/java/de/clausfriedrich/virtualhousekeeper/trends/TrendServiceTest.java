@@ -122,6 +122,20 @@ class TrendServiceTest {
 	}
 
 	@Test
+	void groupIsSavedAndLoaded() throws Exception {
+		TrendService s = service(null, null, NOW);
+		s.save(TrendTileTest.line());
+		assertTrue(!Files.readString(dir.resolve("trends.json")).contains("group"), "only written if set");
+		s.save(new TrendTile("", "Regen", Source.OPEN_METEO, null, Chart.BAR, "next48h", "1h", Aggregate.SUM, "mm", 1,
+				9, " Wetter "));
+		List<TrendTile> again = service(null, null, NOW).list();
+		assertEquals(List.of("", "Wetter"), again.stream().map(TrendTile::group).toList());
+		assertEquals("Wetter", again.get(1).withId("other").group());
+		assertThrows(IllegalArgumentException.class, () -> s.save(new TrendTile("", "Regen", Source.OPEN_METEO, null,
+				Chart.BAR, "next48h", "1h", Aggregate.SUM, "mm", 1, 9, "x".repeat(41))));
+	}
+
+	@Test
 	void invalidTileIsNotSaved() {
 		TrendService s = service(null, null, NOW);
 		assertThrows(IllegalArgumentException.class, () -> s.save(new TrendTile("x", "X", Source.HISTORIAN, null,

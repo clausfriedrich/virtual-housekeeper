@@ -6,8 +6,10 @@ import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 import de.clausfriedrich.virtualhousekeeper.trends.TrendService.Point;
 import de.clausfriedrich.virtualhousekeeper.trends.TrendService.Series;
@@ -34,24 +36,77 @@ public final class TrendChart {
 	 * @return the {@code <svg>} element, or an empty string without values
 	 */
 	public static String svg(TrendTile.Chart chart, Series series, ZoneId zone, String label) {
-		if (!series.hasValues()) {
+		return svg(List.of(new Entry(chart, series)), null, zone, label);
+	}
+
+	/** One series of a chart and how it is drawn. */
+	public record Entry(TrendTile.Chart chart, Series series) {
+	}
+
+	/**
+	 * Several series on one time axis and one value axis; the n-th has the CSS class {@code s<n>}.
+	 * Bars of the same interval stand side by side.
+	 *
+	 * @param entries those without values are left out but keep their number
+	 * @param now     where a line marks the current time, {@code null} for none
+	 * @return the {@code <svg>} element, or an empty string without values
+	 */
+	public static String svg(List<Entry> entries, Instant now, ZoneId zone, String label) {
+		List<Entry> shown = entries.stream().filter(e -> e.series().hasValues()).toList();
+		if (shown.isEmpty()) {
 			return "";
 		}
-		Scale s = scale(chart, series);
+		Scale s = scale(shown);
 		StringBuilder svg = new StringBuilder();
 		svg.append("<svg class=\"chart\" viewBox=\"0 0 ").append(WIDTH).append(' ').append(HEIGHT)
 			.append("\" preserveAspectRatio=\"none\" role=\"img\" aria-label=\"").append(escape(label))
 			.append("\"><title>").append(escape(label)).append("</title>");
-		midnights(svg, series, zone);
-		switch (chart) {
-			case LINE -> line(svg, series, s);
-			case BAND -> {
-				band(svg, series, s);
-				line(svg, series, s);
+		midnights(svg, s, zone);
+		Map<Instant, List<Integer>> bars = new HashMap<>();
+		for (int i = 0; i < entries.size(); i++) {
+			Entry e = entries.get(i);
+			int number = i;
+			if (e.chart() == TrendTile.Chart.BAR) {
+				e.series().points().stream().filter(p -> p.value() != null)
+					.forEach(p -> bars.computeIfAbsent(p.begin(), t -> new ArrayList<>()).add(number));
 			}
-			case BAR -> bars(svg, series, s);
+		}
+		for (int i = 0; i < entries.size(); i++) {
+			Entry e = entries.get(i);
+			if (!e.series().hasValues()) {
+				continue;
+			}
+			if (i > 0) {
+				svg.append("<g class=\"s").append(i + 1).append("\">");
+			}
+			switch (e.chart()) {
+				case LINE -> line(svg, e.series(), s);
+				case BAND -> {
+					band(svg, e.series(), s);
+					line(svg, e.series(), s);
+				}
+				case BAR -> bars(svg, e.series(), i, s, bars);
+			}
+			if (i > 0) {
+				svg.append("</g>");
+			}
+		}
+		if (!bars.isEmpty()) {
+			double base = s.y(BigDecimal.ZERO);
+			svg.append("<line class=\"base\" x1=\"0\" x2=\"").append(WIDTH).append("\" y1=\"").append(f(base))
+				.append("\" y2=\"").append(f(base)).append("\"/>");
+		}
+		if (now != null) {
+			double x = s.x(now);
+			svg.append("<line class=\"now\" x1=\"").append(f(x)).append("\" x2=\"").append(f(x))
+				.append("\" y1=\"0\" y2=\"").append(HEIGHT).append("\"/>");
 		}
 		return svg.append("</svg>").toString();
+	}
+
+	/** Position of a time in the chart of the series with values, in percent of the width. */
+	public static double percent(List<Entry> entries, Instant t) {
+		return scale(entries.stream().filter(e -> e.series().hasValues()).toList()).x(t) * 100 / WIDTH;
 	}
 
 	private record Scale(Instant from, Instant to, double lo, double hi) {
@@ -66,28 +121,32 @@ public final class TrendChart {
 		}
 	}
 
-	private static Scale scale(TrendTile.Chart chart, Series series) {
+	private static Scale scale(List<Entry> entries) {
+		Instant from = entries.stream().map(e -> e.series().from()).min(Instant::compareTo).orElseThrow();
+		Instant to = entries.stream().map(e -> e.series().to()).max(Instant::compareTo).orElseThrow();
 		double lo = Double.MAX_VALUE;
 		double hi = -Double.MAX_VALUE;
-		for (Point p : series.points()) {
-			if (p.value() == null) {
-				continue;
-			}
-			lo = Math.min(lo, p.value().doubleValue());
-			hi = Math.max(hi, p.value().doubleValue());
-			if (chart == TrendTile.Chart.BAND && p.min() != null && p.max() != null) {
-				lo = Math.min(lo, p.min().doubleValue());
-				hi = Math.max(hi, p.max().doubleValue());
+		for (Entry e : entries) {
+			for (Point p : e.series().points()) {
+				if (p.value() == null) {
+					continue;
+				}
+				lo = Math.min(lo, p.value().doubleValue());
+				hi = Math.max(hi, p.value().doubleValue());
+				if (e.chart() == TrendTile.Chart.BAND && p.min() != null && p.max() != null) {
+					lo = Math.min(lo, p.min().doubleValue());
+					hi = Math.max(hi, p.max().doubleValue());
+				}
 			}
 		}
-		if (chart == TrendTile.Chart.BAR) {
+		if (entries.stream().anyMatch(e -> e.chart() == TrendTile.Chart.BAR)) {
 			// Bars start at zero; all zero still shows the base line.
 			lo = Math.min(0, lo);
 			hi = Math.max(0, hi);
 			if (hi - lo < 1e-9) {
 				hi = lo + 1;
 			}
-			return new Scale(series.from(), series.to(), lo, hi + (hi - lo) * 0.05);
+			return new Scale(from, to, lo, hi + (hi - lo) * 0.05);
 		}
 		// At least one unit high, so that a flat course does not look like a storm.
 		double span = hi - lo;
@@ -96,17 +155,15 @@ public final class TrendChart {
 			lo = mid - 0.5;
 			hi = mid + 0.5;
 		}
-		return new Scale(series.from(), series.to(), lo, hi);
+		return new Scale(from, to, lo, hi);
 	}
 
-	private static void midnights(StringBuilder svg, Series series, ZoneId zone) {
-		ZonedDateTime t = series.from().atZone(zone).truncatedTo(ChronoUnit.DAYS).plusDays(1);
-		long days = ChronoUnit.DAYS.between(series.from(), series.to());
-		if (days > 14) {
+	private static void midnights(StringBuilder svg, Scale s, ZoneId zone) {
+		if (ChronoUnit.DAYS.between(s.from(), s.to()) > 14) {
 			return;
 		}
-		Scale s = new Scale(series.from(), series.to(), 0, 1);
-		for (; t.toInstant().isBefore(series.to()); t = t.plusDays(1)) {
+		ZonedDateTime t = s.from().atZone(zone).truncatedTo(ChronoUnit.DAYS).plusDays(1);
+		for (; t.toInstant().isBefore(s.to()); t = t.plusDays(1)) {
 			double x = s.x(t.toInstant());
 			svg.append("<line class=\"day\" x1=\"").append(f(x)).append("\" x2=\"").append(f(x))
 				.append("\" y1=\"0\" y2=\"").append(HEIGHT).append("\"/>");
@@ -176,22 +233,23 @@ public final class TrendChart {
 		svg.append("<polygon class=\"band\" points=\"").append(points.toString().strip()).append("\"/>");
 	}
 
-	private static void bars(StringBuilder svg, Series series, Scale s) {
+	/** @param all the numbers of the bar series that have a value at the start of an interval; they share its width */
+	private static void bars(StringBuilder svg, Series series, int number, Scale s,
+			Map<Instant, List<Integer>> all) {
 		double base = s.y(BigDecimal.ZERO);
 		for (Point p : series.points()) {
 			if (p.value() == null || p.value().signum() == 0) {
 				continue;
 			}
-			double x1 = s.x(p.begin());
-			double x2 = s.x(p.end());
-			double gap = Math.min(1, (x2 - x1) * 0.15);
+			List<Integer> sharing = all.get(p.begin());
+			double width = (s.x(p.end()) - s.x(p.begin())) / sharing.size();
+			double x1 = s.x(p.begin()) + width * sharing.indexOf(number);
+			double gap = Math.min(1, width * 0.15);
 			double y = s.y(p.value());
 			svg.append("<rect class=\"bar\" x=\"").append(f(x1 + gap / 2)).append("\" y=\"")
-				.append(f(Math.min(y, base))).append("\" width=\"").append(f(Math.max(0.5, x2 - x1 - gap)))
+				.append(f(Math.min(y, base))).append("\" width=\"").append(f(Math.max(0.5, width - gap)))
 				.append("\" height=\"").append(f(Math.abs(base - y))).append("\"/>");
 		}
-		svg.append("<line class=\"base\" x1=\"0\" x2=\"").append(WIDTH).append("\" y1=\"").append(f(base))
-			.append("\" y2=\"").append(f(base)).append("\"/>");
 	}
 
 	private static Instant mid(Point p) {

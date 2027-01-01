@@ -262,6 +262,11 @@ public final class TrendService implements AutoCloseable {
 
 	// --- values -------------------------------------------------------------------------------------
 
+	/** The current time, as the periods of the tiles see it. */
+	public Instant now() {
+		return clock.instant();
+	}
+
 	/** What the tile shows now. */
 	public Series series(TrendTile tile) {
 		Instant now = clock.instant();
@@ -469,6 +474,9 @@ public final class TrendService implements AutoCloseable {
 			m.put("unit", t.unit());
 			m.put("decimals", t.decimals());
 			m.put("order", t.order());
+			if (!t.group().isEmpty()) {
+				m.put("group", t.group());
+			}
 			out.add(m);
 		}
 		Map<String, Object> root = new LinkedHashMap<>();
@@ -507,7 +515,8 @@ public final class TrendService implements AutoCloseable {
 						TrendTile.Chart.of(Objects.requireNonNullElse(JsonFiles.string(m, "chart", file), "")),
 						JsonFiles.string(m, "range", file), JsonFiles.string(m, "interval", file),
 						Aggregate.of(Objects.requireNonNullElse(JsonFiles.string(m, "aggregate", file), "")),
-						JsonFiles.string(m, "unit", file), decimals == null ? 1 : decimals, order == null ? 0 : order);
+						JsonFiles.string(m, "unit", file), decimals == null ? 1 : decimals, order == null ? 0 : order,
+						JsonFiles.string(m, "group", file));
 				t.validate();
 				result.add(t);
 			}

@@ -20,9 +20,10 @@ import java.util.regex.Pattern;
  * @param unit        shown after the numbers, may be empty
  * @param decimals    decimal places, 0 to 3
  * @param order       position among the trend tiles, smaller first
+ * @param group       trends with the same group are shown together in one tile with this title; empty for an own tile
  */
 public record TrendTile(String id, String title, Source source, Long historianId, Chart chart, String range,
-		String interval, Aggregate aggregate, String unit, int decimals, int order) {
+		String interval, Aggregate aggregate, String unit, int decimals, int order, String group) {
 
 	/** At most this many values per chart. */
 	public static final int MAX_POINTS = 400;
@@ -132,12 +133,19 @@ public record TrendTile(String id, String title, Source source, Long historianId
 		unit = unit == null ? "" : unit.strip();
 		range = range == null ? "" : range.strip().toLowerCase(Locale.ROOT);
 		interval = interval == null ? "" : interval.strip().toLowerCase(Locale.ROOT);
+		group = group == null ? "" : group.strip();
+	}
+
+	/** A trend with its own tile. */
+	public TrendTile(String id, String title, Source source, Long historianId, Chart chart, String range,
+			String interval, Aggregate aggregate, String unit, int decimals, int order) {
+		this(id, title, source, historianId, chart, range, interval, aggregate, unit, decimals, order, "");
 	}
 
 	/** The same tile with another id. */
 	public TrendTile withId(String newId) {
 		return new TrendTile(newId, title, source, historianId, chart, range, interval, aggregate, unit, decimals,
-				order);
+				order, group);
 	}
 
 	/** Whether the period lies ahead (forecast). */
@@ -189,6 +197,9 @@ public record TrendTile(String id, String title, Source source, Long historianId
 		}
 		if (unit.length() > 10) {
 			throw new IllegalArgumentException("The unit may have at most 10 characters.");
+		}
+		if (group.length() > 40) {
+			throw new IllegalArgumentException("The group may have at most 40 characters.");
 		}
 		if (decimals < 0 || decimals > 3) {
 			throw new IllegalArgumentException("Decimals must be 0 to 3.");

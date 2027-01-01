@@ -17,10 +17,25 @@ hours as bars. No tile is built in; you add them on the **Trends** page.
 | Value | `mean`, `min`, `max` or `delta` (increase of a meter, e.g. a rain counter) for the CCU-Historian; `sum` for Open-Meteo |
 | Unit, decimals | How the numbers are shown |
 | Order | Position among the trend tiles |
+| Group | Trends with the same group share one tile; empty: an own tile |
 
 The big number shows the latest value; for `delta` and `sum` it shows the total of the period.
 Below it are the lowest and highest value of the chart. Dotted lines mark midnight. Intervals
 without values stay empty.
+
+## Several trends in one tile
+
+Give trends the same **Group**, e.g. `Rain` for the measured rain and the rain forecast. They then
+share one wider tile with the group as title, at the position of the first of them; **Order** also
+sorts them within the tile. Each trend keeps its number, period and lowest and highest value.
+
+- Trends with the same unit share one chart on one time axis, each in its own colour (at most four
+  per chart). Totals and bars also need the same interval, because mm per hour and mm per day do not
+  compare.
+- Other units, and trends without a unit, get their own chart below in the same tile.
+- If a chart shows both past values and a forecast, a line marks the current time. In the current
+  hour the measured and the forecast rain stand side by side.
+- A group with only one trend looks like a tile of its own, with the title of the trend.
 
 ## Examples
 
