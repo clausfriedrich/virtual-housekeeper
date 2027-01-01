@@ -982,6 +982,56 @@ class AdminServerTest {
 	}
 
 	@Test
+	void aTriggerIsEditedRightBelowItsRowInTheList() throws Exception {
+		HttpClient client = browser();
+		login(client, USER, PASSWORD);
+		String url = httpsBase + "/triggers";
+		String form = "action=save&id=&name=Row+one&active=on&day%3AMONDAY=on&variable=presence.away&value=true"
+				+ "&endValue=&startKind=time&startTime=18%3A00&endKind=time&endTime=22%3A30";
+		HttpResponse<String> created = post(client, url, form);
+		assertEquals("/triggers?saved=row-one#trigger-row-one", location(created));
+		post(client, url, form.replace("Row+one", "Row+two"));
+		try {
+			String list = get(client, url + "?saved=row-one").body();
+			assertTrue(list.contains("aria-label=\"Edit Row one\">Edit</a> <span class=\"ok\">Saved.</span>"), list);
+			assertTrue(list.contains("href=\"/triggers?edit=row-one#trigger-row-one\""), list);
+			assertTrue(list.contains("<h2>New trigger</h2>"), list);
+			assertFalse(list.contains("class=\"panel\""), list);
+
+			assertFormBetweenTheRows(get(client, url + "?edit=row-one").body());
+
+			String changed = form.replace("id=&", "id=row-one&");
+			HttpResponse<String> invalid = post(client, url, changed.replace("18%3A00", "six"));
+			assertEquals(400, invalid.statusCode());
+			assertFormBetweenTheRows(invalid.body());
+			assertTrue(invalid.body().indexOf("must look like 22:30") > invalid.body().indexOf("class=\"panel\""),
+					"the error stands in the form");
+			assertTrue(invalid.body().contains("value=\"six\""), "the form keeps what was entered");
+
+			HttpResponse<String> saved = post(client, url, changed.replace("18%3A00", "19%3A00"));
+			assertEquals("/triggers?saved=row-one#trigger-row-one", location(saved));
+			assertTrue(get(client, url).body().contains("<td>19:00</td>"));
+
+			String invalidNew = post(client, url, form.replace("18%3A00", "six")).body();
+			assertFalse(invalidNew.contains("class=\"panel\""), "a new trigger has no row yet");
+			assertTrue(invalidNew.indexOf("must look like 22:30") > invalidNew.indexOf("<h2>New trigger</h2>"));
+		}
+		finally {
+			assertEquals("/triggers?deleted", location(post(client, url, "action=delete&id=row-one")));
+			post(client, url, "action=delete&id=row-two");
+		}
+	}
+
+	/** The form of row one stands between the rows, and there is only this form. */
+	private static void assertFormBetweenTheRows(String page) {
+		int row = page.indexOf("<tr id=\"trigger-row-one\" class=\"editing\">");
+		int form = page.indexOf("<form method=\"post\" action=\"/triggers#trigger-row-one\">");
+		int next = page.indexOf("<tr id=\"trigger-row-two\">");
+		assertTrue(row >= 0 && row < form && form < next, page);
+		assertEquals(page.indexOf("name=\"startKind\""), page.lastIndexOf("name=\"startKind\""), "only one form");
+	}
+
+	@Test
 	void aTriggerCanSwitchAnAirConditioner() throws Exception {
 		HttpClient client = browser();
 		login(client, USER, PASSWORD);

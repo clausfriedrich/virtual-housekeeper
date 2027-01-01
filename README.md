@@ -193,7 +193,8 @@ Cloudflare Tunnel or any other way to the internet (see
   the CCU reports (types logic and number), in the table and for a new variable; there it also
   switches on "Send to CCU" and sets the type. Until the CCU was read once, the name is typed.
 - **Triggers** (`/triggers`): the triggers, today's planned switching times and the last actions,
-  plus the form to create, change and delete a trigger (see [Triggers](#triggers-and-presence-simulation)).
+  plus the form to create a trigger; **Edit** opens the form to change or delete a trigger right
+  below it in the list (see [Triggers](#triggers-and-presence-simulation)).
 - **Presence** (`/presence`): whether anybody is at home and why, the watched phones, the motion
   sensors and outer doors from the CCU-Historian, the times and the automatic simulation (see [Presence detection](#presence-detection)).
 - **Settings** (`/settings`): "The AI may use the variable tools over MCP" and "The AI may change
