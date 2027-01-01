@@ -277,8 +277,9 @@ public final class TrendService implements AutoCloseable {
 		Duration interval = tile.intervalDuration();
 		Duration range = tile.rangeDuration();
 		if (tile.source() == Source.OPEN_METEO) {
-			// The forecast starts with the current hour, whatever the interval.
-			Instant from = floor(now, Duration.ofHours(1));
+			// Ahead it starts with the current hour, whatever the interval; back it is the period of the
+			// CCU-Historian, so that both can be compared.
+			Instant from = tile.ahead() ? floor(now, Duration.ofHours(1)) : begin(tile, now);
 			return forecastSeries(tile, from, from.plus(range), interval, now);
 		}
 		Instant from = begin(tile, now);
@@ -336,14 +337,15 @@ public final class TrendService implements AutoCloseable {
 		for (Instant t = from; t.isBefore(to); t = t.plus(interval)) {
 			List<BigDecimal> values = new ArrayList<>();
 			for (Instant h = t; h.isBefore(t.plus(interval)); h = h.plus(Duration.ofHours(1))) {
-				BigDecimal value = hourly.get(h);
+				// Like measured values, a period back ends now, also within a wide interval.
+				BigDecimal value = !tile.ahead() && h.isAfter(now) ? null : hourly.get(h);
 				if (value != null) {
 					values.add(value);
 				}
 			}
 			points.add(new Point(t, t.plus(interval), combine(tile.aggregate(), values), null, null));
 		}
-		return finish(tile, from, to, points, points.get(0).value());
+		return finish(tile, from, to, points, points.get(tile.ahead() ? 0 : points.size() - 1).value());
 	}
 
 	/** One value for the hours of an interval, {@code null} without hours. */

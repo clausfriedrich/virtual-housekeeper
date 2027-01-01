@@ -209,8 +209,8 @@ class TrendsServlet extends HttpServlet {
 				placeholder="own tile" autocomplete="off"></label>
 				</div>
 				<datalist id="trend-groups">%s</datalist>
-				<p class="muted">Period: <code>48h</code> or <code>7d</code> back from now (CCU-Historian), \
-				<code>next48h</code> ahead (Open-Meteo, at most 48 h). Interval: width of one value, e.g. \
+				<p class="muted">Period: <code>48h</code> or <code>7d</code> back from now (Open-Meteo: at most 7 d), \
+				<code>next48h</code> ahead (only Open-Meteo, at most 48 h). Interval: width of one value, e.g. \
 				<code>15m</code>, <code>1h</code>, <code>1d</code>; at most 400 values. The CCU-Historian id is the \
 				number of the data point in the CCU-Historian: type part of its name, room or id and choose it \
 				from the list. Rain from a weather station: its rain counter with \

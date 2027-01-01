@@ -5,6 +5,7 @@ import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+import de.clausfriedrich.virtualhousekeeper.weather.Forecast;
 import de.clausfriedrich.virtualhousekeeper.weather.HourlyValue;
 
 /**
@@ -16,7 +17,7 @@ import de.clausfriedrich.virtualhousekeeper.weather.HourlyValue;
  * @param source      where the values come from
  * @param historianId data point of the CCU-Historian, only with {@link Source#HISTORIAN}
  * @param chart       kind of chart
- * @param range       period: {@code 48h}, {@code 7d} back from now, or {@code next48h} ahead (forecast)
+ * @param range       period: {@code 48h}, {@code 7d} back from now, or {@code next48h} ahead (only Open-Meteo)
  * @param interval    width of one value in the chart, e.g. {@code 1h}, {@code 15m}, {@code 1d}
  * @param aggregate   what one value shows
  * @param unit        shown after the numbers, may be empty
@@ -34,6 +35,9 @@ public record TrendTile(String id, String title, Source source, Long historianId
 
 	/** Open-Meteo has the forecast for at most this far ahead (today and two more days are fetched). */
 	public static final Duration MAX_FORECAST = Duration.ofHours(48);
+
+	/** Open-Meteo has past hours for at most this far back. */
+	public static final Duration MAX_FORECAST_BACK = Duration.ofDays(Forecast.PAST_DAYS);
 
 	public static final Duration MAX_RANGE = Duration.ofDays(31);
 
@@ -242,11 +246,11 @@ public record TrendTile(String id, String title, Source source, Long historianId
 				}
 			}
 			case OPEN_METEO -> {
-				if (!ahead()) {
-					throw new IllegalArgumentException("Open-Meteo gives the forecast: use e.g. next48h.");
-				}
-				if (r.compareTo(MAX_FORECAST) > 0) {
+				if (ahead() && r.compareTo(MAX_FORECAST) > 0) {
 					throw new IllegalArgumentException("Open-Meteo: at most next48h.");
+				}
+				if (!ahead() && r.compareTo(MAX_FORECAST_BACK) > 0) {
+					throw new IllegalArgumentException("Open-Meteo: at most 7d back.");
 				}
 				if (i.toSeconds() % 3600 != 0) {
 					throw new IllegalArgumentException("Open-Meteo: the interval must be whole hours.");
