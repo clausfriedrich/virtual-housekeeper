@@ -18,4 +18,13 @@ public interface PhoneMessages {
 	 */
 	void send(Instant time, String text);
 
+	/**
+	 * The same with a picture. If it cannot be attached, the text is sent without it.
+	 *
+	 * @param jpeg {@code null} for none
+	 */
+	default void send(Instant time, String text, byte[] jpeg) {
+		send(time, text);
+	}
+
 }

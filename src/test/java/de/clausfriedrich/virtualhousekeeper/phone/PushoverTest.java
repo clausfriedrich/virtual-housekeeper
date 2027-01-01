@@ -107,6 +107,22 @@ class PushoverTest {
 	}
 
 	@Test
+	void sendsAPictureAndWithoutItIfItIsNotAccepted() throws Exception {
+		byte[] jpeg = { -1, -40, 1, 2 };
+		answers.add(new Answer(400, "{\"status\":0,\"errors\":[\"attachment is invalid\"]}"));
+		pushover.send(TIME, "Kamera läuft", jpeg);
+		String first = requests.poll(5, TimeUnit.SECONDS);
+		assertTrue(first.startsWith("--housekeeper-"), first);
+		assertTrue(first.contains("name=\"token\"\r\n\r\ntok\r\n") && first.contains("name=\"user\"\r\n\r\nusr\r\n")
+				&& first.contains("name=\"message\"\r\n\r\nKamera läuft\r\n")
+				&& first.contains("name=\"timestamp\"\r\n\r\n1800000000\r\n"), first);
+		assertTrue(first.contains("name=\"attachment\"; filename=\"camera.jpg\"\r\nContent-Type: image/jpeg\r\n\r\n"), first);
+		assertEquals("token=tok&user=usr&message=Kamera+l%C3%A4uft&timestamp=1800000000", requests.poll(5, TimeUnit.SECONDS));
+		pushover.send(TIME, "a", new byte[Pushover.MAX_PICTURE + 1]);
+		assertTrue(requests.poll(5, TimeUnit.SECONDS).startsWith("token=tok"), "too large: only the text");
+	}
+
+	@Test
 	void sendingAfterTheEndDoesNotThrow() {
 		pushover.close();
 		pushover.send(TIME, "a");

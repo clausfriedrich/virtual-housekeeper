@@ -11,6 +11,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
@@ -42,6 +43,9 @@ public final class Pushover implements PhoneMessages, AutoCloseable {
 	/** Longest message Pushover accepts, in characters. */
 	static final int MAX_LENGTH = 1024;
 
+	/** Largest picture Pushover accepts, in bytes. */
+	public static final int MAX_PICTURE = 5_242_880;
+
 	private static final JsonMapper JSON = JsonMapper.builder().build();
 
 	private final PushoverConfig config;
@@ -70,7 +74,16 @@ public final class Pushover implements PhoneMessages, AutoCloseable {
 
 	@Override
 	public void send(Instant time, String text) {
-		schedule(time, text, 1, Duration.ZERO);
+		send(time, text, null);
+	}
+
+	@Override
+	public void send(Instant time, String text, byte[] jpeg) {
+		if (jpeg != null && jpeg.length > MAX_PICTURE) {
+			log.warn("Picture for the phone left out, it is too large: {} bytes", jpeg.length);
+			jpeg = null;
+		}
+		schedule(time, text, jpeg, 1, Duration.ZERO);
 	}
 
 	/**
@@ -79,30 +92,41 @@ public final class Pushover implements PhoneMessages, AutoCloseable {
 	 * @throws IOException with a message for the admin if it was not accepted
 	 */
 	public void sendNow(Instant time, String text) throws IOException {
-		post(time, text);
+		post(time, text, null);
 	}
 
-	private void schedule(Instant time, String text, int attempt, Duration delay) {
+	/** The same with a picture. */
+	public void sendNow(Instant time, String text, byte[] jpeg) throws IOException {
+		post(time, text, jpeg);
+	}
+
+	private void schedule(Instant time, String text, byte[] jpeg, int attempt, Duration delay) {
 		try {
-			executor.schedule(() -> attempt(time, text, attempt), delay.toMillis(), TimeUnit.MILLISECONDS);
+			executor.schedule(() -> attempt(time, text, jpeg, attempt), delay.toMillis(), TimeUnit.MILLISECONDS);
 		}
 		catch (RejectedExecutionException e) {
 			log.debug("Message to the phone not sent, the housekeeper is stopping");
 		}
 	}
 
-	private void attempt(Instant time, String text, int attempt) {
+	private void attempt(Instant time, String text, byte[] jpeg, int attempt) {
 		try {
-			post(time, text);
+			post(time, text, jpeg);
 			log.debug("Message sent to the phone: {}", text);
 		}
 		catch (RejectedException e) {
+			if (jpeg != null) {
+				log.warn("Message to the phone '{}' not accepted with its picture, it is sent without: {}", text,
+						e.getMessage());
+				schedule(time, text, null, attempt, Duration.ZERO);
+				return;
+			}
 			log.warn("Message to the phone '{}' not sent: {}", text, e.getMessage());
 		}
 		catch (IOException e) {
 			if (attempt < ATTEMPTS) {
 				log.info("Message to the phone not sent yet (attempt {} of {}): {}", attempt, ATTEMPTS, e.getMessage());
-				schedule(time, text, attempt + 1, retryAfter);
+				schedule(time, text, jpeg, attempt + 1, retryAfter);
 			}
 			else {
 				log.warn("Message to the phone '{}' given up after {} attempts: {}", text, ATTEMPTS, e.getMessage());
@@ -113,15 +137,32 @@ public final class Pushover implements PhoneMessages, AutoCloseable {
 		}
 	}
 
-	private void post(Instant time, String text) throws IOException {
+	private void post(Instant time, String text, byte[] jpeg) throws IOException {
 		String message = text.codePointCount(0, text.length()) <= MAX_LENGTH ? text
 				: text.substring(0, text.offsetByCodePoints(0, MAX_LENGTH));
-		String body = "token=" + encode(config.token()) + "&user=" + encode(config.user()) + "&message="
-				+ encode(message) + "&timestamp=" + time.getEpochSecond();
+		HttpRequest.BodyPublisher body;
+		String type;
+		if (jpeg == null) {
+			type = "application/x-www-form-urlencoded";
+			body = HttpRequest.BodyPublishers.ofString("token=" + encode(config.token()) + "&user=" + encode(config.user())
+					+ "&message=" + encode(message) + "&timestamp=" + time.getEpochSecond());
+		}
+		else {
+			String boundary = "housekeeper-" + UUID.randomUUID();
+			type = "multipart/form-data; boundary=" + boundary;
+			body = HttpRequest.BodyPublishers.ofByteArrays(List.of(
+					(part(boundary, "token", config.token()) + part(boundary, "user", config.user())
+							+ part(boundary, "message", message)
+							+ part(boundary, "timestamp", Long.toString(time.getEpochSecond())) + "--" + boundary
+							+ "\r\nContent-Disposition: form-data; name=\"attachment\"; filename=\"camera.jpg\"\r\n"
+							+ "Content-Type: image/jpeg\r\n\r\n")
+						.getBytes(StandardCharsets.UTF_8),
+					jpeg, ("\r\n--" + boundary + "--\r\n").getBytes(StandardCharsets.UTF_8)));
+		}
 		HttpRequest request = HttpRequest.newBuilder(api)
 			.timeout(Duration.ofSeconds(20))
-			.header("Content-Type", "application/x-www-form-urlencoded")
-			.POST(HttpRequest.BodyPublishers.ofString(body))
+			.header("Content-Type", type)
+			.POST(body)
 			.build();
 		HttpResponse<String> response;
 		try {
@@ -157,6 +198,10 @@ public final class Pushover implements PhoneMessages, AutoCloseable {
 			return "";
 		}
 		return errors.isEmpty() ? "" : ": " + String.join(", ", errors);
+	}
+
+	private static String part(String boundary, String name, String value) {
+		return "--" + boundary + "\r\nContent-Disposition: form-data; name=\"" + name + "\"\r\n\r\n" + value + "\r\n";
 	}
 
 	private static String encode(String s) {

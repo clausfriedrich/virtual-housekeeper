@@ -31,6 +31,7 @@ import de.clausfriedrich.virtualhousekeeper.VirtualHousekeeperServer.Housekeeper
 import de.clausfriedrich.virtualhousekeeper.http.TokenLockout;
 import de.clausfriedrich.virtualhousekeeper.status.StatusServlet;
 import de.clausfriedrich.virtualhousekeeper.status.StatusThresholds;
+import de.clausfriedrich.virtualhousekeeper.cameras.CameraPictures;
 import de.clausfriedrich.virtualhousekeeper.cameras.CameraWatch;
 import de.clausfriedrich.virtualhousekeeper.calendar.CalendarFeeds;
 import de.clausfriedrich.virtualhousekeeper.calendar.CalendarService;
@@ -164,6 +165,9 @@ public final class AdminServer implements AutoCloseable {
 		}
 		if (housekeeper.cameraWatch() != null) {
 			status.withCheck(() -> cameraWatchCheck(housekeeper.cameraWatch().status()));
+		}
+		if (housekeeper.cameraPictures() != null) {
+			status.withCheck(() -> cameraPicturesCheck(housekeeper.cameraPictures()));
 		}
 		Credentials credentials = new Credentials(config.user(), config.password());
 		context.addServlet(new ServletHolder(new LoginServlet(credentials, serverName, LOGIN_FAILURE_DELAY, loginLockout)),
@@ -315,6 +319,34 @@ public final class AdminServer implements AutoCloseable {
 		return problems.isEmpty()
 				? new SystemStatus.Check("cameraWatch", SystemStatus.Level.OK, watched + " camera(s) watched", details)
 				: new SystemStatus.Check("cameraWatch", SystemStatus.Level.WARN, String.join(" · ", problems), details);
+	}
+
+	/** Names no camera, because {@code /status} is readable without login. */
+	static SystemStatus.Check cameraPicturesCheck(CameraPictures pictures) {
+		List<CameraPictures.CameraStatus> cameras = pictures.status();
+		long covered = cameras.stream().filter(c -> c.coveredSince() != null).count();
+		long failed = cameras.stream().filter(c -> c.error() != null).count();
+		Map<String, Object> details = new LinkedHashMap<>();
+		details.put("enabled", pictures.configured() && !cameras.isEmpty());
+		details.put("checked", cameras.size());
+		details.put("covered", covered);
+		details.put("withoutPicture", failed);
+		if (cameras.isEmpty()) {
+			return new SystemStatus.Check("cameraPictures", SystemStatus.Level.OK, "not configured", details);
+		}
+		List<String> problems = new ArrayList<>();
+		if (!pictures.configured()) {
+			problems.add("login for the cameras missing");
+		}
+		if (covered > 0) {
+			problems.add(covered + " of " + cameras.size() + " camera(s) probably covered");
+		}
+		if (failed > 0) {
+			problems.add("no picture of " + failed + " camera(s)");
+		}
+		return problems.isEmpty()
+				? new SystemStatus.Check("cameraPictures", SystemStatus.Level.OK, cameras.size() + " camera(s) checked", details)
+				: new SystemStatus.Check("cameraPictures", SystemStatus.Level.WARN, String.join(" · ", problems), details);
 	}
 
 	private static void sourceProblem(String name, PresenceService.SourceStatus source, List<String> problems) {

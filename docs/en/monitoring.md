@@ -49,3 +49,4 @@ In `DATA_DIR/logs`:
 - **Operations log:** what the housekeeper does, errors and warnings.
 - **Event log:** every change of a variable, for cameras and presence with the reason, one file per day; shown on **Event log**.
 - **Camera log:** the raw camera messages.
+- **Pictures log:** the values measured in the [camera pictures](cameras.md#covered-cameras), no pictures.

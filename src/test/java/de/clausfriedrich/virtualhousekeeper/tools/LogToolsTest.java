@@ -145,4 +145,12 @@ class LogToolsTest {
 		assertTrue(tools.getLogs(Map.of()).isError());
 	}
 
+	@Test
+	void readsTheValuesOfTheCameraPictures() throws Exception {
+		allow(true, true);
+		Files.writeString(logs.resolve("pictures-2026-12-12.log"), "camera=keller empty=12\ncamera=einfahrt empty=3\n");
+		String text = text(tools.getLogs(Map.of("log", "pictures", "date", "2026-12-12", "contains", "keller")));
+		assertTrue(text.contains("empty=12") && !text.contains("empty=3") && text.contains("2026-12-12"), text);
+	}
+
 }

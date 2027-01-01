@@ -393,7 +393,8 @@ class OverviewServlet extends HttpServlet {
 			Map.entry("openMeteo", "Open-Meteo"),
 			Map.entry("presence", "Presence detection"),
 			Map.entry("sensibo", "Sensibo"),
-			Map.entry("cameraWatch", "Camera monitoring"));
+			Map.entry("cameraWatch", "Camera monitoring"),
+			Map.entry("cameraPictures", "Camera pictures"));
 
 	/** State towards the CCU: empty if the variable is not sent to the CCU. */
 	private String ccuState(Variable v) {

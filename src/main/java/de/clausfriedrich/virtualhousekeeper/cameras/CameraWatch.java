@@ -307,7 +307,7 @@ public final class CameraWatch implements AutoCloseable {
 			String camera = w.camera();
 			Instant since = missingSince.get(camera);
 			offlineSince.put(camera, since);
-			String text = seen.contains(camera) ? "nicht erreichbar seit " + time(since, now) + omadaText(omada.get(camera))
+			String text = seen.contains(camera) ? "nicht erreichbar seit " + time(since, now, zone) + omadaText(omada.get(camera))
 					: "noch nie erreicht, bitte Adresse prüfen" + omadaText(omada.get(camera));
 			parts.add("Kamera " + camera + " " + text);
 			event("offline", camera, text);
@@ -349,7 +349,7 @@ public final class CameraWatch implements AutoCloseable {
 			}
 			if (omadaReported == null && !now.isBefore(omadaMissingSince.plus(OMADA_WAIT))) {
 				omadaReported = omadaMissingSince;
-				report(List.of("Omada-Controller nicht erreichbar seit " + time(omadaReported, now)
+				report(List.of("Omada-Controller nicht erreichbar seit " + time(omadaReported, now, zone)
 						+ ", die Kameras werden weiter direkt geprüft"), "", now);
 			}
 		}
@@ -404,12 +404,12 @@ public final class CameraWatch implements AutoCloseable {
 		}
 	}
 
-	private String time(Instant t, Instant now) {
+	static String time(Instant t, Instant now, ZoneId zone) {
 		boolean today = t.atZone(zone).toLocalDate().equals(now.atZone(zone).toLocalDate());
 		return DateTimeFormatter.ofPattern(today ? "HH:mm" : "dd.MM. HH:mm").format(t.atZone(zone));
 	}
 
-	private static String length(Duration d) {
+	static String length(Duration d) {
 		long minutes = Math.max(1, d.toMinutes());
 		return minutes < 120 ? minutes + " min" : minutes / 60 + " h " + minutes % 60 + " min";
 	}
