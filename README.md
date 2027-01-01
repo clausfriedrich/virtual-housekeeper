@@ -33,7 +33,7 @@ The user guide is in [docs/en](docs/en/index.md) and in the admin interface unde
 | `search_news` | News items from the archive, newest first, without the article text; filters: period, source, section, top news, words (full-text search), number of items |
 | `get_news_article` | One news item with the text of the article and the status of the text |
 | `list_news_feeds` | The configured feeds with last successful fetch, last error and number of stored items; article texts per source, size of the database, last cleanup |
-| `get_logs` | Last lines of the operations log, the event log (per day) or the raw camera log, filtered by level or text; needs its own switch |
+| `get_logs` | Last lines of the operations log, the event log (per day), the raw camera log or the values measured in the camera pictures, filtered by level or text; needs its own switch |
 
 All tools except `get_version` answer with an error until MCP access is switched on in the admin
 interface (Settings); it is off by default. Starting and stopping the simulation sets the variable
@@ -146,6 +146,7 @@ Environment variables only, so that no addresses or keys end up in the repositor
 | `LOCATION_LATITUDE`, `LOCATION_LONGITUDE` | no | Location in degrees (north and east positive, decimal point) for the own sunrise and sunset calculation, the fallback for the astro data points of the CCU-Historian. Both or neither. Needed for triggers at sunrise or sunset; without it they are reported as "cannot be planned" |
 | `TZ` | no | Time zone of the triggers, the pages and the log files, e.g. `Europe/Berlin`. The setting on the admin page Settings takes precedence; without both, `Europe/Berlin` |
 | `LOG_LEVEL` | no | Level of the operations log: `TRACE`, `DEBUG`, `INFO` (default), `WARN`, `ERROR` or `OFF`. The event log is always written. Jetty (the web server) logs at most `INFO`, so that tokens and camera keys never reach the log |
+| `REOLINK_USER`, `REOLINK_PASSWORD` | for the camera pictures | Login that exists at every Reolink camera. Both or neither; without them no pictures are fetched. See [docs/en/cameras.md](docs/en/cameras.md#covered-cameras) |
 | `REOLINK_WEBHOOK_PORT` | for the camera webhook | Plain HTTP port of the webhook endpoint for camera events (Compose: `8768`). Without it the endpoint does not start |
 | `REOLINK_WEBHOOK_BIND_ADDRESS` | no | Address the webhook endpoint listens on, default `0.0.0.0` |
 
@@ -261,6 +262,7 @@ bottom.
 | `sensibo` | Sensibo not readable, or a device offline (only with `SENSIBO_API_KEY`) | – |
 | `calendarFeeds` | a calendar feed not readable for more than 24 hours (without its name) | – |
 | `cameraWatch` | a watched camera is gone (only their number), or the Omada controller is not readable for them | – |
+| `cameraPictures` | a camera is probably covered or gives no picture (only their number) | – |
 | `dataDirectory` | less than 500 MB free | a test file cannot be written (tested at most every 30 s) |
 
 Without `CCU_URL` or `REOLINK_WEBHOOK_PORT` the check says `ok` with `"enabled": false`.
@@ -358,6 +360,17 @@ After the waiting time (3 minutes by default) one Pushover message and an event
 (`camera`/`offline`, `camera`/`online`) are written and the optional variable becomes true. Settings
 are in `DATA_DIR/camera-watch.json`, reported outages in `camera-watch-state.json`, so that a restart
 reports nothing twice. Usage: [docs/en/cameras.md](docs/en/cameras.md#monitoring).
+
+### Covered cameras
+
+`CameraPictures` fetches a small still picture of each chosen camera once a minute (`ReolinkPictures`: `Login`,
+`Snap`, `Logout` of the camera's HTTP API, first lens) and `PictureMeasure` counts the fields without structure. The
+values go to the log `pictures`, the pictures are never stored. Only with a limit for day or night a camera can count
+as covered, after 3 minutes; then one Pushover message with the current picture and an event are written. No picture
+never means covered. Over HTTPS exactly the certificate stored at setup is accepted. Settings are in
+`DATA_DIR/camera-pictures.json`, reported cameras in `camera-pictures-state.json`. The API was written after the source
+of [reolink_aio](https://github.com/starkillerOG/reolink_aio) and tested against a fake camera only.
+Usage: [docs/en/cameras.md](docs/en/cameras.md#covered-cameras).
 
 ### Raw log
 
@@ -632,7 +645,7 @@ Open-Meteo appears on the overview and under `/status` as `openMeteo`.
 
 ## Logging
 
-Three channels, all in `DATA_DIR/logs` (image: `/data/logs`). File names carry the date; a new
+Four channels, all in `DATA_DIR/logs` (image: `/data/logs`). File names carry the date; a new
 file starts at midnight of the housekeeper's time zone.
 
 | Channel | File | Kept | Content |
@@ -640,6 +653,7 @@ file starts at midnight of the housekeeper's time zone.
 | Operations log | `housekeeper-YYYY-MM-DD.log` | 30 days, at most 200 MB | Start, warnings, errors; the same lines also go to stderr |
 | Event log | `events-YYYY-MM-DD.jsonl` | 2 years, at most 1 GB | One JSON line per event, shown on the admin page Event log |
 | Webhook raw log | `reolink-raw.N.log` | 5 files of 10 MB | Unchanged webhook requests, see [Camera webhook](#camera-webhook); never shown on a page |
+| Camera pictures | `pictures-YYYY-MM-DD.log` | 30 days, at most 100 MB | Values measured per picture (`phase`, `empty`, `brightness`, `contrast`), no pictures |
 
 - **Event log fields:** `v` (format version, now 1), `time` (ISO 8601 with offset), `op`
   (operation ID), `group` (`variable`, `trigger`, `ccu`, `camera`, `radio`, `admin`), `type`, `by`
@@ -647,7 +661,7 @@ file starts at midnight of the housekeeper's time zone.
   `category`, `note`. Fields without a value are left out.
 - **Events so far:** every change of a value (`variable`/`changed`), start and stop
   (`admin`/`started`, `admin`/`stopped`), cameras gone and back
-  (`camera`/`offline`, `camera`/`online`) and a changed time zone (`admin`/`time_zone_changed`).
+  (`camera`/`offline`, `camera`/`online`), covered and clear again (`camera`/`covered`, `camera`/`uncovered`) and a changed time zone (`admin`/`time_zone_changed`).
   Values of secret variables appear as `***`; tokens and passwords are never logged.
 - An error while writing a log never stops a switching action. On `docker stop` the parts are
   stopped first, then the stop event is written, then the files are closed, so the stop event is
@@ -910,6 +924,8 @@ de.clausfriedrich.virtualhousekeeper
 │   ├── HoldTimers             hold times without threads or clock (testable)
 │   ├── CameraRepository, CameraStore, CameraSettings   cameras.json
 │   ├── CameraWatch, CameraWatchStore, CameraWatchSettings   outages of cameras
+│   ├── CameraPictures, CameraPictureStore, PictureMeasure   covered cameras
+│   ├── PictureSource, ReolinkPictures, ReolinkConfig        still pictures (HTTP API of Reolink)
 │   ├── TcpProbe               asks a camera directly
 │   └── CameraCategory, CameraDetection, CameraEvent
 ├── tools                      thin MCP layer, one class per tool, ToolSupport for shared parts

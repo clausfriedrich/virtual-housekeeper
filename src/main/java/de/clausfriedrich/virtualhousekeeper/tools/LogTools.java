@@ -36,6 +36,8 @@ import io.modelcontextprotocol.spec.McpSchema.CallToolResult;
  * <li>{@code events}: event log, a file per day {@code events-YYYY-MM-DD.jsonl}</li>
  * <li>{@code camera}: raw log of the camera webhook, {@code reolink-raw.N.log} (rotated by size,
  * 0 is the newest)</li>
+ * <li>{@code pictures}: values measured in the camera pictures, a file per day
+ * {@code pictures-YYYY-MM-DD.log}</li>
  * </ul>
  * The answer holds the last matching lines, at most {@value #MAX_LINES}, and the dates (or files)
  * that exist, so the AI can ask for another day.
@@ -58,6 +60,8 @@ public class LogTools {
 
 	private static final Pattern EVENTS_FILE = Pattern.compile("events-(\\d{4}-\\d{2}-\\d{2})\\.jsonl");
 
+	private static final Pattern PICTURES_FILE = Pattern.compile("pictures-(\\d{4}-\\d{2}-\\d{2})\\.log");
+
 	private static final Pattern CAMERA_FILE = Pattern.compile("reolink-raw\\.(\\d+)\\.log");
 
 	/** Level of an operations log line, e.g. {@code 2026-12-13T08:00:00.000+01:00 [main] WARN  X - text}. */
@@ -71,12 +75,12 @@ public class LogTools {
 			  "properties": {
 			    "log": {
 			      "type": "string",
-			      "enum": ["operations", "events", "camera"],
-			      "description": "operations: operations log (errors, warnings, what the housekeeper does); events: event log (changes of variables, triggers, admin actions) as JSON lines; camera: raw log of the camera webhook requests"
+			      "enum": ["operations", "events", "camera", "pictures"],
+			      "description": "operations: operations log (errors, warnings, what the housekeeper does); events: event log (changes of variables, triggers, admin actions) as JSON lines; camera: raw log of the camera webhook requests; pictures: values measured every minute in the camera pictures (empty: percent of the picture without structure, brightness 0-255, contrast: deviation in the median field, below 4 counts as empty)"
 			    },
 			    "date": {
 			      "type": "string",
-			      "description": "Day of the file as YYYY-MM-DD for operations and events; default today in the server's time zone. Not used for camera."
+			      "description": "Day of the file as YYYY-MM-DD for operations, events and pictures; default today in the server's time zone. Not used for camera."
 			    },
 			    "file": {
 			      "type": "integer",
@@ -107,7 +111,7 @@ public class LogTools {
 	private static final String DESCRIPTION = """
 			Reads the log files of the virtual housekeeper, to find the cause of errors. Returns the last \
 			matching lines of one file (newest last) and which days or files exist. log = operations (operations \
-			log per day), events (event log per day, JSON lines) or camera (raw camera webhook log). Filter with \
+			log per day), events (event log per day, JSON lines), camera (raw camera webhook log) or pictures (values measured in the camera pictures, per day). Filter with \
 			minLevel (operations only) and contains. Read-only. Works only while the admin has allowed reading the \
 			log files.""";
 
@@ -156,7 +160,7 @@ public class LogTools {
 		}
 		String log = string(args, "log");
 		if (log == null) {
-			throw new ToolSupport.ToolInputException("'log' is required: operations, events or camera.");
+			throw new ToolSupport.ToolInputException("'log' is required: operations, events, camera or pictures.");
 		}
 		int maxLines = integer(args, "maxLines", DEFAULT_LINES);
 		if (maxLines < 1 || maxLines > MAX_LINES) {
@@ -174,14 +178,22 @@ public class LogTools {
 		result.put("log", log);
 		Path file;
 		switch (log) {
-			case "operations", "events" -> {
-				Pattern pattern = log.equals("operations") ? OPERATIONS_FILE : EVENTS_FILE;
+			case "operations", "events", "pictures" -> {
+				Pattern pattern = switch (log) {
+					case "operations" -> OPERATIONS_FILE;
+					case "events" -> EVENTS_FILE;
+					default -> PICTURES_FILE;
+				};
 				LocalDate date = date(args);
-				String name = log.equals("operations") ? "housekeeper-" + date + ".log" : "events-" + date + ".jsonl";
+				String name = switch (log) {
+					case "operations" -> "housekeeper-" + date + ".log";
+					case "events" -> "events-" + date + ".jsonl";
+					default -> "pictures-" + date + ".log";
+				};
 				file = logDirectory.resolve(name);
 				result.put("date", date.toString());
 				result.put("availableDates", available(pattern));
-				if (minLevel != null && log.equals("events")) {
+				if (minLevel != null && !log.equals("operations")) {
 					throw new ToolSupport.ToolInputException("'minLevel' works only with the operations log.");
 				}
 			}
@@ -198,7 +210,7 @@ public class LogTools {
 				}
 			}
 			default -> throw new ToolSupport.ToolInputException(
-					"Unknown log '" + log + "': use operations, events or camera.");
+					"Unknown log '" + log + "': use operations, events, camera or pictures.");
 		}
 		result.put("fileName", file.getFileName().toString());
 		if (!Files.isRegularFile(file)) {

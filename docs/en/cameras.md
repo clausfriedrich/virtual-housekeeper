@@ -34,8 +34,8 @@ time at 60 seconds or more. `presence.simulation` cannot be assigned.
 ## Monitoring
 
 The housekeeper notices when a camera is **gone**: cable pulled, no power, broken. It cannot tell
-manipulation from a defect. A camera that is covered, sprayed or turned still answers and is **not**
-noticed.
+manipulation from a defect. A camera that is covered or sprayed still answers; for that see
+[Covered cameras](#covered-cameras). A turned camera is **not** noticed.
 
 Every minute it asks each watched camera directly. If one does not answer for 3 minutes (adjustable),
 you get a message over [Pushover](phone-messages.md), and another one when it is back. Cameras that
@@ -66,3 +66,62 @@ Set it up on **Cameras** under **Monitoring**:
 
 If the power, the network or the internet of the whole house is gone, no message gets out.
 The names of the cameras are part of the messages and pass the servers of Pushover.
+
+## Covered cameras
+
+The housekeeper can notice that a lens is **covered or sprayed**. Every minute it fetches a small still
+picture of each chosen camera and measures how much of it is *empty*, that is without any structure. A
+covered lens leaves almost everything empty. If that lasts 3 minutes, you get a message with the current
+picture over [Pushover](phone-messages.md), and another one when the view is clear again.
+
+Nobody can say in advance from which value on a camera is covered, least of all at night. So it only
+**measures** at first; messages start when you enter a limit.
+
+Limits of the method: fog, snow or a completely dark picture can look like a covered lens. A lens covered
+for less than 3 minutes, a turned camera and the second lens of a camera are not noticed.
+
+### Setup
+
+1. At **every** camera, create a user for the housekeeper, with the same name and password everywhere, and
+   switch on **HTTPS**; Reolink shows where in
+   [its guide](https://support.reolink.com/articles/360007011233-How-to-Capture-Live-JPEG-Image-of-Reolink-Cameras-via-Web-Browsers/).
+   Try a user without administrator rights first; whether that is enough for pictures is not tested.
+2. Enter both in the file `.env` next to `docker-compose.yml`:
+
+   ```
+   REOLINK_USER=name of the camera user
+   REOLINK_PASSWORD=its password
+   ```
+
+   `docker-compose.yml` must pass them on. If yours is older than version 0.28.0, add under `environment`:
+
+   ```yaml
+   REOLINK_USER: ${REOLINK_USER:-}
+   REOLINK_PASSWORD: ${REOLINK_PASSWORD:-}
+   ```
+
+   Write a password with `$` or `#` in single quotes. Then run `docker compose up -d`.
+3. **Cameras** → **Monitoring**: the camera needs its IP address there.
+4. **Cameras** → **Pictures**: choose the camera, leave both limits empty and press **Check pictures**. After
+   reloading the page the state must be *picture received*.
+5. Press **Send picture to the phone** to test the way to Pushover.
+6. Let it measure for some days. Cover each camera once by day and once by night for a few minutes and note the
+   times. The values are in `logs/pictures-YYYY-MM-DD.log`; the AI can read them with `get_logs`.
+7. Save the camera again with a **limit** for day and night that lies between the values of a clear and of a covered
+   lens. Day is from sunrise to sunset; without a configured location the day limit always applies.
+
+With HTTPS the housekeeper remembers the certificate of the camera at the first save and accepts no other
+one. *the camera shows another certificate than at setup* appears after a reset or perhaps an update of the camera: then
+press **Accept the current certificate**. If you did not change anything, find out why first.
+
+After a rejected login the housekeeper waits 30 minutes before it tries again, so that the camera does not lock the
+user. After correcting the password in `.env`, `docker compose up -d` starts at once.
+
+| Message | Meaning |
+|---|---|
+| `Kamera einfahrt vermutlich abgedeckt seit 14:32` | at or above the limit for 3 minutes; with the current picture |
+| `Kamera einfahrt wieder freie Sicht nach 12 min` | two pictures in a row below the limit |
+
+If there is no picture, the page and the status show it, but it never counts as covered. The housekeeper
+stores no pictures. A picture sent to the phone passes the servers of Pushover, which according to
+[Pushover](https://pushover.net/api) delete it once the phone has loaded it.

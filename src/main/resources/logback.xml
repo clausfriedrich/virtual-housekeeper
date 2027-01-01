@@ -49,6 +49,25 @@
     </encoder>
   </appender>
 
+  <!--
+    Values measured in the camera pictures, one line per picture, built by
+    de.clausfriedrich.virtualhousekeeper.cameras.CameraPictures: pictures-YYYY-MM-DD.log, kept 30 days.
+  -->
+  <appender name="PICTURES" class="ch.qos.logback.core.rolling.RollingFileAppender">
+    <rollingPolicy class="ch.qos.logback.core.rolling.TimeBasedRollingPolicy">
+      <fileNamePattern>${LOG_DIR}/pictures-%d{yyyy-MM-dd, ${ZONE}}.log</fileNamePattern>
+      <maxHistory>30</maxHistory>
+      <totalSizeCap>100MB</totalSizeCap>
+    </rollingPolicy>
+    <encoder>
+      <pattern>%msg%n</pattern>
+    </encoder>
+  </appender>
+
+  <logger name="pictures" level="INFO" additivity="false">
+    <appender-ref ref="PICTURES" />
+  </logger>
+
   <!-- Events go only to their own file, not to the operations log; always written, whatever LOG_LEVEL says -->
   <logger name="events" level="INFO" additivity="false">
     <appender-ref ref="EVENTS" />

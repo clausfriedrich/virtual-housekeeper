@@ -69,6 +69,9 @@ services:
       OMADA_SITE: ${OMADA_SITE:-}
       # Air conditioners from Sensibo (optional; from .env)
       SENSIBO_API_KEY: ${SENSIBO_API_KEY:-}
+      # Login for the still pictures of the Reolink cameras, the same at every camera (optional; from .env)
+      REOLINK_USER: ${REOLINK_USER:-}
+      REOLINK_PASSWORD: ${REOLINK_PASSWORD:-}
       REOLINK_WEBHOOK_PORT: 8768        # webhook of the Reolink cameras, plain HTTP
       # Java heap at most half of the memory limit below (the JVM default is a quarter). The rest
       # is for the JVM itself and the health check, which starts a second short-lived Java.

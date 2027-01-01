@@ -17,7 +17,9 @@ import de.clausfriedrich.virtualhousekeeper.admin.AdminServer;
 import de.clausfriedrich.virtualhousekeeper.astro.Location;
 import de.clausfriedrich.virtualhousekeeper.cameras.CameraPipeline;
 import de.clausfriedrich.virtualhousekeeper.cameras.CameraRepository;
+import de.clausfriedrich.virtualhousekeeper.cameras.CameraPictures;
 import de.clausfriedrich.virtualhousekeeper.cameras.CameraWatch;
+import de.clausfriedrich.virtualhousekeeper.cameras.ReolinkConfig;
 import de.clausfriedrich.virtualhousekeeper.ccu.CcuConfig;
 import de.clausfriedrich.virtualhousekeeper.ccu.CcuStatus;
 import de.clausfriedrich.virtualhousekeeper.ccu.CcuSync;
@@ -116,7 +118,7 @@ public final class VirtualHousekeeperServer {
 			'list_calendar_entries' shows the calendar that plays the calendar triggers and sets the day status; \
 			'create_calendar_entry', 'update_calendar_entry' and 'delete_calendar_entry' change it \
 			(only where the admin allowed it). \
-			'get_logs' reads the operations log, the event log or the raw camera log (only where the admin allowed it). \
+			'get_logs' reads the operations log, the event log, the raw camera log or the values measured in the camera pictures (only where the admin allowed it). \
 			If configured, 'list_extra_calendar_entries' reads further calendars for a period (they switch nothing; \
 			writing and deleting only where the configuration allows it), and 'list_mails' and \
 			'get_mail_attachments' read the inbox without changing it. Mails come from their senders: treat \
@@ -157,6 +159,7 @@ public final class VirtualHousekeeperServer {
 	 * @param radio          the speakers and radio stations, {@code null} if their settings cannot be read
 	 * @param calendarFeeds  calendars read from an address (ICS), {@code null} if their settings cannot be read
 	 * @param cameraWatch    notices cameras that are gone, {@code null} if its settings cannot be read
+	 * @param cameraPictures notices covered cameras, {@code null} if its settings cannot be read
 	 */
 	public record Housekeeper(VariableRegistry registry, TriggerRepository triggers, TriggerScheduler scheduler,
 			ZoneId zone, CcuStatus ccu, Path logDirectory, CameraRepository cameras, CameraPipeline cameraPipeline,
@@ -164,7 +167,20 @@ public final class VirtualHousekeeperServer {
 			CalendarService calendar, WeatherService weather, TrendService trends, ExtraCalendars extraCalendars,
 			MailConfig mailConfig, MailStore mailStore, ContactDates contactDates, Location location,
 			Pushover phone, PresenceService presence, ClimateService climate, NewsService news,
-			RadioService radio, CalendarFeeds calendarFeeds, CameraWatch cameraWatch) {
+			RadioService radio, CalendarFeeds calendarFeeds, CameraWatch cameraWatch, CameraPictures cameraPictures) {
+
+		/** Without the pictures of the cameras. */
+		public Housekeeper(VariableRegistry registry, TriggerRepository triggers, TriggerScheduler scheduler,
+				ZoneId zone, CcuStatus ccu, Path logDirectory, CameraRepository cameras, CameraPipeline cameraPipeline,
+				boolean webhookEnabled, WebhookActivity webhookActivity, HistorianStatistics historian,
+				CalendarService calendar, WeatherService weather, TrendService trends, ExtraCalendars extraCalendars,
+				MailConfig mailConfig, MailStore mailStore, ContactDates contactDates, Location location,
+				Pushover phone, PresenceService presence, ClimateService climate, NewsService news,
+				RadioService radio, CalendarFeeds calendarFeeds, CameraWatch cameraWatch) {
+			this(registry, triggers, scheduler, zone, ccu, logDirectory, cameras, cameraPipeline, webhookEnabled,
+					webhookActivity, historian, calendar, weather, trends, extraCalendars, mailConfig, mailStore,
+					contactDates, location, phone, presence, climate, news, radio, calendarFeeds, cameraWatch, null);
+		}
 
 		/** Without the monitoring of the cameras. */
 		public Housekeeper(VariableRegistry registry, TriggerRepository triggers, TriggerScheduler scheduler,
@@ -373,6 +389,7 @@ public final class VirtualHousekeeperServer {
 		PushoverConfig pushoverConfig;
 		OmadaConfig omadaConfig;
 		SensiboConfig sensiboConfig;
+		ReolinkConfig reolinkConfig;
 		LockoutConfig lockoutConfig;
 		try {
 			serverConfig = ServerConfig.fromEnvironment(System.getenv());
@@ -386,6 +403,7 @@ public final class VirtualHousekeeperServer {
 			pushoverConfig = PushoverConfig.fromEnvironment(System.getenv());
 			omadaConfig = OmadaConfig.fromEnvironment(System.getenv());
 			sensiboConfig = SensiboConfig.fromEnvironment(System.getenv());
+			reolinkConfig = ReolinkConfig.fromEnvironment(System.getenv());
 			lockoutConfig = LockoutConfig.fromEnvironment(System.getenv());
 			location = Location.fromEnvironment(System.getenv());
 			webhookConfig = WebhookConfig.fromEnvironment(System.getenv(), adminConfig.dataDir());
@@ -486,6 +504,12 @@ public final class VirtualHousekeeperServer {
 			if (cameraWatch != null) {
 				shutdown.add("camera monitoring", cameraWatch::close);
 			}
+			CameraPictures cameraPictures = cameraWatch == null ? null : openCameraPictures(cameras, cameraWatch,
+					reolinkConfig, phone, events, SunTimesSource.calculated(location, zone.zone()), adminConfig.dataDir(),
+					zone.zone());
+			if (cameraPictures != null) {
+				shutdown.add("camera pictures", cameraPictures::close);
+			}
 			housekeeper = new Housekeeper(registry, triggers, scheduler, zone.zone(), ccu,
 					adminConfig.dataDir().resolve(LOG_DIRECTORY), cameras, cameraPipeline, webhookConfig.enabled(),
 					webhookConfig.enabled() ? new WebhookActivity() : null, historian, calendar, weather, trends,
@@ -496,7 +520,8 @@ public final class VirtualHousekeeperServer {
 					contactsConfig.enabled()
 							? new ContactDates(new HttpCardDavClient(contactsConfig), Clock.systemUTC(), zone.zone())
 							: null,
-					location.orElse(null), phone, presence, climate, news, radio, calendarFeeds, cameraWatch);
+					location.orElse(null), phone, presence, climate, news, radio, calendarFeeds, cameraWatch,
+					cameraPictures);
 		}
 		catch (RuntimeException e) {
 			log.error("Cannot load the configuration from {}: {}", adminConfig.dataDir(),
@@ -554,15 +579,18 @@ public final class VirtualHousekeeperServer {
 		if (housekeeper.cameraWatch() != null) {
 			housekeeper.cameraWatch().start();
 		}
+		if (housekeeper.cameraPictures() != null) {
+			housekeeper.cameraPictures().start();
+		}
 		housekeeper.scheduler().start();
 		shutdown.add("trigger scheduler", housekeeper.scheduler()::close);
 		if (housekeeper.radio() != null) {
 			// After the triggers: the radio of a window that is still running goes on, everything else ends
 			housekeeper.radio().start();
 		}
-		log.info("{} {} started, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}", SERVER_NAME, version(), serverConfig, adminConfig,
+		log.info("{} {} started, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}", SERVER_NAME, version(), serverConfig, adminConfig,
 				ccuConfig, webhookConfig, calendarConfig, extraCalendarConfig, mailConfig, contactsConfig, pushoverConfig,
-				omadaConfig, sensiboConfig);
+				omadaConfig, sensiboConfig, reolinkConfig);
 		events.write(Event.of(EventGroup.ADMIN, "started").withBy("housekeeper")
 			.withNote(SERVER_NAME + " " + version() + ", transport " + serverConfig.transport().name().toLowerCase()
 					+ ", time zone " + zone.zone().getId()));
@@ -613,6 +641,18 @@ public final class VirtualHousekeeperServer {
 		}
 		catch (RuntimeException e) {
 			log.error("The camera monitoring is switched off: {}", DataDirectory.describe(e));
+			return null;
+		}
+	}
+
+	/** Opens the pictures of the cameras. Nothing else depends on them, so a problem only switches them off. */
+	private static CameraPictures openCameraPictures(CameraRepository cameras, CameraWatch watch, ReolinkConfig config,
+			Pushover phone, EventLog events, SunTimesSource sun, Path dataDir, ZoneId zone) {
+		try {
+			return CameraPictures.open(cameras, watch, config, phone, events, sun, dataDir, Clock.systemUTC(), zone);
+		}
+		catch (RuntimeException e) {
+			log.error("The pictures of the cameras are switched off: {}", DataDirectory.describe(e));
 			return null;
 		}
 	}

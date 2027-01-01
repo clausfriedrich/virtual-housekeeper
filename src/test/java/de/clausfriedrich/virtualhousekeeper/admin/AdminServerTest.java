@@ -57,7 +57,9 @@ import de.clausfriedrich.virtualhousekeeper.ccu.CcuSystemVariable;
 import de.clausfriedrich.virtualhousekeeper.triggers.TriggerRepository;
 import de.clausfriedrich.virtualhousekeeper.triggers.TriggerScheduler;
 import de.clausfriedrich.virtualhousekeeper.cameras.CameraRepository;
+import de.clausfriedrich.virtualhousekeeper.cameras.CameraPictures;
 import de.clausfriedrich.virtualhousekeeper.cameras.CameraWatch;
+import de.clausfriedrich.virtualhousekeeper.cameras.ReolinkConfig;
 import de.clausfriedrich.virtualhousekeeper.historian.HistorianClient;
 import de.clausfriedrich.virtualhousekeeper.presence.PresenceService;
 import de.clausfriedrich.virtualhousekeeper.radio.FakeSonos;
@@ -1188,11 +1190,13 @@ class AdminServerTest {
 		CameraRepository cameras = CameraRepository.open(dir, variables);
 		AdminConfig config = new AdminConfig(true, "127.0.0.1", 0, 0, 443, USER, PASSWORD, dataDir);
 		try (CameraWatch watch = CameraWatch.open(cameras, variables, null, null, dir, Clock.systemUTC(), ZONE);
+				CameraPictures pictures = CameraPictures.open(cameras, watch, new ReolinkConfig("housekeeper", "geheim"),
+						null, EventLog.discarding(), date -> Optional.empty(), dir, Clock.systemUTC(), ZONE);
 				AdminServer admin = AdminServer.start(config, "virtual-housekeeper", "1.2.3", new Housekeeper(variables,
 						triggers, new TriggerScheduler(variables, triggers, date -> Optional.empty(),
 								Clock.systemUTC(), ZONE, new Random(1)),
 						ZONE, CCU, dir.resolve("logs"), cameras, null, false, null, null, null, null, null, null, null,
-						null, null, null, null, null, null, null, null, null, watch))) {
+						null, null, null, null, null, null, null, null, null, watch, pictures))) {
 			String base = "https://127.0.0.1:" + admin.httpsPort();
 			HttpClient client = browser();
 			post(client, base + "/login", "user=" + URLEncoder.encode(USER, StandardCharsets.UTF_8) + "&password="
@@ -1211,6 +1215,18 @@ class AdminServerTest {
 			String status = get(browser(), base + "/status").body();
 			assertTrue(status.contains("cameraWatch"), status);
 			assertFalse(status.contains("keller") || status.contains("192.0.2.7"), status);
+			// Plain HTTP, because HTTPS would ask the camera for its certificate right away.
+			String check = "action=savePictures&camera=keller&access=http&nightLimit=&dayLimit=";
+			assertEquals(400, post(client, url, check + "viel").statusCode());
+			assertEquals(303, post(client, url, check + "90").statusCode());
+			page = get(client, url).body();
+			assertTrue(page.contains("<td>90 %</td><td><span class=\"muted\">only measured</span></td><td>HTTP</td>"), page);
+			assertFalse(page.contains("geheim"), page);
+			assertEquals(502, post(client, url, "action=sendPicture&camera=keller").statusCode(), "Pushover is not configured");
+			status = get(browser(), base + "/status").body();
+			assertTrue(status.contains("cameraPictures") && !status.contains("keller"), status);
+			assertEquals(303, post(client, url, "action=deletePictures&camera=keller").statusCode());
+			assertTrue(pictures.status().isEmpty());
 			assertEquals(303, post(client, url, "action=deleteWatch&camera=keller").statusCode());
 			assertTrue(watch.settings().cameras().isEmpty());
 		}

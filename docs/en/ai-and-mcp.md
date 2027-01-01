@@ -6,7 +6,7 @@ Claude reaches the housekeeper over MCP. Everything is off until you allow it in
 |---|---|
 | The AI may use the variable tools over MCP | Reading variables, triggers and the simulation status; with write access also setting variables with "AI may set" |
 | The AI may write to the calendar | Creating, moving and deleting calendar entries (with write access) |
-| The AI may read the log files over MCP | The tool `get_logs` (operations log, event log, camera log) |
+| The AI may read the log files over MCP | The tool `get_logs` (operations log, event log, camera log, values of the camera pictures) |
 
 ### Write access for 24 hours
 

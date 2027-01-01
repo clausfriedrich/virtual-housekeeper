@@ -17,6 +17,7 @@ import org.slf4j.LoggerFactory;
 import de.clausfriedrich.virtualhousekeeper.VirtualHousekeeperServer.Housekeeper;
 import de.clausfriedrich.virtualhousekeeper.cameras.CameraCategory;
 import de.clausfriedrich.virtualhousekeeper.cameras.CameraEvent;
+import de.clausfriedrich.virtualhousekeeper.cameras.CameraPictures;
 import de.clausfriedrich.virtualhousekeeper.cameras.CameraPipeline;
 import de.clausfriedrich.virtualhousekeeper.cameras.CameraSettings;
 import de.clausfriedrich.virtualhousekeeper.cameras.CameraWatch;
@@ -32,8 +33,8 @@ import jakarta.servlet.http.HttpServletResponse;
 /**
  * {@code /cameras}: the cameras, the table camera type → category, which variables a camera and
  * category set with which hold time, the raw log switch, and what is active right now. Every form
- * saves the whole settings; if they are invalid, nothing is saved. The section Monitoring has settings
- * of its own ({@link CameraWatch}).
+ * saves the whole settings; if they are invalid, nothing is saved. The sections Monitoring and Pictures
+ * have settings of their own ({@link CameraWatch}, {@link CameraPictures}).
  */
 class CamerasServlet extends HttpServlet {
 
@@ -58,8 +59,8 @@ class CamerasServlet extends HttpServlet {
 
 	@Override
 	protected void doGet(HttpServletRequest request, HttpServletResponse response) throws IOException {
-		send(request, response, HttpServletResponse.SC_OK, request.getParameter("saved") != null ? "Saved." : null,
-				null);
+		send(request, response, HttpServletResponse.SC_OK, request.getParameter("saved") != null ? "Saved."
+				: request.getParameter("sent") != null ? "Picture sent to the phone." : null, null);
 	}
 
 	@Override
@@ -69,8 +70,13 @@ class CamerasServlet extends HttpServlet {
 			return;
 		}
 		String action = p(request, "action");
+		if (action.equals("sendPicture")) {
+			sendPicture(request, response);
+			return;
+		}
 		try {
-			if (!applyWatch(housekeeper.cameraWatch(), action, request)) {
+			if (!applyWatch(housekeeper.cameraWatch(), action, request)
+					&& !applyPictures(housekeeper.cameraPictures(), action, request)) {
 				housekeeper.cameras().save(apply(housekeeper.cameras().settings(), action, request));
 			}
 		}
@@ -86,6 +92,51 @@ class CamerasServlet extends HttpServlet {
 		}
 		log.info("Camera settings changed ({}) by '{}'", action, AdminFilter.loggedInUser(request));
 		response.sendRedirect(PATH + "?saved", HttpServletResponse.SC_SEE_OTHER);
+	}
+
+	private void sendPicture(HttpServletRequest request, HttpServletResponse response) throws IOException {
+		String camera = p(request, "camera");
+		String error;
+		try {
+			if (housekeeper.phone() == null || housekeeper.cameraPictures() == null) {
+				throw new IOException("Pushover or the pictures are not configured.");
+			}
+			byte[] picture = housekeeper.cameraPictures().currentPicture(camera);
+			housekeeper.phone().sendNow(Instant.now(), "Aktuelles Bild der Kamera " + camera, picture);
+			response.sendRedirect(PATH + "?sent", HttpServletResponse.SC_SEE_OTHER);
+			return;
+		}
+		catch (IllegalArgumentException | IOException e) {
+			error = e.getMessage();
+		}
+		log.warn("Picture not sent to the phone: {}", error);
+		send(request, response, HttpServletResponse.SC_BAD_GATEWAY, null, "Picture not sent: " + error);
+	}
+
+	/** Handles the forms of the section Pictures; {@code false} for all others. */
+	private static boolean applyPictures(CameraPictures pictures, String action, HttpServletRequest r) {
+		if (pictures == null) {
+			return false;
+		}
+		switch (action) {
+			case "savePictures" -> pictures.save(p(r, "camera"), !p(r, "access").equals("http"), limit(p(r, "dayLimit")),
+					limit(p(r, "nightLimit")));
+			case "trustCertificate" -> pictures.trustCurrentCertificate(p(r, "camera"));
+			case "deletePictures" -> pictures.remove(p(r, "camera"));
+			default -> {
+				return false;
+			}
+		}
+		return true;
+	}
+
+	private static Integer limit(String value) {
+		try {
+			return value.isBlank() ? null : Integer.valueOf(value.strip());
+		}
+		catch (NumberFormatException e) {
+			throw new IllegalArgumentException("A limit must be a whole number of percent, or empty.");
+		}
 	}
 
 	/** Handles the forms of the section Monitoring; {@code false} for all others. */
@@ -250,6 +301,8 @@ class CamerasServlet extends HttpServlet {
 					%s
 					<h2>Monitoring</h2>
 					%s
+					<h2>Pictures</h2>
+					%s
 					<h2>Assignments</h2>
 					%s
 					<h2>Camera types</h2>
@@ -257,7 +310,7 @@ class CamerasServlet extends HttpServlet {
 					<h2>Raw log</h2>
 					%s""".formatted(Html.nav(AdminFilter.loggedInUser(request)), Html.message("ok", ok),
 					Html.message("error", error), endpointHint(), activeTable(), recentTable(), camerasSection(s),
-					watchSection(s), assignmentsSection(s), typesSection(s), rawLogSection(s));
+					watchSection(s), picturesSection(s), assignmentsSection(s), typesSection(s), rawLogSection(s));
 		}
 		Html.send(response, status, serverName + " – Cameras", body, true);
 	}
@@ -357,7 +410,7 @@ class CamerasServlet extends HttpServlet {
 		StringBuilder sb = new StringBuilder("""
 				<p class="muted">Every minute the housekeeper asks each watched camera directly. If one does not answer \
 				for the waiting time, you get a message to the phone, and another one when it is back. A camera that is \
-				covered or turned still answers and is not noticed.</p>
+				covered still answers; for that see Pictures below.</p>
 				""");
 		if (!status.phoneConfigured()) {
 			sb.append(Html.message("warning", "Pushover is not configured: outages are only shown here and in the logs."));
@@ -416,6 +469,95 @@ class CamerasServlet extends HttpServlet {
 				<p class="muted">Longer than a restart of a camera takes, otherwise every restart is reported.</p>
 				<button type="submit">Save waiting time</button></form>""".formatted(PATH, cameras, variables,
 				CameraWatchSettings.Address.DEFAULT_PORT, PATH, watch.settings().waitMinutes())).toString();
+	}
+
+	private String picturesSection(CameraSettings s) {
+		CameraPictures pictures = housekeeper.cameraPictures();
+		if (pictures == null) {
+			return "<p class=\"muted\">The pictures are not available; the operations log names the reason.</p>";
+		}
+		StringBuilder sb = new StringBuilder("""
+				<p class="muted">Every minute the housekeeper fetches a still picture of each camera listed here and \
+				measures how much of it is empty, that is without any structure. A covered or sprayed lens leaves almost \
+				everything empty. The pictures are not stored, only the values (log "pictures"). Of cameras with two lenses \
+				only the first is checked.</p>
+				""");
+		if (!pictures.configured()) {
+			return sb.append(Html.message("warning", "Set REOLINK_USER and REOLINK_PASSWORD and restart, see the help."))
+				.toString();
+		}
+		if (housekeeper.phone() == null) {
+			sb.append(Html.message("warning",
+					"Pushover is not configured: covered cameras are only shown here and in the logs."));
+		}
+		StringBuilder rows = new StringBuilder();
+		for (CameraPictures.CameraStatus c : pictures.status()) {
+			String camera = "<input type=\"hidden\" name=\"camera\" value=\"" + Html.escape(c.camera()) + "\">";
+			CameraPictures.Checked checked = c.checked();
+			rows.append("<tr><td>").append(Html.escape(c.camera())).append("</td><td>").append(pictureState(c))
+				.append("</td><td>")
+				.append(c.empty() == null ? "<span class=\"muted\">–</span>"
+						: c.empty() + " % <span class=\"muted\">(" + (c.dark() ? "night" : "day") + ", brightness "
+								+ c.brightness() + ")</span>")
+				.append("</td><td>").append(limitText(checked.dayLimit())).append("</td><td>")
+				.append(limitText(checked.nightLimit())).append("</td><td>");
+			if (checked.https()) {
+				rows.append("<details><summary>HTTPS</summary><p class=\"muted\">Accepted certificate (SHA-256): ")
+					.append(Html.escape(checked.fingerprint().replace(":", " "))).append("</p>")
+					.append(hidden("trustCertificate", camera, "Accept the current certificate"))
+					.append("</details>");
+			}
+			else {
+				rows.append("HTTP");
+			}
+			rows.append("</td><td>");
+			if (housekeeper.phone() != null) {
+				rows.append(hidden("sendPicture", camera, "Send picture to the phone")).append(' ');
+			}
+			rows.append(hidden("deletePictures", camera, "Delete")).append("</td></tr>\n");
+		}
+		sb.append(rows.isEmpty() ? "<p class=\"muted\">No camera is checked yet.</p>" : """
+				<table>
+				<tr><th>Camera</th><th>State</th><th>Empty</th><th>Limit day</th><th>Limit night</th><th>Access</th><th></th></tr>
+				%s</table>""".formatted(rows));
+		CameraWatch watch = housekeeper.cameraWatch();
+		StringBuilder cameras = new StringBuilder();
+		s.cameras().stream()
+			.filter(camera -> watch != null && watch.settings().camera(camera).isPresent())
+			.forEach(camera -> cameras.append(option(camera, camera)));
+		if (cameras.isEmpty()) {
+			return sb.append("<p class=\"muted\">Enter the IP address of a camera under Monitoring first.</p>").toString();
+		}
+		return sb.append("""
+				<form method="post" action="%s"><input type="hidden" name="action" value="savePictures">
+				<div class="row">
+				<label>Camera<select name="camera">%s</select></label>
+				<label>Access<select name="access"><option value="https">HTTPS</option><option value="http">HTTP \
+				(password readable in the home network)</option></select></label>
+				<label>Limit day (%% empty, optional)<input name="dayLimit" inputmode="numeric"></label>
+				<label>Limit night (%% empty, optional)<input name="nightLimit" inputmode="numeric"></label>
+				</div>
+				<p class="muted">Without a limit the pictures are only measured and no message is sent. Collect values for some \
+				days first, and cover each camera once by day and by night. At or above the limit for 3 minutes the camera \
+				counts as covered. Saving a camera again replaces its row.</p>
+				<button type="submit">Check pictures</button></form>""".formatted(PATH, cameras)).toString();
+	}
+
+	private static String limitText(Integer limit) {
+		return limit == null ? "<span class=\"muted\">only measured</span>" : limit + " %";
+	}
+
+	private String pictureState(CameraPictures.CameraStatus c) {
+		String covered = c.coveredSince() == null ? "" : "<span class=\"error\">probably covered since "
+				+ TIME.format(c.coveredSince().atZone(housekeeper.zone())) + "</span>";
+		if (c.error() != null) {
+			return covered + (covered.isEmpty() ? "" : "<br>") + "<span class=\"error\">no picture: "
+					+ Html.escape(c.error()) + "</span>";
+		}
+		if (!covered.isEmpty()) {
+			return covered;
+		}
+		return c.lastPicture() == null ? "<span class=\"muted\">not checked yet</span>" : "picture received";
 	}
 
 	private String watchState(CameraWatch.CameraStatus c) {
