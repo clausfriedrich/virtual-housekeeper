@@ -50,8 +50,9 @@ public class PresenceTools {
 
 	private static final String STOP_DESCRIPTION = """
 			Stops the presence simulation of the virtual housekeeper: sets presence.simulation to false and sets \
-			the variables of running simulation windows to their end value at once; radio of these windows and radio started by the AI stops. Needs aiMaySet on \
-			presence.simulation. Returns the status.""";
+			the variables of running simulation windows to their end value at once; radio of these windows and radio started by the AI stops. If the \
+			simulation started by itself because nobody is at home, it stays off until somebody has been back. \
+			Needs aiMaySet on presence.simulation. Returns the status.""";
 
 	private static final String STATUS_DESCRIPTION = """
 			Returns whether the presence simulation is running, today's planned switching times of all triggers \

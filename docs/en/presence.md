@@ -1,8 +1,9 @@
 # Presence
 
 The housekeeper can detect whether **anybody** is at home (not who). The result goes to the variable
-`presence.home` and to the tile **Presence** on the overview. Nothing is switched because of it: no
-alarm, no start of the presence simulation.
+`presence.home` and to the tile **Presence** on the overview. If you switch it on, the presence simulation
+starts by itself when nobody is at home, see [Automatic simulation](#automatic-simulation). Nothing else is
+switched because of it, there is no alarm.
 
 Two sources are asked once a minute. Somebody is at home if **one** of them says so; nobody only if
 **all** sources in use say so.
@@ -28,6 +29,36 @@ Read from the CCU-Historian (`HISTORIAN_MCP_URL`).
 - The end of a motion does not count, only a new message. The sensors report at most every 4 minutes,
   and a message exactly at the end of these 4 minutes can stem from somebody who was just leaving. After
   a door it does not count yet; whoever is still there causes the next one.
+
+## Automatic simulation
+
+On **Presence**, section **Automatic simulation**, tick **Start the presence simulation when nobody is at
+home**. It is off by default.
+
+- It starts after nobody has been at home for 2 hours (adjustable, from half an hour). The page shows
+  since when nobody is at home and when it starts.
+- It needs at least one phone **and** the motion sensors and outer doors, because either alone is wrong
+  too often. A camera assigned to `presence.home` counts as somebody at home during its hold time.
+- It ends as soon as somebody comes home. Lights that are on **stay on** and are not switched off at the
+  planned time either. Radio and air conditioners of the simulation end, also a variable that goes with
+  them. A switch-off time in the CCU still applies.
+- What you switch on by hand (CCU, AI) or the calendar switches on is left alone, also if it happens
+  while the automatic simulation runs. In the CCU this is possible only while the simulation is off,
+  because switching on what is on already changes nothing there.
+- If you switch the simulation off while nobody is at home, it stays off until somebody has been back.
+- While the Omada controller or the CCU-Historian cannot be read, it does not start; after that it waits
+  until a phone could have been missing long enough (10 minutes, adjustable). A simulation that already
+  runs goes on.
+- A restart of the housekeeper neither loses nor repeats the waiting time.
+- If you switch the automatic off, a simulation it started ends, with its lights.
+
+It switches `presence.simulation`, so only triggers with **Only during the presence simulation** follow.
+With **Message to the phone** you get a short message at start and end (see
+[Messages to the phone](phone-messages.md)). The overview shows whether the simulation started by itself,
+by the calendar or by hand.
+
+Lights of the simulation do not count as presence: system variables cannot be chosen as sensors. Do not
+choose the switch of a light as a door either.
 
 ## Setup
 

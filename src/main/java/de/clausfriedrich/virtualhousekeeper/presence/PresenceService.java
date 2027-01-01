@@ -49,7 +49,7 @@ import de.clausfriedrich.virtualhousekeeper.variables.Visibility;
  * camera keeps the variable true, and the variable becomes false when the last of them ends.
  * <p>
  * The state is stored and valid again after a restart; messages of doors and sensors from the time in
- * between are read later. Nothing else depends on the result.
+ * between are read later. Only the {@link AutomaticSimulation} depends on the result, if it is switched on.
  */
 public final class PresenceService implements AutoCloseable {
 
@@ -152,6 +152,9 @@ public final class PresenceService implements AutoCloseable {
 
 	private ScheduledExecutorService executor;
 
+	/** {@code null} if not connected. */
+	private volatile AutomaticSimulation automatic;
+
 	/**
 	 * Create it before the camera pipeline starts: the stored state then already holds the variable.
 	 *
@@ -170,6 +173,16 @@ public final class PresenceService implements AutoCloseable {
 		if (settings.active() && Boolean.TRUE.equals(state.result)) {
 			registry.holds().hold(TARGET, HOLDER);
 		}
+	}
+
+	/** Called by the automatic simulation itself; before {@link #start()}. */
+	void useAutomatic(AutomaticSimulation simulation) {
+		this.automatic = simulation;
+	}
+
+	/** The automatic start of the presence simulation, {@code null} if it is not connected. */
+	public AutomaticSimulation automatic() {
+		return automatic;
 	}
 
 	public synchronized void start() {
@@ -199,6 +212,11 @@ public final class PresenceService implements AutoCloseable {
 			if (lastQuery == null || !now.isBefore(lastQuery.plusSeconds(settings.intervalSeconds()))) {
 				lastQuery = now;
 				query();
+			}
+			// Every tick, because a camera can report somebody between two queries.
+			AutomaticSimulation a = automatic;
+			if (a != null) {
+				a.tick();
 			}
 		}
 		catch (RuntimeException e) {

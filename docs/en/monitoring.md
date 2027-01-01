@@ -6,7 +6,8 @@ The overview (`/`) is readable without login, in the home network only. On top i
 
 - **Presence:** at home or away (variable `presence.home`, see [Presence](presence.md)) and the day
   status of today from the calendar, e.g. *Urlaub*.
-- **Simulation:** whether `presence.simulation` is on.
+- **Simulation:** whether `presence.simulation` is on, and whether it started by itself, by the calendar or
+  by hand.
 - **Weather forecast:** rain, minimum and maximum temperature and weather of today from Open-Meteo. Below
   them sunrise and sunset, moonrise and moonset of today and the current moon phase with its
   illuminated share, calculated by the housekeeper itself from `LOCATION_LATITUDE` and

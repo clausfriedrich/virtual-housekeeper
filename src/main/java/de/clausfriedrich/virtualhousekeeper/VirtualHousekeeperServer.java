@@ -54,6 +54,7 @@ import de.clausfriedrich.virtualhousekeeper.omada.OmadaClient;
 import de.clausfriedrich.virtualhousekeeper.omada.OmadaConfig;
 import de.clausfriedrich.virtualhousekeeper.phone.Pushover;
 import de.clausfriedrich.virtualhousekeeper.phone.PushoverConfig;
+import de.clausfriedrich.virtualhousekeeper.presence.AutomaticSimulation;
 import de.clausfriedrich.virtualhousekeeper.presence.PresenceService;
 import de.clausfriedrich.virtualhousekeeper.radio.RadioService;
 import de.clausfriedrich.virtualhousekeeper.tools.CalendarFeedTools;
@@ -481,6 +482,8 @@ public final class VirtualHousekeeperServer {
 			PresenceService presence = new PresenceService(
 					omadaConfig.enabled() ? new OmadaClient(omadaConfig, Clock.systemUTC()) : null, historianClient,
 					registry, adminConfig.dataDir(), Clock.systemUTC());
+			new AutomaticSimulation(presence, scheduler, registry, phone, adminConfig.dataDir(), Clock.systemUTC(),
+					zone.zone());
 			shutdown.add("presence detection", presence::close);
 			NewsService news = openNews(adminConfig.dataDir(), zone.zone());
 			if (news != null) {

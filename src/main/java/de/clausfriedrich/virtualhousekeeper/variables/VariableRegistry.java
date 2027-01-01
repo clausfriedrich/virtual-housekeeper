@@ -312,7 +312,8 @@ public final class VariableRegistry {
 
 	/**
 	 * Sets a value. Checks that the variable exists and is writable; for {@link ChangeSource#AI}
-	 * also that the admin allowed it. Setting the same value again changes nothing and is not logged.
+	 * also that the admin allowed it. Setting the same value again changes nothing and is not logged
+	 * (except that a simulation that started by itself then belongs to the new source).
 	 *
 	 * @return the variable after the change
 	 * @throws IllegalArgumentException with a message for the caller if the change is not allowed
@@ -353,22 +354,13 @@ public final class VariableRegistry {
 		String newValue = definition.type().normalize(rawValue);
 		VariableValue oldValue = valueOf(definition);
 		if (newValue.equals(oldValue.value())) {
+			if (takesOver(key, oldValue, source)) {
+				putValue(key, new VariableValue(newValue, clock.instant(), source));
+				log.info("{} takes over '{}' = {}", source, key, newValue);
+			}
 			return snapshot(definition);
 		}
-		VariableValue changed = new VariableValue(newValue, clock.instant(), source);
-		VariableValue previous = values.put(key, changed);
-		try {
-			store.saveValues(values);
-		}
-		catch (RuntimeException e) {
-			if (previous == null) {
-				values.remove(key);
-			}
-			else {
-				values.put(key, previous);
-			}
-			throw e;
-		}
+		putValue(key, new VariableValue(newValue, clock.instant(), source));
 		boolean secret = definition.visibility() == Visibility.SECRET;
 		// Never throws: a failing event log must not keep the change from reaching the listeners (CCU).
 		events.write(Event.of(EventGroup.VARIABLE, "changed")
@@ -382,6 +374,33 @@ public final class VariableRegistry {
 		Variable result = snapshot(definition);
 		notifyListeners(result, source);
 		return result;
+	}
+
+	/**
+	 * Whether a simulation that started by itself now belongs to somebody else: whoever switches it on
+	 * once more wants it to go on, even if somebody comes home.
+	 */
+	private static boolean takesOver(String key, VariableValue old, ChangeSource source) {
+		return key.equals(Variables.PRESENCE_SIMULATION) && "true".equals(old.value())
+				&& old.source() == ChangeSource.PRESENCE && source != ChangeSource.PRESENCE
+				&& source != ChangeSource.CCU;
+	}
+
+	/** Stores a value; if that fails, the old one stays. */
+	private void putValue(String key, VariableValue value) {
+		VariableValue previous = values.put(key, value);
+		try {
+			store.saveValues(values);
+		}
+		catch (RuntimeException e) {
+			if (previous == null) {
+				values.remove(key);
+			}
+			else {
+				values.put(key, previous);
+			}
+			throw e;
+		}
 	}
 
 	/**
