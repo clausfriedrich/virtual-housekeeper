@@ -64,7 +64,7 @@ Besides the rain logic, triggers can use values of the Open-Meteo forecast direc
 | `weather:temp_max > 28` | highest temperature forecast for today, °C |
 | `weather:temp_min < 0` | lowest temperature forecast for today, °C |
 | `weather:wind < 20` | wind speed (10 m) forecast for the current hour, km/h |
-| `weather:gusts < 40` | gusts (10 m) forecast for the current hour, km/h |
+| `weather:gusts < 40` | highest gusts (10 m) forecast within the current hour, km/h |
 
 Like all conditions they are checked before the trigger switches on and while it runs; the wind
 is the value of the hour in which this happens. The **Weather** page shows the current values and

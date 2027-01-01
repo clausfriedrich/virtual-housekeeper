@@ -210,8 +210,7 @@ public final class WeatherService implements ConditionValues.Weather, AutoClosea
 			case TEMP_MAX -> today(f, now) == null ? null : today(f, now).maxC();
 			case TEMP_MIN -> today(f, now) == null ? null : today(f, now).minC();
 			case WIND -> f.hourly(HourlyValue.WIND).get(now.truncatedTo(ChronoUnit.HOURS));
-			// The value Open-Meteo gives at the full hour: the highest gusts of the hour before it.
-			case GUSTS -> f.hourly(HourlyValue.GUSTS).get(now.truncatedTo(ChronoUnit.HOURS).minus(1, ChronoUnit.HOURS));
+			case GUSTS -> f.hourly(HourlyValue.GUSTS).get(now.truncatedTo(ChronoUnit.HOURS));
 		});
 	}
 
