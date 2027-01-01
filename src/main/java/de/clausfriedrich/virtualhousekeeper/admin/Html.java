@@ -44,6 +44,7 @@ final class Html {
 			.row>*{flex:1;min-width:8rem}
 			.inline{display:inline}
 			label.check{display:flex;gap:.5rem;align-items:center}
+			label.check input{flex:none}
 			.segments{display:flex;gap:.25rem;padding:.25rem;background:var(--pico-muted-border-color);border-radius:var(--pico-border-radius);margin-bottom:.75rem;max-width:26rem}
 			.segments label{flex:1;margin:0;padding:.5rem .4rem;text-align:center;border-radius:.45rem;cursor:pointer;color:var(--pico-muted-color);font-weight:500}
 			.segments input{position:absolute;opacity:0;pointer-events:none}
@@ -52,7 +53,7 @@ final class Html {
 			.segments label:has(:focus-visible){outline:2px solid var(--pico-primary);outline-offset:2px}
 			form:has([name=targetCcu]:not(:checked)) .target-ccu,form:has([name=targetSensibo]:not(:checked)) .target-sensibo,form:has([name=targetSonos]:not(:checked)) .target-sonos,form:has([name=acEnd][value=off]:checked) .run-on{display:none}
 			form:not(:has([name=targetSensibo])) .target-sensibo,form:not(:has([name=targetSonos])) .target-sonos{display:none}
-			td input,td select{margin-bottom:0;padding:.25rem .5rem;min-width:4rem;height:auto}
+			td:where(:not(.editor)) input,td:where(:not(.editor)) select{margin-bottom:0;padding:.25rem .5rem;min-width:4rem;height:auto}
 			/* Pico's arrow is a data: image, which the Content-Security-Policy blocks: draw it with gradients. */
 			select:not([multiple],[size]){background-image:linear-gradient(45deg,transparent 50%,currentColor 50%),linear-gradient(-45deg,transparent 50%,currentColor 50%);background-position:right 1rem center,right .65rem center;background-size:.35rem .35rem;background-repeat:no-repeat}
 			td select[name^="ccuName:"]{min-width:12rem;padding-right:2rem}
@@ -61,6 +62,19 @@ final class Html {
 			thead th,table tr:first-child th{font-size:.75rem;text-transform:uppercase;letter-spacing:.06em;color:var(--pico-muted-color);font-weight:600}
 			tbody tr:last-child td,table tr:last-child td{border-bottom:none}
 			table tr:not(:first-child):hover td{background:var(--vh-tint)!important}
+			/* The form below a row of the triggers: as wide as the visible part of the table, also when that scrolls sideways */
+			.triggers{container-type:inline-size;scroll-margin-top:1rem}
+			.triggers>table{overflow:clip;margin-bottom:0}
+			.triggers tr[id]{scroll-margin-top:.5rem}
+			.triggers a.edit{display:inline-block;padding:.35rem .9rem;margin-top:.35rem;border:1px solid var(--pico-primary);border-radius:var(--pico-border-radius);font-size:.85rem;text-decoration:none}
+			.triggers tr.editing>td{background:var(--vh-tint)!important;border-bottom:none}
+			.triggers td.editor{padding:0}
+			.triggers tr[id]>td:first-child{min-width:12rem}
+			.triggers table tr.editor:hover td{background:transparent!important}
+			.triggers .panel{position:sticky;left:0;width:100cqw;box-sizing:border-box;padding:1rem;border-left:4px solid var(--pico-primary)}
+			.triggers .panel>*{max-width:60rem}
+			.triggers .panel>h2{margin-top:0}
+			a.cancel{display:block;margin-bottom:1rem;--pico-background-color:transparent;--pico-color:var(--pico-primary);--pico-border-color:var(--pico-primary)}
 			.error{color:var(--pico-del-color)}
 			.ok{color:var(--pico-ins-color)}
 			.muted{color:var(--pico-muted-color)}

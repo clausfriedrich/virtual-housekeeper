@@ -2,6 +2,8 @@ package de.clausfriedrich.virtualhousekeeper.admin;
 
 import java.io.IOException;
 import java.math.BigDecimal;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.time.DayOfWeek;
 import java.time.LocalTime;
 import java.time.ZoneId;
@@ -45,8 +47,9 @@ import jakarta.servlet.http.HttpServletResponse;
 
 /**
  * {@code /triggers}: the triggers with today's planned switching times, the last executed actions,
- * and a form to create, change and delete triggers. {@code /triggers?edit=<id>} fills the form with
- * a trigger. If the form is invalid, nothing is saved and the form is shown again as entered.
+ * and a form to create a trigger. {@code /triggers?edit=<id>} opens the form to change or delete a
+ * trigger right below its row in the list. If the form is invalid, nothing is saved and the form is
+ * shown again as entered. Fragments ({@link #anchor}) keep the browser at the same place of the list.
  */
 class TriggersServlet extends HttpServlet {
 
@@ -55,6 +58,9 @@ class TriggersServlet extends HttpServlet {
 	private static final Logger log = LoggerFactory.getLogger(TriggersServlet.class);
 
 	static final String PATH = "/triggers";
+
+	/** The id of the form for a new trigger. */
+	private static final String NEW = "new";
 
 	private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("EEE HH:mm:ss", Locale.ENGLISH);
 
@@ -340,81 +346,118 @@ class TriggersServlet extends HttpServlet {
 	@Override
 	protected void doGet(HttpServletRequest request, HttpServletResponse response) throws IOException {
 		String edit = request.getParameter("edit");
-		Form form = edit == null ? Form.empty()
-				: housekeeper.triggers().get(edit).map(Form::of).orElse(Form.empty());
-		send(request, response, HttpServletResponse.SC_OK, request.getParameter("saved") != null ? "Saved." : null,
-				null, form);
+		Form form = edit == null ? Form.empty() : stored(edit);
+		String saved = request.getParameter("saved");
+		// Next to the saved trigger, or above the list if it is gone by now
+		boolean inList = saved != null && housekeeper.triggers().get(saved).isPresent();
+		String ok = saved != null && !inList ? "Saved." : request.getParameter("deleted") != null ? "Deleted." : null;
+		send(request, response, HttpServletResponse.SC_OK, ok, null, form, inList ? saved : null);
+	}
+
+	private Form stored(String id) {
+		return housekeeper.triggers().get(id).map(Form::of).orElse(Form.empty());
 	}
 
 	@Override
 	protected void doPost(HttpServletRequest request, HttpServletResponse response) throws IOException {
-		String action = request.getParameter("action");
+		boolean delete = "delete".equals(request.getParameter("action"));
 		Form form = Form.of(request);
+		String target;
 		try {
-			if ("delete".equals(action)) {
+			if (delete) {
 				housekeeper.triggers().delete(form.id());
+				target = PATH + "?deleted";
 			}
 			else {
-				housekeeper.triggers()
+				String id = housekeeper.triggers()
 					.save(form.toTrigger(housekeeper.triggers().newId(form.name()), devices(),
-							housekeeper.triggers().get(form.id()).map(Trigger::climate).orElse(null)));
+							housekeeper.triggers().get(form.id()).map(Trigger::climate).orElse(null)))
+					.id();
+				target = PATH + "?saved=" + URLEncoder.encode(id, StandardCharsets.UTF_8) + "#" + anchor(id);
 			}
 		}
 		catch (IllegalArgumentException e) {
-			send(request, response, HttpServletResponse.SC_BAD_REQUEST, null, "Not saved: " + e.getMessage(), form);
+			send(request, response, HttpServletResponse.SC_BAD_REQUEST, null, "Not saved: " + e.getMessage(),
+					delete ? stored(form.id()) : form, null);
 			return;
 		}
 		catch (RuntimeException e) {
 			log.error("Could not save the triggers: {}", e.getMessage());
 			send(request, response, HttpServletResponse.SC_INTERNAL_SERVER_ERROR, null,
-					"Could not save: " + e.getMessage(), form);
+					"Could not save: " + e.getMessage(), delete ? stored(form.id()) : form, null);
 			return;
 		}
 		log.info("Trigger '{}' {} by '{}'", form.id().isBlank() ? form.name() : form.id(),
-				"delete".equals(action) ? "deleted" : "saved", AdminFilter.loggedInUser(request));
-		response.sendRedirect(PATH + "?saved", HttpServletResponse.SC_SEE_OTHER);
+				delete ? "deleted" : "saved", AdminFilter.loggedInUser(request));
+		response.sendRedirect(target, HttpServletResponse.SC_SEE_OTHER);
 	}
 
+	/** The id of a trigger's row, to which the browser scrolls. */
+	private static String anchor(String triggerId) {
+		return "trigger-" + URLEncoder.encode(triggerId, StandardCharsets.UTF_8);
+	}
+
+	/** @param saved id of the trigger that was just saved, {@code null} if none */
 	private void send(HttpServletRequest request, HttpServletResponse response, int status, String ok, String error,
-			Form form) throws IOException {
+			Form form, String saved) throws IOException {
 		TriggerScheduler.Status s = housekeeper.scheduler().status();
+		// A trigger being edited has its form in the list, every other form stands at the end of the page
+		boolean inList = housekeeper.triggers().get(form.id()).isPresent();
 		Html.send(response, status, serverName + " – Triggers", """
 				<h1>Triggers</h1>
 				%s
-				%s%s<p>Presence simulation: <strong>%s</strong> \
+				%s<p>Presence simulation: <strong>%s</strong> \
 				<span class="muted">(variable presence.simulation, time zone %s)</span></p>
 				%s
 				<h2>Today</h2>
 				%s
 				<h2>Last actions</h2>
 				%s
-				%s""".formatted(Html.nav(AdminFilter.loggedInUser(request)), Html.message("ok", ok),
-				Html.message("error", error), s.simulationRunning() ? "running" : "stopped",
-				Html.escape(housekeeper.zone().getId()), triggerTable(), planTable(s), historyTable(s), form(form)),
+				<div id="%s">%s</div>""".formatted(Html.nav(AdminFilter.loggedInUser(request)), Html.message("ok", ok),
+				s.simulationRunning() ? "running" : "stopped", Html.escape(housekeeper.zone().getId()),
+				triggerTable(inList ? form : null, error, saved), planTable(s), historyTable(s), NEW,
+				inList ? "<h2>New trigger</h2>\n<p><a href=\"" + PATH + "#" + NEW + "\">Create a new trigger</a></p>"
+						: form(form, error)),
 				true);
 	}
 
-	private String triggerTable() {
+	/**
+	 * @param open the form of the trigger being edited, shown below its row; {@code null} if none
+	 * @param error why that form was not saved, or {@code null}
+	 * @param saved id of the trigger that was just saved, or {@code null}
+	 */
+	private String triggerTable(Form open, String error, String saved) {
 		StringBuilder rows = new StringBuilder();
 		for (Trigger t : housekeeper.triggers().list()) {
+			boolean editing = open != null && open.id().equals(t.id());
+			String link = Html.escape(editing ? PATH + "#" + anchor(t.id())
+					: PATH + "?edit=" + URLEncoder.encode(t.id(), StandardCharsets.UTF_8) + "#" + anchor(t.id()));
 			rows.append("""
-					<tr><td>%s<a href="%s?edit=%s">%s</a>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td>\
-					<td>%s</td><td>%s</td><td>%s</td></tr>
-					""".formatted(Html.dot(t.active() ? "ok" : "off"), PATH, Html.escape(t.id()), Html.escape(t.name()),
-					t.active() ? "" : " <span class=\"muted\">(inactive)</span>", Html.escape(t.describeWeekdays()),
+					<tr id="%s"%s><td>%s<a href="%s">%s</a>%s<br><a class="edit" href="%s" aria-label="%s">%s</a>%s</td>\
+					<td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>
+					""".formatted(Html.escape(anchor(t.id())), editing ? " class=\"editing\"" : "",
+					Html.dot(t.active() ? "ok" : "off"), link, Html.escape(t.name()),
+					t.active() ? "" : " <span class=\"muted\">(inactive)</span>", link,
+					Html.escape((editing ? "Close " : "Edit ") + t.name()), editing ? "Close" : "Edit",
+					t.id().equals(saved) ? " <span class=\"ok\">Saved.</span>" : "", Html.escape(t.describeWeekdays()),
 					targets(t), t.variable() == null ? "" : Html.escape(t.value()) + " → " + Html.escape(t.endValue()),
 					Html.escape(t.start().describe()), Html.escape(t.end().describe()),
 					t.pauses() == null ? "" : Html.escape(t.pauses().describe()),
 					switches(t)));
+			if (editing) {
+				rows.append("<tr class=\"editor\"><td class=\"editor\" colspan=\"8\"><div class=\"panel\">")
+					.append(form(open, error))
+					.append("</div></td></tr>\n");
+			}
 		}
 		if (rows.isEmpty()) {
 			return "<p class=\"muted\">No triggers yet.</p>";
 		}
 		return """
-				<table>
+				<div class="scroll triggers"><table>
 				<tr><th>Trigger</th><th>Days</th><th>Target</th><th>Value</th><th>Start</th><th>End</th>\
 				<th>Pauses</th><th>Switches</th></tr>
-				%s</table>""".formatted(rows);
+				%s</table></div>""".formatted(rows);
 	}
 
 	private String targets(Trigger t) {
@@ -475,9 +518,9 @@ class TriggersServlet extends HttpServlet {
 				.append("</td><td>").append(a.done() ? "done" : "planned").append("</td></tr>\n");
 		}
 		sb.append(rows.isEmpty() ? "<p class=\"muted\">Nothing planned today.</p>" : """
-				<table>
+				<div class="scroll"><table>
 				<tr><th>Time</th><th>Trigger</th><th>Action</th><th>Sets</th><th>State</th></tr>
-				%s</table>
+				%s</table></div>
 				<p class="muted">Random times are drawn anew every day and after every change of a trigger; \
 				those of a trigger with radio only every day.</p>"""
 			.formatted(rows));
@@ -494,12 +537,13 @@ class TriggersServlet extends HttpServlet {
 				.append("</td><td>").append(Html.escape(a.result())).append("</td></tr>\n");
 		}
 		return rows.isEmpty() ? "<p class=\"muted\">None since the start.</p>" : """
-				<table>
+				<div class="scroll"><table>
 				<tr><th>Time</th><th>Trigger</th><th>Action</th><th>Sets</th><th>Result</th></tr>
-				%s</table>""".formatted(rows);
+				%s</table></div>""".formatted(rows);
 	}
 
-	private String form(Form f) {
+	/** @param error why the form was not saved, shown above its fields; {@code null} if none */
+	private String form(Form f, String error) {
 		boolean existing = !f.id().isBlank();
 		StringBuilder days = new StringBuilder();
 		for (DayOfWeek day : DayOfWeek.values()) {
@@ -518,11 +562,11 @@ class TriggersServlet extends HttpServlet {
 		}
 		String delete = existing ? """
 				<form method="post" action="%s"><input type="hidden" name="action" value="delete">\
-				<input type="hidden" name="id" value="%s"><button type="submit">Delete trigger</button></form>"""
+				<input type="hidden" name="id" value="%s"><button type="submit" class="secondary outline">Delete trigger</button></form>"""
 			.formatted(PATH, Html.escape(f.id())) : "";
 		return """
 				<h2>%s</h2>
-				<form method="post" action="%s">
+				%s<form method="post" action="%s#%s">
 				<input type="hidden" name="action" value="save">
 				<input type="hidden" name="id" value="%s">
 				<label>Name<input name="name" value="%s" required></label>
@@ -592,9 +636,9 @@ class TriggersServlet extends HttpServlet {
 				duration; whether it runs at all is up to the conditions. Without a forecast the normal duration \
 				applies. The reason is noted in the calendar entry.</p></fieldset>
 				<button type="submit">Save trigger</button>
-				</form>
-				%s""".formatted(existing ? "Edit trigger " + Html.escape(f.name()) : "New trigger", PATH,
-				Html.escape(f.id()), Html.escape(f.name()), Html.checked(f.active()),
+				%s</form>
+				%s""".formatted(existing ? "Edit trigger " + Html.escape(f.name()) : "New trigger",
+				Html.message("error", error), PATH, existing ? Html.escape(anchor(f.id())) : NEW, Html.escape(f.id()), Html.escape(f.name()), Html.checked(f.active()),
 				Html.checked(f.onlyDuringSimulation()), Html.checked(f.calendar()), symbolOptions(f.symbol()), Html.checked(f.onOverview()),
 				Html.checked(f.notifyPhone()), Html.checked(f.aiMayEdit()), days,
 				targetChoice(f) + climateFields(f) + radioFields(f), variables,
@@ -604,7 +648,9 @@ class TriggersServlet extends HttpServlet {
 				climateEnd(f), Html.checked(f.pauses()), Html.escape(f.minOn()), Html.escape(f.maxOn()), Html.escape(f.minPause()),
 				Html.escape(f.maxPause()), Html.escape(f.conditions()), historianCondition(f.conditions()),
 				Html.checked(f.byTemperature()), Html.escape(f.tempBase()), Html.escape(f.tempPercent()),
-				Html.escape(f.tempMin()), Html.escape(f.tempMax()), delete);
+				Html.escape(f.tempMin()), Html.escape(f.tempMax()),
+				existing ? "<a class=\"cancel\" role=\"button\" href=\"" + PATH + "#" + Html.escape(anchor(f.id()))
+						+ "\">Cancel</a>\n" : "", delete);
 	}
 
 	private boolean sensiboShown(Form f) {
