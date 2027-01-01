@@ -665,8 +665,9 @@ class TriggersServlet extends HttpServlet {
 				%s</fieldset>
 				<fieldset class="target-sonos"><legend>Radio: how often</legend>
 				<label>Plays on this share of its days (%%)<input name="radioPercent" value="%s" inputmode="numeric"></label>
-				<p class="muted">A calendar trigger plays at every entry. Radio plays only during the presence simulation, \
-				even if that is not ticked above, and never in the quiet hours, louder than volume %d or longer than %d \
+				<p class="muted">A calendar trigger plays at every entry. Without \
+				"Only during the presence simulation" above, radio also plays while the simulation is off. It never plays in \
+				the quiet hours, louder than volume %d or longer than %d \
 				minutes (see Radio). If something else plays on the drawn speaker, the window is skipped; if the speaker \
 				is not reachable, another one is taken. Random pauses are not possible. With the CCU as a second target \
 				the variable has its value while the radio plays.</p></fieldset>

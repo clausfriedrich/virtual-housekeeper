@@ -3,7 +3,7 @@
 The housekeeper can play internet radio on **Sonos** speakers. It talks to them directly in the home
 network, without the cloud and without a Sonos account.
 
-Triggers play it during the presence simulation, so that the house is not only lit but also heard. The AI can
+Triggers play it, e.g. during the presence simulation, so that the house is not only lit but also heard. The AI can
 start and stop it on speakers you release for it.
 
 ## Setup
@@ -21,7 +21,7 @@ A speaker shown as "not reachable" has no power, has another IP address, or port
 the housekeeper and the speaker, e.g. by a firewall or because the speakers are in another network. The
 speaker fetches the stream itself, so it needs internet access.
 
-## Radio in the presence simulation
+## Radio by triggers
 
 On the page **Triggers** choose **Sonos** as the target of a trigger. The target appears once there is a speaker.
 
@@ -31,9 +31,10 @@ On the page **Triggers** choose **Sonos** as the target of a trigger. The target
   no radio today for that reason. A calendar trigger plays at every entry.
 - **Random times:** use the random scatter of start and end. Example: start 08:00 ± 60 min and a duration of
   45 ± 15 min plays for 30 to 60 minutes, beginning between 7 and 9 o'clock.
-- Radio plays **only while the presence simulation runs**. When it stops, the housekeeper stops at once
-  everything that triggers or the AI have started, and nothing else. If you switch the simulation off by setting
-  the variable, that takes up to 10 seconds.
+- **Only during the presence simulation:** with this tick, radio plays only while the simulation runs and stops
+  when it stops. Without it, the trigger plays by its times alone, e.g. as an alarm clock, and the end of the
+  simulation does not touch it. Radio started by the AI also stops with the simulation. If you switch the
+  simulation off by setting the variable, that takes up to 10 seconds.
 - Times, speaker and station are drawn once a day. A restart does not change them, and a window that is still
   running goes on.
 
