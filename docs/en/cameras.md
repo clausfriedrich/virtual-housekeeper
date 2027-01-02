@@ -110,6 +110,12 @@ for less than 3 minutes, a turned camera and the second lens of a camera are not
 7. Save the camera again with a **limit** for day and night that lies between the values of a clear and of a covered
    lens. Day is from sunrise to sunset; without a configured location the day limit always applies.
 
+Optional: a **variable** (boolean) per camera that is true while the camera counts as covered, e.g. to switch on a
+light through a CCU program. Create it on **Variables** first and tick *Send to CCU* there. Cameras may share one.
+It becomes false when the view is clear again. Without a limit, or while there is no picture, it stays as it is. A
+variable set by detections or used for outages cannot be chosen. Because fog or snow can cause false alarms, start with
+something harmless and no siren. Saving a camera replaces its whole row: enter limits and variable together.
+
 With HTTPS the housekeeper remembers the certificate of the camera at the first save and accepts no other
 one. *the camera shows another certificate than at setup* appears after a reset or perhaps an update of the camera: then
 press **Accept the current certificate**. If you did not change anything, find out why first.

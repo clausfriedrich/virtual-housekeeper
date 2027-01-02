@@ -1295,7 +1295,7 @@ class AdminServerTest {
 		AdminConfig config = new AdminConfig(true, "127.0.0.1", 0, 0, 443, USER, PASSWORD, dataDir);
 		try (CameraWatch watch = CameraWatch.open(cameras, variables, null, null, dir, Clock.systemUTC(), ZONE);
 				CameraPictures pictures = CameraPictures.open(cameras, watch, new ReolinkConfig("housekeeper", "geheim"),
-						null, EventLog.discarding(), date -> Optional.empty(), dir, Clock.systemUTC(), ZONE);
+						null, variables, date -> Optional.empty(), dir, Clock.systemUTC(), ZONE);
 				AdminServer admin = AdminServer.start(config, "virtual-housekeeper", "1.2.3", new Housekeeper(variables,
 						triggers, new TriggerScheduler(variables, triggers, date -> Optional.empty(),
 								Clock.systemUTC(), ZONE, new Random(1)),
@@ -1324,11 +1324,22 @@ class AdminServerTest {
 			assertEquals(400, post(client, url, check + "viel").statusCode());
 			assertEquals(303, post(client, url, check + "90").statusCode());
 			page = get(client, url).body();
-			assertTrue(page.contains("<td>90 %</td><td><span class=\"muted\">only measured</span></td><td>HTTP</td>"), page);
+			assertTrue(page.contains("<td>90 %</td><td><span class=\"muted\">only measured</span></td><td><span class=\"muted\">none</span></td><td>HTTP</td>"), page);
 			assertFalse(page.contains("geheim"), page);
 			assertEquals(502, post(client, url, "action=sendPicture&camera=keller").statusCode(), "Pushover is not configured");
 			status = get(browser(), base + "/status").body();
 			assertTrue(status.contains("cameraPictures") && !status.contains("keller"), status);
+			for (String key : List.of("camera.gone", "camera.covered")) {
+				variables.addCustom(VariableDefinition.custom(key, "Cameras", VariableType.BOOLEAN, Visibility.ADMIN, null));
+			}
+			assertEquals(303, post(client, url, "action=saveWatch&camera=keller&address=192.0.2.7&mac=&variable=camera.gone").statusCode());
+			assertEquals(400, post(client, url, check + "90&variable=camera.gone").statusCode(), "shows the outage");
+			assertEquals(303, post(client, url, check + "90&variable=camera.covered").statusCode());
+			assertTrue(get(client, url).body().contains("<td>camera.covered</td>"));
+			assertEquals(400, post(client, url, "action=saveWatch&camera=keller&address=192.0.2.7&mac=&variable=camera.covered")
+				.statusCode(), "shows the covered lens");
+			assertEquals(400, post(client, url, "action=saveAssignment&camera=keller&category=PERSON&variable=camera.covered"
+					+ "&holdSeconds=90&counterVariable=&switchTime=ALWAYS").statusCode());
 			assertEquals(303, post(client, url, "action=deletePictures&camera=keller").statusCode());
 			assertTrue(pictures.status().isEmpty());
 			assertEquals(303, post(client, url, "action=deleteWatch&camera=keller").statusCode());

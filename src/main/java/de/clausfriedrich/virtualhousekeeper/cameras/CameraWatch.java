@@ -27,10 +27,7 @@ import de.clausfriedrich.virtualhousekeeper.events.EventGroup;
 import de.clausfriedrich.virtualhousekeeper.phone.PhoneMessages;
 import de.clausfriedrich.virtualhousekeeper.presence.ConnectedDevices;
 import de.clausfriedrich.virtualhousekeeper.variables.ChangeSource;
-import de.clausfriedrich.virtualhousekeeper.variables.Variable;
 import de.clausfriedrich.virtualhousekeeper.variables.VariableRegistry;
-import de.clausfriedrich.virtualhousekeeper.variables.VariableType;
-import de.clausfriedrich.virtualhousekeeper.variables.Variables;
 
 /**
  * Notices when a camera is gone: cable pulled, no power, broken. Every {@link #INTERVAL} it asks each
@@ -434,7 +431,7 @@ public final class CameraWatch implements AutoCloseable {
 			throw new IllegalArgumentException("Unknown camera '" + wanted.camera() + "'.");
 		}
 		if (wanted.variable() != null) {
-			checkVariable(wanted.variable());
+			cameras.checkStateVariable(wanted.variable());
 		}
 		synchronized (this) {
 			List<Watched> list = new ArrayList<>(settings.cameras());
@@ -454,21 +451,6 @@ public final class CameraWatch implements AutoCloseable {
 	/** @throws IllegalArgumentException with a message for the admin */
 	public synchronized void setWaitMinutes(int minutes) {
 		save(new CameraWatchSettings(minutes, settings.cameras()));
-	}
-
-	private void checkVariable(String key) {
-		String blocked = Variables.blockedTarget(key);
-		if (blocked != null) {
-			throw new IllegalArgumentException(blocked);
-		}
-		Variable v = registry.get(key)
-			.orElseThrow(() -> new IllegalArgumentException("Unknown variable '" + key + "'."));
-		if (!v.definition().writable() || v.definition().type() != VariableType.BOOLEAN) {
-			throw new IllegalArgumentException("Variable '" + key + "' must be a writable boolean.");
-		}
-		if (cameras.settings().assignments().stream().anyMatch(a -> a.variable().equals(key))) {
-			throw new IllegalArgumentException("Variable '" + key + "' is already set by detections of a camera.");
-		}
 	}
 
 	private void save(CameraWatchSettings wanted) {
@@ -501,6 +483,11 @@ public final class CameraWatch implements AutoCloseable {
 				unwatch(w.camera());
 			}
 		}
+	}
+
+	/** Whether a camera sets this variable. */
+	public boolean uses(String variable) {
+		return settings.cameras().stream().anyMatch(w -> variable.equals(w.variable()));
 	}
 
 	public synchronized Status status() {

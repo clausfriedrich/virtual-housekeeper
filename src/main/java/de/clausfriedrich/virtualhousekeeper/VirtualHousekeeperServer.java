@@ -508,7 +508,7 @@ public final class VirtualHousekeeperServer {
 				shutdown.add("camera monitoring", cameraWatch::close);
 			}
 			CameraPictures cameraPictures = cameraWatch == null ? null : openCameraPictures(cameras, cameraWatch,
-					reolinkConfig, phone, events, SunTimesSource.calculated(location, zone.zone()), adminConfig.dataDir(),
+					reolinkConfig, phone, registry, SunTimesSource.calculated(location, zone.zone()), adminConfig.dataDir(),
 					zone.zone());
 			if (cameraPictures != null) {
 				shutdown.add("camera pictures", cameraPictures::close);
@@ -650,9 +650,9 @@ public final class VirtualHousekeeperServer {
 
 	/** Opens the pictures of the cameras. Nothing else depends on them, so a problem only switches them off. */
 	private static CameraPictures openCameraPictures(CameraRepository cameras, CameraWatch watch, ReolinkConfig config,
-			Pushover phone, EventLog events, SunTimesSource sun, Path dataDir, ZoneId zone) {
+			Pushover phone, VariableRegistry registry, SunTimesSource sun, Path dataDir, ZoneId zone) {
 		try {
-			return CameraPictures.open(cameras, watch, config, phone, events, sun, dataDir, Clock.systemUTC(), zone);
+			return CameraPictures.open(cameras, watch, config, phone, registry, sun, dataDir, Clock.systemUTC(), zone);
 		}
 		catch (RuntimeException e) {
 			log.error("The pictures of the cameras are switched off: {}", DataDirectory.describe(e));

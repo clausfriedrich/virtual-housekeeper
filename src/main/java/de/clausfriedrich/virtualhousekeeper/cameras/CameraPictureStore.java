@@ -38,7 +38,7 @@ final class CameraPictureStore {
 				Map<String, Object> c = JsonFiles.object(cameras, camera, settingsFile);
 				Checked checked = new Checked(JsonFiles.bool(c, "https", true, settingsFile),
 						JsonFiles.string(c, "fingerprint", settingsFile), JsonFiles.integer(c, "dayLimit", settingsFile),
-						JsonFiles.integer(c, "nightLimit", settingsFile));
+						JsonFiles.integer(c, "nightLimit", settingsFile), JsonFiles.string(c, "variable", settingsFile));
 				try {
 					checked.validate();
 				}
@@ -64,6 +64,9 @@ final class CameraPictureStore {
 			}
 			if (c.nightLimit() != null) {
 				m.put("nightLimit", c.nightLimit());
+			}
+			if (c.variable() != null) {
+				m.put("variable", c.variable());
 			}
 			cameras.put(camera, m);
 		});

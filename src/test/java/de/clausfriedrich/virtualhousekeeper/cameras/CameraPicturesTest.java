@@ -27,7 +27,11 @@ import org.junit.jupiter.api.io.TempDir;
 import de.clausfriedrich.virtualhousekeeper.events.EventLog;
 import de.clausfriedrich.virtualhousekeeper.phone.PhoneMessages;
 import de.clausfriedrich.virtualhousekeeper.phone.Pushover;
+import de.clausfriedrich.virtualhousekeeper.variables.ChangeSource;
+import de.clausfriedrich.virtualhousekeeper.variables.VariableDefinition;
 import de.clausfriedrich.virtualhousekeeper.variables.VariableRegistry;
+import de.clausfriedrich.virtualhousekeeper.variables.VariableType;
+import de.clausfriedrich.virtualhousekeeper.variables.Visibility;
 
 /** The check with a clock the test moves and pictures it chooses. */
 class CameraPicturesTest {
@@ -35,6 +39,8 @@ class CameraPicturesTest {
 	private static final byte[] CLEAR = FakeReolink.scene(640, 360, 1);
 
 	private static final byte[] COVERED = FakeReolink.covered(640, 360, 10, 6);
+
+	private static final String COVER = "camera.covered";
 
 	@TempDir
 	Path dir;
@@ -107,20 +113,23 @@ class CameraPicturesTest {
 
 	private final Map<String, String> addresses = new HashMap<>(Map.of("einfahrt", "10.0.0.1", "keller", "10.0.0.2"));
 
+	private VariableRegistry registry;
+
 	private CameraRepository cameras;
 
 	private CameraPictures pictures;
 
 	@BeforeEach
 	void setUp() {
-		VariableRegistry registry = VariableRegistry.open(dir, List.of(), clock, EventLog.discarding());
+		registry = VariableRegistry.open(dir, List.of(), clock, new EventLog(clock, ZoneOffset.UTC, events::add));
+		registry.addCustom(VariableDefinition.custom(COVER, "Cameras", VariableType.BOOLEAN, Visibility.ADMIN, "covered"));
 		cameras = CameraRepository.open(dir, registry);
 		cameras.save(new CameraSettings(List.of("einfahrt", "keller"), Map.of(), List.of(), true));
 		pictures = open();
 	}
 
 	private CameraPictures open() {
-		return new CameraPictures(cameras, addresses::get, source, phone, new EventLog(clock, ZoneOffset.UTC, events::add),
+		return new CameraPictures(cameras, addresses::get, source, phone, registry,
 				date -> Optional.empty(), dir, clock, ZoneOffset.UTC, values::add);
 	}
 
@@ -148,7 +157,7 @@ class CameraPicturesTest {
 
 	@Test
 	void withoutALimitItOnlyMeasures() {
-		pictures.save("einfahrt", false, null, null);
+		pictures.save("einfahrt", false, null, null, null);
 		picture = COVERED;
 		minutes(10);
 		assertEquals(List.of(), messages);
@@ -160,7 +169,7 @@ class CameraPicturesTest {
 
 	@Test
 	void sendsThePictureOnceAfterThreeMinutesAndReportsTheEnd() {
-		pictures.save("einfahrt", true, 90, null);
+		pictures.save("einfahrt", true, 90, null, null);
 		assertEquals("AA:BB", status().checked().fingerprint());
 		minutes(1);
 		picture = COVERED;
@@ -187,7 +196,7 @@ class CameraPicturesTest {
 
 	@Test
 	void sendsTheSmallPictureIfTheLargeOneIsTooLarge() {
-		pictures.save("einfahrt", false, 90, null);
+		pictures.save("einfahrt", false, 90, null, null);
 		picture = COVERED;
 		large = new byte[Pushover.MAX_PICTURE + 1];
 		minutes(4);
@@ -197,7 +206,7 @@ class CameraPicturesTest {
 
 	@Test
 	void noPictureNeverMeansCovered() {
-		pictures.save("einfahrt", false, 90, null);
+		pictures.save("einfahrt", false, 90, null, null);
 		picture = COVERED;
 		minutes(2);
 		picture = null;
@@ -215,25 +224,89 @@ class CameraPicturesTest {
 
 	@Test
 	void removingTheLimitEndsTheReportSilently() {
-		pictures.save("einfahrt", false, 90, null);
+		pictures.save("einfahrt", false, 90, null, null);
 		picture = COVERED;
 		minutes(5);
 		assertNotNull(status().coveredSince());
-		pictures.save("einfahrt", false, null, null);
+		pictures.save("einfahrt", false, null, null, null);
 		assertNull(status().coveredSince());
 		assertEquals(1, messages.size());
 	}
 
 	@Test
 	void keepsTheCertificateUntilTheAdminAcceptsAnother() {
-		pictures.save("einfahrt", true, null, null);
-		pictures.save("einfahrt", true, 80, 95);
-		assertEquals(new CameraPictures.Checked(true, "AA:BB", 80, 95), open().status().getFirst().checked());
-		assertThrows(IllegalArgumentException.class, () -> pictures.save("einfahrt", true, 101, null));
-		assertThrows(IllegalArgumentException.class, () -> pictures.save("garten", true, null, null));
+		pictures.save("einfahrt", true, null, null, null);
+		pictures.save("einfahrt", true, 80, 95, null);
+		assertEquals(new CameraPictures.Checked(true, "AA:BB", 80, 95, null), open().status().getFirst().checked());
+		assertThrows(IllegalArgumentException.class, () -> pictures.save("einfahrt", true, 101, null, null));
+		assertThrows(IllegalArgumentException.class, () -> pictures.save("garten", true, null, null, null));
 		cameras.save(new CameraSettings(List.of("keller"), Map.of(), List.of(), true));
 		assertEquals(List.of(), pictures.status(), "a deleted camera is no longer checked");
 		assertFalse(pictures.status().stream().anyMatch(s -> s.camera().equals("einfahrt")));
+	}
+
+	private String variable() {
+		return registry.get(COVER).orElseThrow().value().value();
+	}
+
+	@Test
+	void theVariableIsTrueWhileTheLensIsCovered() {
+		pictures.save("einfahrt", false, 90, null, COVER);
+		minutes(1);
+		assertEquals("false", variable());
+		picture = COVERED;
+		minutes(3);
+		assertEquals("false", variable(), "not three minutes yet");
+		minutes(1);
+		assertEquals("true", variable());
+		picture = null;
+		minutes(5);
+		assertEquals("true", variable(), "no picture changes nothing");
+		pictures = open();
+		minutes(1);
+		picture = CLEAR;
+		minutes(1);
+		assertEquals("true", variable(), "one clear picture is not enough");
+		minutes(1);
+		assertEquals("false", variable());
+		picture = null;
+		minutes(5);
+		assertEquals("false", variable());
+	}
+
+	@Test
+	void withoutALimitTheVariableIsNeverSet() {
+		registry.set(COVER, "true", ChangeSource.ADMIN);
+		pictures.save("einfahrt", false, null, null, COVER);
+		minutes(5);
+		picture = COVERED;
+		minutes(5);
+		assertEquals("true", variable());
+	}
+
+	@Test
+	void camerasCanShareAVariable() {
+		picture = COVERED;
+		pictures.save("einfahrt", false, 90, null, COVER);
+		pictures.save("keller", false, 90, null, COVER);
+		minutes(4);
+		pictures.remove("einfahrt");
+		assertEquals("true", variable(), "the other one is still covered");
+		pictures.save("keller", false, null, null, COVER);
+		assertEquals("false", variable(), "without a limit nothing would end it");
+	}
+
+	@Test
+	void anotherVariableTakesOverAtOnce() {
+		registry.addCustom(VariableDefinition.custom("camera.other", "Cameras", VariableType.BOOLEAN, Visibility.ADMIN, null));
+		picture = COVERED;
+		pictures.save("einfahrt", false, 90, null, COVER);
+		minutes(4);
+		pictures.save("einfahrt", false, 90, null, "camera.other");
+		assertEquals("false", variable());
+		assertEquals("true", registry.get("camera.other").orElseThrow().value().value());
+		assertEquals("camera.other", open().status().getFirst().checked().variable());
+		assertThrows(IllegalArgumentException.class, () -> pictures.save("einfahrt", false, 90, null, "gibt.es.nicht"));
 	}
 
 }
