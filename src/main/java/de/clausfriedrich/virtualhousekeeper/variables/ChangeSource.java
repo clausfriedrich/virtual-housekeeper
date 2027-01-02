@@ -20,7 +20,13 @@ public enum ChangeSource {
 	WEATHER,
 
 	/** The presence detection (phones in the WLAN, motion and outer doors). */
-	PRESENCE;
+	PRESENCE,
+
+	/**
+	 * A value measured again and again, e.g. every minute. Such changes are not written to the event log and
+	 * to the operations log only at DEBUG, because they would bury everything else there.
+	 */
+	MEASUREMENT;
 
 	/** The name as written to the event log, e.g. {@code "ai"}. */
 	public String id() {

@@ -1335,11 +1335,17 @@ class AdminServerTest {
 			assertEquals(303, post(client, url, "action=saveWatch&camera=keller&address=192.0.2.7&mac=&variable=camera.gone").statusCode());
 			assertEquals(400, post(client, url, check + "90&variable=camera.gone").statusCode(), "shows the outage");
 			assertEquals(303, post(client, url, check + "90&variable=camera.covered").statusCode());
-			assertTrue(get(client, url).body().contains("<td>camera.covered</td>"));
+			assertTrue(get(client, url).body().contains("covered:</span> camera.covered</td>"));
 			assertEquals(400, post(client, url, "action=saveWatch&camera=keller&address=192.0.2.7&mac=&variable=camera.covered")
 				.statusCode(), "shows the covered lens");
 			assertEquals(400, post(client, url, "action=saveAssignment&camera=keller&category=PERSON&variable=camera.covered"
 					+ "&holdSeconds=90&counterVariable=&switchTime=ALWAYS").statusCode());
+			variables.addCustom(VariableDefinition.custom("camera.empty", "Cameras", VariableType.NUMBER, Visibility.ADMIN, null));
+			assertEquals(400, post(client, url, check + "90&emptyVariable=camera.covered").statusCode(), "not a number");
+			assertEquals(303, post(client, url, check + "90&variable=camera.covered&emptyVariable=camera.empty").statusCode());
+			assertTrue(get(client, url).body().contains("covered:</span> camera.covered<br><span class=\"muted\">empty %:</span> camera.empty</td>"));
+			assertEquals(400, post(client, url, "action=saveAssignment&camera=keller&category=PERSON&variable=camera.gone2"
+					+ "&holdSeconds=90&counterVariable=camera.empty&switchTime=ALWAYS").statusCode());
 			assertEquals(303, post(client, url, "action=deletePictures&camera=keller").statusCode());
 			assertTrue(pictures.status().isEmpty());
 			assertEquals(303, post(client, url, "action=deleteWatch&camera=keller").statusCode());
