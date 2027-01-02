@@ -367,8 +367,8 @@ reports nothing twice. Usage: [docs/en/cameras.md](docs/en/cameras.md#monitoring
 `CameraPictures` fetches a small still picture of each chosen camera once a minute (`ReolinkPictures`: `Login`,
 `Snap`, `Logout` of the camera's HTTP API, first lens) and `PictureMeasure` counts the fields without structure. The
 values go to the log `pictures`, the pictures are never stored. Only with a limit for day or night a camera can count
-as covered, after 3 minutes; then one Pushover message with the current picture and an event are written. No picture
-never means covered. Over HTTPS exactly the certificate stored at setup is accepted. Settings are in
+as covered, after 3 minutes; then one Pushover message with the current picture and an event are written and the
+optional variable becomes true. No picture never means covered and leaves the variable as it is. Over HTTPS exactly the certificate stored at setup is accepted. Settings are in
 `DATA_DIR/camera-pictures.json`, reported cameras in `camera-pictures-state.json`. The API was written after the source
 of [reolink_aio](https://github.com/starkillerOG/reolink_aio) and tested against a fake camera only.
 Usage: [docs/en/cameras.md](docs/en/cameras.md#covered-cameras).

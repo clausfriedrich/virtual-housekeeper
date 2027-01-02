@@ -75,6 +75,7 @@ class CamerasServlet extends HttpServlet {
 			return;
 		}
 		try {
+			checkOtherUse(action, p(request, "variable"));
 			if (!applyWatch(housekeeper.cameraWatch(), action, request)
 					&& !applyPictures(housekeeper.cameraPictures(), action, request)) {
 				housekeeper.cameras().save(apply(housekeeper.cameras().settings(), action, request));
@@ -92,6 +93,20 @@ class CamerasServlet extends HttpServlet {
 		}
 		log.info("Camera settings changed ({}) by '{}'", action, AdminFilter.loggedInUser(request));
 		response.sendRedirect(PATH + "?saved", HttpServletResponse.SC_SEE_OTHER);
+	}
+
+	/** One part may set a variable, otherwise they would overwrite each other: outage, covered lens or detections. */
+	private void checkOtherUse(String action, String variable) {
+		if (!action.equals("saveWatch") && !action.equals("savePictures") && !action.equals("saveAssignment")) {
+			return;
+		}
+		if (!action.equals("saveWatch") && housekeeper.cameraWatch() != null && housekeeper.cameraWatch().uses(variable)) {
+			throw new IllegalArgumentException("Variable '" + variable + "' already shows the outage of a camera.");
+		}
+		if (!action.equals("savePictures") && housekeeper.cameraPictures() != null
+				&& housekeeper.cameraPictures().uses(variable)) {
+			throw new IllegalArgumentException("Variable '" + variable + "' already shows a covered camera.");
+		}
 	}
 
 	private void sendPicture(HttpServletRequest request, HttpServletResponse response) throws IOException {
@@ -120,7 +135,7 @@ class CamerasServlet extends HttpServlet {
 		}
 		switch (action) {
 			case "savePictures" -> pictures.save(p(r, "camera"), !p(r, "access").equals("http"), limit(p(r, "dayLimit")),
-					limit(p(r, "nightLimit")));
+					limit(p(r, "nightLimit")), p(r, "variable").isBlank() ? null : p(r, "variable"));
 			case "trustCertificate" -> pictures.trustCurrentCertificate(p(r, "camera"));
 			case "deletePictures" -> pictures.remove(p(r, "camera"));
 			default -> {
@@ -444,14 +459,6 @@ class CamerasServlet extends HttpServlet {
 		}
 		StringBuilder cameras = new StringBuilder();
 		s.cameras().forEach(camera -> cameras.append(option(camera, camera)));
-		StringBuilder variables = new StringBuilder(option("", "none"));
-		for (Variable v : housekeeper.registry().list()) {
-			String key = v.definition().key();
-			if (v.definition().writable() && v.definition().type() == VariableType.BOOLEAN
-					&& s.assignments().stream().noneMatch(a -> a.variable().equals(key))) {
-				variables.append(option(key, key + (v.settings().sendToCcu() ? "" : " (not sent to the CCU)")));
-			}
-		}
 		return sb.append("""
 				<form method="post" action="%s"><input type="hidden" name="action" value="saveWatch">
 				<div class="row">
@@ -467,7 +474,7 @@ class CamerasServlet extends HttpServlet {
 				<div class="row"><label>Waiting time (minutes)<input name="waitMinutes" value="%d" inputmode="numeric" \
 				required></label></div>
 				<p class="muted">Longer than a restart of a camera takes, otherwise every restart is reported.</p>
-				<button type="submit">Save waiting time</button></form>""".formatted(PATH, cameras, variables,
+				<button type="submit">Save waiting time</button></form>""".formatted(PATH, cameras, stateVariables(s),
 				CameraWatchSettings.Address.DEFAULT_PORT, PATH, watch.settings().waitMinutes())).toString();
 	}
 
@@ -500,7 +507,9 @@ class CamerasServlet extends HttpServlet {
 						: c.empty() + " % <span class=\"muted\">(" + (c.dark() ? "night" : "day") + ", brightness "
 								+ c.brightness() + ")</span>")
 				.append("</td><td>").append(limitText(checked.dayLimit())).append("</td><td>")
-				.append(limitText(checked.nightLimit())).append("</td><td>");
+				.append(limitText(checked.nightLimit())).append("</td><td>")
+				.append(checked.variable() == null ? "<span class=\"muted\">none</span>" : Html.escape(checked.variable()))
+				.append("</td><td>");
 			if (checked.https()) {
 				rows.append("<details><summary>HTTPS</summary><p class=\"muted\">Accepted certificate (SHA-256): ")
 					.append(Html.escape(checked.fingerprint().replace(":", " "))).append("</p>")
@@ -518,7 +527,7 @@ class CamerasServlet extends HttpServlet {
 		}
 		sb.append(rows.isEmpty() ? "<p class=\"muted\">No camera is checked yet.</p>" : """
 				<table>
-				<tr><th>Camera</th><th>State</th><th>Empty</th><th>Limit day</th><th>Limit night</th><th>Access</th><th></th></tr>
+				<tr><th>Camera</th><th>State</th><th>Empty</th><th>Limit day</th><th>Limit night</th><th>Variable</th><th>Access</th><th></th></tr>
 				%s</table>""".formatted(rows));
 		CameraWatch watch = housekeeper.cameraWatch();
 		StringBuilder cameras = new StringBuilder();
@@ -536,11 +545,26 @@ class CamerasServlet extends HttpServlet {
 				(password readable in the home network)</option></select></label>
 				<label>Limit day (%% empty, optional)<input name="dayLimit" inputmode="numeric"></label>
 				<label>Limit night (%% empty, optional)<input name="nightLimit" inputmode="numeric"></label>
+				<label>Variable (boolean, optional)<select name="variable">%s</select></label>
 				</div>
-				<p class="muted">Without a limit the pictures are only measured and no message is sent. Collect values for some \
+				<p class="muted">Without a limit the pictures are only measured, no message is sent and the variable stays as it is. Collect values for some \
 				days first, and cover each camera once by day and by night. At or above the limit for 3 minutes the camera \
-				counts as covered. Saving a camera again replaces its row.</p>
-				<button type="submit">Check pictures</button></form>""".formatted(PATH, cameras)).toString();
+				counts as covered and the variable is true until the view is clear again. Saving a camera again replaces its whole \
+				row, so enter limits and variable together.</p>
+				<button type="submit">Check pictures</button></form>""".formatted(PATH, cameras, stateVariables(s))).toString();
+	}
+
+	/** Options for a variable that shows the state of a camera: all that no detection sets. */
+	private String stateVariables(CameraSettings s) {
+		StringBuilder variables = new StringBuilder(option("", "none"));
+		for (Variable v : housekeeper.registry().list()) {
+			String key = v.definition().key();
+			if (v.definition().writable() && v.definition().type() == VariableType.BOOLEAN
+					&& s.assignments().stream().noneMatch(a -> a.variable().equals(key))) {
+				variables.append(option(key, key + (v.settings().sendToCcu() ? "" : " (not sent to the CCU)")));
+			}
+		}
+		return variables.toString();
 	}
 
 	private static String limitText(Integer limit) {

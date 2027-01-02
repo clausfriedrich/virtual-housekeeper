@@ -11,7 +11,9 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
@@ -26,10 +28,11 @@ import de.clausfriedrich.virtualhousekeeper.cameras.PictureSource.Access;
 import de.clausfriedrich.virtualhousekeeper.cameras.PictureSource.PictureException;
 import de.clausfriedrich.virtualhousekeeper.events.Event;
 import de.clausfriedrich.virtualhousekeeper.events.EventGroup;
-import de.clausfriedrich.virtualhousekeeper.events.EventLog;
 import de.clausfriedrich.virtualhousekeeper.phone.PhoneMessages;
 import de.clausfriedrich.virtualhousekeeper.phone.Pushover;
 import de.clausfriedrich.virtualhousekeeper.triggers.SunTimesSource;
+import de.clausfriedrich.virtualhousekeeper.variables.ChangeSource;
+import de.clausfriedrich.virtualhousekeeper.variables.VariableRegistry;
 
 /**
  * Notices when the lens of a camera is covered or sprayed. Every {@link #INTERVAL} it fetches a small
@@ -38,7 +41,8 @@ import de.clausfriedrich.virtualhousekeeper.triggers.SunTimesSource;
  * <p>
  * A message is sent only where the admin has entered a limit, separately for day and night, because no
  * limit fits all cameras. If the share of empty fields stays at or above it for {@link #WAIT}, the camera
- * counts as covered and its current picture goes to the phone. No picture never means "covered"; whether
+ * counts as covered and its current picture goes to the phone. An optional variable is true as long as the
+ * camera counts as covered. No picture never means "covered" and leaves the variable as it is; whether
  * a camera is there at all is the task of {@link CameraWatch}, which also holds the address.
  */
 public final class CameraPictures implements AutoCloseable {
@@ -62,8 +66,9 @@ public final class CameraPictures implements AutoCloseable {
 	 * @param dayLimit    share of empty fields in percent from which the lens counts as covered between
 	 *                    sunrise and sunset; {@code null}: only measure
 	 * @param nightLimit  the same between sunset and sunrise
+	 * @param variable    boolean variable that is true while the lens is covered; {@code null} for none
 	 */
-	public record Checked(boolean https, String fingerprint, Integer dayLimit, Integer nightLimit) {
+	public record Checked(boolean https, String fingerprint, Integer dayLimit, Integer nightLimit, String variable) {
 
 		void validate() {
 			for (Integer limit : new Integer[] { dayLimit, nightLimit }) {
@@ -111,7 +116,7 @@ public final class CameraPictures implements AutoCloseable {
 
 	private final PhoneMessages phone;
 
-	private final EventLog events;
+	private final VariableRegistry registry;
 
 	private final SunTimesSource sun;
 
@@ -133,12 +138,12 @@ public final class CameraPictures implements AutoCloseable {
 
 	/** @param address IP address of a camera by its name, {@code null} if unknown */
 	CameraPictures(CameraRepository cameras, Function<String, String> address, PictureSource source, PhoneMessages phone,
-			EventLog events, SunTimesSource sun, Path dataDir, Clock clock, ZoneId zone, Consumer<String> valueLog) {
+			VariableRegistry registry, SunTimesSource sun, Path dataDir, Clock clock, ZoneId zone, Consumer<String> valueLog) {
 		this.cameras = cameras;
 		this.address = address;
 		this.source = source;
 		this.phone = phone;
-		this.events = events;
+		this.registry = registry;
 		this.sun = sun;
 		this.store = new CameraPictureStore(dataDir);
 		this.clock = clock;
@@ -157,10 +162,10 @@ public final class CameraPictures implements AutoCloseable {
 	 * @param phone {@code null} if no messages can be sent
 	 */
 	public static CameraPictures open(CameraRepository cameras, CameraWatch watch, ReolinkConfig config,
-			PhoneMessages phone, EventLog events, SunTimesSource sun, Path dataDir, Clock clock, ZoneId zone) {
+			PhoneMessages phone, VariableRegistry registry, SunTimesSource sun, Path dataDir, Clock clock, ZoneId zone) {
 		return new CameraPictures(cameras,
 				camera -> watch.settings().camera(camera).map(w -> w.address().ip()).orElse(null),
-				config.enabled() ? new ReolinkPictures(config, clock) : null, phone, events, sun, dataDir, clock, zone,
+				config.enabled() ? new ReolinkPictures(config, clock) : null, phone, registry, sun, dataDir, clock, zone,
 				values::info);
 	}
 
@@ -286,7 +291,7 @@ public final class CameraPictures implements AutoCloseable {
 				dark ? "night" : "day", m.empty(), m.brightness(), m.contrast()));
 		Integer limit = dark ? checked.nightLimit() : checked.dayLimit();
 		if (limit == null) {
-			// Without a limit nothing can be said; a report lasts until the next clear picture with one.
+			// Without a limit nothing can be said; a report and the variable last until the next clear picture with one.
 			p.overSince = null;
 			p.clear = 0;
 			return false;
@@ -296,12 +301,16 @@ public final class CameraPictures implements AutoCloseable {
 			if (p.overSince == null) {
 				p.overSince = now;
 			}
-			if (coveredSince.containsKey(camera) || Duration.between(p.overSince, now).compareTo(WAIT) < 0) {
-				return false;
+			boolean reported = coveredSince.containsKey(camera);
+			if (!reported) {
+				if (Duration.between(p.overSince, now).compareTo(WAIT) < 0) {
+					return false;
+				}
+				coveredSince.put(camera, p.overSince);
+				store.saveState(coveredSince);
 			}
-			coveredSince.put(camera, p.overSince);
-			store.saveState(coveredSince);
-			return true;
+			setVariable(checked.variable());
+			return !reported;
 		}
 		p.overSince = null;
 		if (coveredSince.containsKey(camera) && ++p.clear >= CLEAR_PICTURES) {
@@ -311,7 +320,36 @@ public final class CameraPictures implements AutoCloseable {
 			event("uncovered", camera, after);
 			report(now, "Kamera " + camera + " wieder freie Sicht " + after, null);
 		}
+		setVariable(checked.variable());
 		return false;
+	}
+
+	/** The variables that are true because a camera counts as covered. */
+	private Set<String> coveredVariables() {
+		Set<String> result = new TreeSet<>();
+		settings.forEach((camera, c) -> {
+			if (c.variable() != null && coveredSince.containsKey(camera)) {
+				result.add(c.variable());
+			}
+		});
+		return result;
+	}
+
+	/** True while one of the cameras with this variable counts as covered. */
+	private void setVariable(String variable) {
+		if (variable != null) {
+			boolean covered = coveredVariables().contains(variable);
+			set(variable, covered, covered ? "camera pictures: lens covered" : "camera pictures: clear view");
+		}
+	}
+
+	private void set(String variable, boolean value, String note) {
+		try {
+			registry.setWithNote(variable, Boolean.toString(value), ChangeSource.CAMERA, note);
+		}
+		catch (RuntimeException e) {
+			log.warn("Could not set camera variable '{}' to {}: {}", variable, value, e.getMessage());
+		}
 	}
 
 	private void covered(String camera, Checked checked, byte[] small) {
@@ -346,7 +384,7 @@ public final class CameraPictures implements AutoCloseable {
 	}
 
 	private void event(String type, String camera, String note) {
-		events.write(Event.of(EventGroup.CAMERA, type).withBy("housekeeper").withCamera(camera, null).withNote(note));
+		registry.events().write(Event.of(EventGroup.CAMERA, type).withBy("housekeeper").withCamera(camera, null).withNote(note));
 	}
 
 	/**
@@ -372,22 +410,26 @@ public final class CameraPictures implements AutoCloseable {
 	 * Checks the pictures of a camera, or changes how. With HTTPS the certificate the camera shows is
 	 * stored the first time; a stored one stays until {@link #trustCurrentCertificate}.
 	 *
+	 * @param variable true while the lens is covered, {@code null} for none
 	 * @throws IllegalArgumentException with a message for the admin
 	 */
-	public void save(String camera, boolean https, Integer dayLimit, Integer nightLimit) {
+	public void save(String camera, boolean https, Integer dayLimit, Integer nightLimit, String variable) {
 		if (!cameras.settings().hasCamera(camera)) {
 			throw new IllegalArgumentException("Unknown camera '" + camera + "'.");
+		}
+		if (variable != null) {
+			cameras.checkStateVariable(variable);
 		}
 		Checked old = settings.get(camera);
 		String fingerprint = !https ? null
 				: old != null && old.fingerprint() != null ? old.fingerprint() : currentFingerprint(camera);
-		put(camera, new Checked(https, fingerprint, dayLimit, nightLimit));
+		put(camera, new Checked(https, fingerprint, dayLimit, nightLimit, variable));
 	}
 
 	/** Accepts the certificate the camera shows now, e.g. after a firmware update. */
 	public void trustCurrentCertificate(String camera) {
 		Checked old = known(camera);
-		put(camera, new Checked(true, currentFingerprint(camera), old.dayLimit(), old.nightLimit()));
+		put(camera, new Checked(true, currentFingerprint(camera), old.dayLimit(), old.nightLimit(), old.variable()));
 	}
 
 	private String currentFingerprint(String camera) {
@@ -432,6 +474,7 @@ public final class CameraPictures implements AutoCloseable {
 
 	private void store(Map<String, Checked> changed) {
 		store.saveSettings(changed);
+		Set<String> before = coveredVariables();
 		for (String camera : List.copyOf(progress.keySet())) {
 			if (!Objects.equals(changed.get(camera), settings.get(camera))) {
 				progress.remove(camera);
@@ -443,11 +486,19 @@ public final class CameraPictures implements AutoCloseable {
 				|| changed.get(camera).dayLimit() == null && changed.get(camera).nightLimit() == null)) {
 			store.saveState(coveredSince);
 		}
+		Set<String> after = coveredVariables();
+		after.forEach(this::setVariable);
+		before.stream().filter(v -> !after.contains(v)).forEach(v -> set(v, false, "camera pictures: no longer checked"));
 		log.info("Camera pictures saved: {} camera(s).", changed.size());
 	}
 
 	private synchronized void camerasChanged(CameraSettings changed) {
 		settings.keySet().stream().filter(camera -> !changed.hasCamera(camera)).toList().forEach(this::remove);
+	}
+
+	/** Whether a camera sets this variable. */
+	public boolean uses(String variable) {
+		return settings.values().stream().anyMatch(c -> variable.equals(c.variable()));
 	}
 
 	public synchronized List<CameraStatus> status() {

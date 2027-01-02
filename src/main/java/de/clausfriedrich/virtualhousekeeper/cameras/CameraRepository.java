@@ -97,6 +97,22 @@ public final class CameraRepository {
 		return checked;
 	}
 
+	/**
+	 * Checks a variable that shows the state of a camera (gone, covered) instead of a detection.
+	 *
+	 * @throws IllegalArgumentException with a message for the admin
+	 */
+	void checkStateVariable(String key) {
+		String blocked = Variables.blockedTarget(key);
+		if (blocked != null) {
+			throw new IllegalArgumentException(blocked);
+		}
+		checkVariable(key, VariableType.BOOLEAN);
+		if (settings().assignments().stream().anyMatch(a -> a.variable().equals(key))) {
+			throw new IllegalArgumentException("Variable '" + key + "' is already set by detections of a camera.");
+		}
+	}
+
 	/** The variable must exist, be writable and of the given type. */
 	private void checkVariable(String key, VariableType type) {
 		Variable variable = registry.get(key)
