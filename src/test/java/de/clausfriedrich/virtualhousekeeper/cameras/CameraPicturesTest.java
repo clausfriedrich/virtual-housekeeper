@@ -157,7 +157,7 @@ class CameraPicturesTest {
 
 	@Test
 	void withoutALimitItOnlyMeasures() {
-		pictures.save("einfahrt", false, null, null, null);
+		pictures.save("einfahrt", false, null, null, null, null);
 		picture = COVERED;
 		minutes(10);
 		assertEquals(List.of(), messages);
@@ -169,7 +169,7 @@ class CameraPicturesTest {
 
 	@Test
 	void sendsThePictureOnceAfterThreeMinutesAndReportsTheEnd() {
-		pictures.save("einfahrt", true, 90, null, null);
+		pictures.save("einfahrt", true, 90, null, null, null);
 		assertEquals("AA:BB", status().checked().fingerprint());
 		minutes(1);
 		picture = COVERED;
@@ -196,7 +196,7 @@ class CameraPicturesTest {
 
 	@Test
 	void sendsTheSmallPictureIfTheLargeOneIsTooLarge() {
-		pictures.save("einfahrt", false, 90, null, null);
+		pictures.save("einfahrt", false, 90, null, null, null);
 		picture = COVERED;
 		large = new byte[Pushover.MAX_PICTURE + 1];
 		minutes(4);
@@ -206,7 +206,7 @@ class CameraPicturesTest {
 
 	@Test
 	void noPictureNeverMeansCovered() {
-		pictures.save("einfahrt", false, 90, null, null);
+		pictures.save("einfahrt", false, 90, null, null, null);
 		picture = COVERED;
 		minutes(2);
 		picture = null;
@@ -224,22 +224,22 @@ class CameraPicturesTest {
 
 	@Test
 	void removingTheLimitEndsTheReportSilently() {
-		pictures.save("einfahrt", false, 90, null, null);
+		pictures.save("einfahrt", false, 90, null, null, null);
 		picture = COVERED;
 		minutes(5);
 		assertNotNull(status().coveredSince());
-		pictures.save("einfahrt", false, null, null, null);
+		pictures.save("einfahrt", false, null, null, null, null);
 		assertNull(status().coveredSince());
 		assertEquals(1, messages.size());
 	}
 
 	@Test
 	void keepsTheCertificateUntilTheAdminAcceptsAnother() {
-		pictures.save("einfahrt", true, null, null, null);
-		pictures.save("einfahrt", true, 80, 95, null);
-		assertEquals(new CameraPictures.Checked(true, "AA:BB", 80, 95, null), open().status().getFirst().checked());
-		assertThrows(IllegalArgumentException.class, () -> pictures.save("einfahrt", true, 101, null, null));
-		assertThrows(IllegalArgumentException.class, () -> pictures.save("garten", true, null, null, null));
+		pictures.save("einfahrt", true, null, null, null, null);
+		pictures.save("einfahrt", true, 80, 95, null, null);
+		assertEquals(new CameraPictures.Checked(true, "AA:BB", 80, 95, null, null), open().status().getFirst().checked());
+		assertThrows(IllegalArgumentException.class, () -> pictures.save("einfahrt", true, 101, null, null, null));
+		assertThrows(IllegalArgumentException.class, () -> pictures.save("garten", true, null, null, null, null));
 		cameras.save(new CameraSettings(List.of("keller"), Map.of(), List.of(), true));
 		assertEquals(List.of(), pictures.status(), "a deleted camera is no longer checked");
 		assertFalse(pictures.status().stream().anyMatch(s -> s.camera().equals("einfahrt")));
@@ -251,7 +251,7 @@ class CameraPicturesTest {
 
 	@Test
 	void theVariableIsTrueWhileTheLensIsCovered() {
-		pictures.save("einfahrt", false, 90, null, COVER);
+		pictures.save("einfahrt", false, 90, null, COVER, null);
 		minutes(1);
 		assertEquals("false", variable());
 		picture = COVERED;
@@ -277,7 +277,7 @@ class CameraPicturesTest {
 	@Test
 	void withoutALimitTheVariableIsNeverSet() {
 		registry.set(COVER, "true", ChangeSource.ADMIN);
-		pictures.save("einfahrt", false, null, null, COVER);
+		pictures.save("einfahrt", false, null, null, COVER, null);
 		minutes(5);
 		picture = COVERED;
 		minutes(5);
@@ -287,12 +287,12 @@ class CameraPicturesTest {
 	@Test
 	void camerasCanShareAVariable() {
 		picture = COVERED;
-		pictures.save("einfahrt", false, 90, null, COVER);
-		pictures.save("keller", false, 90, null, COVER);
+		pictures.save("einfahrt", false, 90, null, COVER, null);
+		pictures.save("keller", false, 90, null, COVER, null);
 		minutes(4);
 		pictures.remove("einfahrt");
 		assertEquals("true", variable(), "the other one is still covered");
-		pictures.save("keller", false, null, null, COVER);
+		pictures.save("keller", false, null, null, COVER, null);
 		assertEquals("false", variable(), "without a limit nothing would end it");
 	}
 
@@ -300,13 +300,37 @@ class CameraPicturesTest {
 	void anotherVariableTakesOverAtOnce() {
 		registry.addCustom(VariableDefinition.custom("camera.other", "Cameras", VariableType.BOOLEAN, Visibility.ADMIN, null));
 		picture = COVERED;
-		pictures.save("einfahrt", false, 90, null, COVER);
+		pictures.save("einfahrt", false, 90, null, COVER, null);
 		minutes(4);
-		pictures.save("einfahrt", false, 90, null, "camera.other");
+		pictures.save("einfahrt", false, 90, null, "camera.other", null);
 		assertEquals("false", variable());
 		assertEquals("true", registry.get("camera.other").orElseThrow().value().value());
 		assertEquals("camera.other", open().status().getFirst().checked().variable());
-		assertThrows(IllegalArgumentException.class, () -> pictures.save("einfahrt", false, 90, null, "gibt.es.nicht"));
+		assertThrows(IllegalArgumentException.class, () -> pictures.save("einfahrt", false, 90, null, "gibt.es.nicht", null));
+	}
+
+	@Test
+	void writesTheMeasuredShareIntoANumberVariableWithoutFillingTheEventLog() {
+		String percent = "camera.empty";
+		registry.addCustom(VariableDefinition.custom(percent, "Cameras", VariableType.NUMBER, Visibility.ADMIN, null));
+		pictures.save("einfahrt", false, null, null, null, percent);
+		List<String> written = new ArrayList<>();
+		registry.addChangeListener((v, source) -> written.add(v.value().value()));
+		int before = events.size();
+		minutes(1);
+		picture = COVERED;
+		minutes(1);
+		String covered = Integer.toString(PictureMeasure.of(COVERED).empty());
+		assertEquals(List.of(Integer.toString(PictureMeasure.of(CLEAR).empty()), covered), written, "also without a limit");
+		picture = null;
+		minutes(3);
+		assertEquals(covered, registry.get(percent).orElseThrow().value().value(), "no picture changes nothing");
+		assertEquals(before, events.size(), "not one event per minute");
+		assertEquals(percent, open().status().getFirst().checked().emptyVariable());
+		assertTrue(pictures.uses(percent));
+		assertThrows(IllegalArgumentException.class, () -> pictures.save("keller", false, null, null, null, percent),
+				"two cameras would overwrite each other");
+		assertThrows(IllegalArgumentException.class, () -> pictures.save("keller", false, null, null, null, COVER), "not a number");
 	}
 
 }

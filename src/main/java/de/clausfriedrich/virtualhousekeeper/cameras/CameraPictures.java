@@ -42,7 +42,8 @@ import de.clausfriedrich.virtualhousekeeper.variables.VariableRegistry;
  * A message is sent only where the admin has entered a limit, separately for day and night, because no
  * limit fits all cameras. If the share of empty fields stays at or above it for {@link #WAIT}, the camera
  * counts as covered and its current picture goes to the phone. An optional variable is true as long as the
- * camera counts as covered. No picture never means "covered" and leaves the variable as it is; whether
+ * camera counts as covered, another one gets the measured share, with or without a limit. No picture never
+ * means "covered" and leaves the variables as they are; whether
  * a camera is there at all is the task of {@link CameraWatch}, which also holds the address.
  */
 public final class CameraPictures implements AutoCloseable {
@@ -67,8 +68,10 @@ public final class CameraPictures implements AutoCloseable {
 	 *                    sunrise and sunset; {@code null}: only measure
 	 * @param nightLimit  the same between sunset and sunrise
 	 * @param variable    boolean variable that is true while the lens is covered; {@code null} for none
+	 * @param emptyVariable number variable that gets the share of empty fields of every picture; {@code null} for none
 	 */
-	public record Checked(boolean https, String fingerprint, Integer dayLimit, Integer nightLimit, String variable) {
+	public record Checked(boolean https, String fingerprint, Integer dayLimit, Integer nightLimit, String variable,
+			String emptyVariable) {
 
 		void validate() {
 			for (Integer limit : new Integer[] { dayLimit, nightLimit }) {
@@ -289,6 +292,14 @@ public final class CameraPictures implements AutoCloseable {
 		valueLog.accept(String.format(Locale.ROOT, "%s camera=%s phase=%s empty=%d brightness=%d contrast=%.1f",
 				DateTimeFormatter.ISO_OFFSET_DATE_TIME.format(now.truncatedTo(ChronoUnit.SECONDS).atZone(zone)), camera,
 				dark ? "night" : "day", m.empty(), m.brightness(), m.contrast()));
+		if (checked.emptyVariable() != null) {
+			try {
+				registry.set(checked.emptyVariable(), Integer.toString(m.empty()), ChangeSource.MEASUREMENT);
+			}
+			catch (RuntimeException e) {
+				log.warn("Could not set camera variable '{}' to {}: {}", checked.emptyVariable(), m.empty(), e.getMessage());
+			}
+		}
 		Integer limit = dark ? checked.nightLimit() : checked.dayLimit();
 		if (limit == null) {
 			// Without a limit nothing can be said; a report and the variable last until the next clear picture with one.
@@ -410,26 +421,36 @@ public final class CameraPictures implements AutoCloseable {
 	 * Checks the pictures of a camera, or changes how. With HTTPS the certificate the camera shows is
 	 * stored the first time; a stored one stays until {@link #trustCurrentCertificate}.
 	 *
-	 * @param variable true while the lens is covered, {@code null} for none
+	 * @param variable      true while the lens is covered, {@code null} for none
+	 * @param emptyVariable gets the measured share of empty fields in percent, {@code null} for none
 	 * @throws IllegalArgumentException with a message for the admin
 	 */
-	public void save(String camera, boolean https, Integer dayLimit, Integer nightLimit, String variable) {
+	public void save(String camera, boolean https, Integer dayLimit, Integer nightLimit, String variable,
+			String emptyVariable) {
 		if (!cameras.settings().hasCamera(camera)) {
 			throw new IllegalArgumentException("Unknown camera '" + camera + "'.");
 		}
 		if (variable != null) {
 			cameras.checkStateVariable(variable);
 		}
+		if (emptyVariable != null) {
+			cameras.checkValueVariable(emptyVariable);
+			if (settings.entrySet().stream().anyMatch(e -> !e.getKey().equals(camera)
+					&& emptyVariable.equals(e.getValue().emptyVariable()))) {
+				throw new IllegalArgumentException("Variable '" + emptyVariable + "' already takes the value of another camera.");
+			}
+		}
 		Checked old = settings.get(camera);
 		String fingerprint = !https ? null
 				: old != null && old.fingerprint() != null ? old.fingerprint() : currentFingerprint(camera);
-		put(camera, new Checked(https, fingerprint, dayLimit, nightLimit, variable));
+		put(camera, new Checked(https, fingerprint, dayLimit, nightLimit, variable, emptyVariable));
 	}
 
 	/** Accepts the certificate the camera shows now, e.g. after a firmware update. */
 	public void trustCurrentCertificate(String camera) {
 		Checked old = known(camera);
-		put(camera, new Checked(true, currentFingerprint(camera), old.dayLimit(), old.nightLimit(), old.variable()));
+		put(camera, new Checked(true, currentFingerprint(camera), old.dayLimit(), old.nightLimit(), old.variable(),
+				old.emptyVariable()));
 	}
 
 	private String currentFingerprint(String camera) {
@@ -498,7 +519,7 @@ public final class CameraPictures implements AutoCloseable {
 
 	/** Whether a camera sets this variable. */
 	public boolean uses(String variable) {
-		return settings.values().stream().anyMatch(c -> variable.equals(c.variable()));
+		return settings.values().stream().anyMatch(c -> variable.equals(c.variable()) || variable.equals(c.emptyVariable()));
 	}
 
 	public synchronized List<CameraStatus> status() {

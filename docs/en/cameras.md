@@ -114,7 +114,22 @@ Optional: a **variable** (boolean) per camera that is true while the camera coun
 light through a CCU program. Create it on **Variables** first and tick *Send to CCU* there. Cameras may share one.
 It becomes false when the view is clear again. Without a limit, or while there is no picture, it stays as it is. A
 variable set by detections or used for outages cannot be chosen. Because fog or snow can cause false alarms, start with
-something harmless and no siren. Saving a camera replaces its whole row: enter limits and variable together.
+something harmless and no siren.
+
+### The measured value as a curve
+
+Optional: a **number variable** per camera (*Variable empty %*) that gets the measured value every minute, 0 (structure
+everywhere) to 100 (everything empty), also without a limit. This way the CCU-Historian can record it:
+
+1. Create a system variable of type *number* in the CCU, minimum 0, maximum 100.
+2. **Variables**: create a number variable, choose the CCU system variable and tick *Send to CCU*.
+3. **Cameras** → **Pictures**: save the camera again with this variable. Every camera needs one of its own. Saving
+   replaces the whole row: enter limits and variables together.
+4. Once the CCU-Historian records the system variable, show it as a [trend](trends.md) with its historian id, unit `%`
+   and the value `max`, so that a short cover stays visible.
+
+While there is no picture the variable keeps its last value. An unchanged value is not written again. The changes
+are not in the event log, because there would be up to one per minute; every value is in the log `pictures`.
 
 With HTTPS the housekeeper remembers the certificate of the camera at the first save and accepts no other
 one. *the camera shows another certificate than at setup* appears after a reset or perhaps an update of the camera: then

@@ -113,6 +113,22 @@ public final class CameraRepository {
 		}
 	}
 
+	/**
+	 * Checks a variable that takes a value measured in the pictures of a camera.
+	 *
+	 * @throws IllegalArgumentException with a message for the admin
+	 */
+	void checkValueVariable(String key) {
+		String blocked = Variables.blockedTarget(key);
+		if (blocked != null) {
+			throw new IllegalArgumentException(blocked);
+		}
+		checkVariable(key, VariableType.NUMBER);
+		if (settings().assignments().stream().anyMatch(a -> key.equals(a.counterVariable()))) {
+			throw new IllegalArgumentException("Variable '" + key + "' already counts the detections of a camera.");
+		}
+	}
+
 	/** The variable must exist, be writable and of the given type. */
 	private void checkVariable(String key, VariableType type) {
 		Variable variable = registry.get(key)

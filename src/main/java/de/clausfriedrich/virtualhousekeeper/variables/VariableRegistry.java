@@ -361,6 +361,12 @@ public final class VariableRegistry {
 			return snapshot(definition);
 		}
 		putValue(key, new VariableValue(newValue, clock.instant(), source));
+		if (source == ChangeSource.MEASUREMENT) {
+			log.debug("{} set '{}'", source, key);
+			Variable result = snapshot(definition);
+			notifyListeners(result, source);
+			return result;
+		}
 		boolean secret = definition.visibility() == Visibility.SECRET;
 		// Never throws: a failing event log must not keep the change from reaching the listeners (CCU).
 		events.write(Event.of(EventGroup.VARIABLE, "changed")

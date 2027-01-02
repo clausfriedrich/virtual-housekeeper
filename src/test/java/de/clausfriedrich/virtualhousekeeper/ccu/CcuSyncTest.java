@@ -128,6 +128,24 @@ class CcuSyncTest {
 	}
 
 	@Test
+	void writesMeasuredValuesWithoutAWarningPerChange() {
+		sync.poll();
+		registry.set(LEVEL, "12", ChangeSource.MEASUREMENT);
+		runTasks();
+		assertEquals(0, new BigDecimal("12").compareTo(new BigDecimal(ccu.read(LEVEL))));
+		ccu.down = true;
+		for (String v : List.of("13", "14", "15")) {
+			registry.set(LEVEL, v, ChangeSource.MEASUREMENT);
+			runTasks();
+		}
+		assertEquals(List.of(), sync.warnings());
+		ccu.down = false;
+		sync.poll();
+		assertEquals(0, new BigDecimal("15").compareTo(new BigDecimal(ccu.read(LEVEL))), "the last one is written late");
+		assertEquals("15", value(LEVEL));
+	}
+
+	@Test
 	void takesOverChangesInTheCcu() {
 		ccu.values.put("EG Wohnen", "true");
 		ccu.values.put(LEVEL, "16.000000");

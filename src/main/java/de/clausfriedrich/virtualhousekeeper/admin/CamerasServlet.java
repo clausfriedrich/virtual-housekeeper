@@ -10,6 +10,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.function.Predicate;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -76,6 +77,7 @@ class CamerasServlet extends HttpServlet {
 		}
 		try {
 			checkOtherUse(action, p(request, "variable"));
+			checkOtherUse(action, p(request, "counterVariable"));
 			if (!applyWatch(housekeeper.cameraWatch(), action, request)
 					&& !applyPictures(housekeeper.cameraPictures(), action, request)) {
 				housekeeper.cameras().save(apply(housekeeper.cameras().settings(), action, request));
@@ -105,7 +107,7 @@ class CamerasServlet extends HttpServlet {
 		}
 		if (!action.equals("savePictures") && housekeeper.cameraPictures() != null
 				&& housekeeper.cameraPictures().uses(variable)) {
-			throw new IllegalArgumentException("Variable '" + variable + "' already shows a covered camera.");
+			throw new IllegalArgumentException("Variable '" + variable + "' already shows a covered camera or its measured value.");
 		}
 	}
 
@@ -135,7 +137,8 @@ class CamerasServlet extends HttpServlet {
 		}
 		switch (action) {
 			case "savePictures" -> pictures.save(p(r, "camera"), !p(r, "access").equals("http"), limit(p(r, "dayLimit")),
-					limit(p(r, "nightLimit")), p(r, "variable").isBlank() ? null : p(r, "variable"));
+					limit(p(r, "nightLimit")), p(r, "variable").isBlank() ? null : p(r, "variable"),
+					p(r, "emptyVariable").isBlank() ? null : p(r, "emptyVariable"));
 			case "trustCertificate" -> pictures.trustCurrentCertificate(p(r, "camera"));
 			case "deletePictures" -> pictures.remove(p(r, "camera"));
 			default -> {
@@ -508,7 +511,7 @@ class CamerasServlet extends HttpServlet {
 								+ c.brightness() + ")</span>")
 				.append("</td><td>").append(limitText(checked.dayLimit())).append("</td><td>")
 				.append(limitText(checked.nightLimit())).append("</td><td>")
-				.append(checked.variable() == null ? "<span class=\"muted\">none</span>" : Html.escape(checked.variable()))
+				.append(pictureVariables(checked))
 				.append("</td><td>");
 			if (checked.https()) {
 				rows.append("<details><summary>HTTPS</summary><p class=\"muted\">Accepted certificate (SHA-256): ")
@@ -527,7 +530,7 @@ class CamerasServlet extends HttpServlet {
 		}
 		sb.append(rows.isEmpty() ? "<p class=\"muted\">No camera is checked yet.</p>" : """
 				<table>
-				<tr><th>Camera</th><th>State</th><th>Empty</th><th>Limit day</th><th>Limit night</th><th>Variable</th><th>Access</th><th></th></tr>
+				<tr><th>Camera</th><th>State</th><th>Empty</th><th>Limit day</th><th>Limit night</th><th>Variables</th><th>Access</th><th></th></tr>
 				%s</table>""".formatted(rows));
 		CameraWatch watch = housekeeper.cameraWatch();
 		StringBuilder cameras = new StringBuilder();
@@ -545,26 +548,47 @@ class CamerasServlet extends HttpServlet {
 				(password readable in the home network)</option></select></label>
 				<label>Limit day (%% empty, optional)<input name="dayLimit" inputmode="numeric"></label>
 				<label>Limit night (%% empty, optional)<input name="nightLimit" inputmode="numeric"></label>
-				<label>Variable (boolean, optional)<select name="variable">%s</select></label>
+				<label>Variable covered (boolean, optional)<select name="variable">%s</select></label>
+				<label>Variable empty %% (number, optional)<select name="emptyVariable">%s</select></label>
 				</div>
-				<p class="muted">Without a limit the pictures are only measured, no message is sent and the variable stays as it is. Collect values for some \
+				<p class="muted">Without a limit the pictures are only measured, no message is sent and "Variable covered" stays as it is. \
+				"Variable empty %%" gets the measured value every minute, also without a limit, e.g. for a curve in the CCU-Historian. Collect values for some \
 				days first, and cover each camera once by day and by night. At or above the limit for 3 minutes the camera \
-				counts as covered and the variable is true until the view is clear again. Saving a camera again replaces its whole \
-				row, so enter limits and variable together.</p>
-				<button type="submit">Check pictures</button></form>""".formatted(PATH, cameras, stateVariables(s))).toString();
+				counts as covered and "Variable covered" is true until the view is clear again. Saving a camera again replaces its whole \
+				row, so enter limits and variables together.</p>
+				<button type="submit">Check pictures</button></form>""".formatted(PATH, cameras, stateVariables(s), valueVariables(s))).toString();
+	}
+
+	/** Options for a variable that takes a measured value: all numbers that count no detections. */
+	private String valueVariables(CameraSettings s) {
+		return variables(VariableType.NUMBER, key -> s.assignments().stream().noneMatch(a -> key.equals(a.counterVariable())));
 	}
 
 	/** Options for a variable that shows the state of a camera: all that no detection sets. */
 	private String stateVariables(CameraSettings s) {
+		return variables(VariableType.BOOLEAN, key -> s.assignments().stream().noneMatch(a -> a.variable().equals(key)));
+	}
+
+	private String variables(VariableType type, Predicate<String> free) {
 		StringBuilder variables = new StringBuilder(option("", "none"));
 		for (Variable v : housekeeper.registry().list()) {
 			String key = v.definition().key();
-			if (v.definition().writable() && v.definition().type() == VariableType.BOOLEAN
-					&& s.assignments().stream().noneMatch(a -> a.variable().equals(key))) {
+			if (v.definition().writable() && v.definition().type() == type && free.test(key)) {
 				variables.append(option(key, key + (v.settings().sendToCcu() ? "" : " (not sent to the CCU)")));
 			}
 		}
 		return variables.toString();
+	}
+
+	private static String pictureVariables(CameraPictures.Checked c) {
+		List<String> lines = new ArrayList<>();
+		if (c.variable() != null) {
+			lines.add("<span class=\"muted\">covered:</span> " + Html.escape(c.variable()));
+		}
+		if (c.emptyVariable() != null) {
+			lines.add("<span class=\"muted\">empty %:</span> " + Html.escape(c.emptyVariable()));
+		}
+		return lines.isEmpty() ? "<span class=\"muted\">none</span>" : String.join("<br>", lines);
 	}
 
 	private static String limitText(Integer limit) {

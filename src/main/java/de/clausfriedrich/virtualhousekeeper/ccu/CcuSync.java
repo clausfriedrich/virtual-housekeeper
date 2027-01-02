@@ -77,7 +77,7 @@ public final class CcuSync implements CcuStatus, AutoCloseable {
 
 	}
 
-	/** @param quiet a keep-alive write of an unchanged value: logged only at DEBUG */
+	/** @param quiet a keep-alive write of an unchanged value or a measured value: logged only at DEBUG */
 	private record Pending(String value, Instant since, boolean failedOnce, boolean quiet) {
 
 	}
@@ -194,7 +194,7 @@ public final class CcuSync implements CcuStatus, AutoCloseable {
 		queued.merge(key, 1, Integer::sum);
 		executor.execute(() -> {
 			queued.computeIfPresent(key, (k, n) -> n > 1 ? n - 1 : null);
-			onLocalChange(key, value, now);
+			onLocalChange(key, value, now, source == ChangeSource.MEASUREMENT, source == ChangeSource.MEASUREMENT);
 		});
 	}
 
@@ -206,16 +206,13 @@ public final class CcuSync implements CcuStatus, AutoCloseable {
 		String key = variable.definition().key();
 		String value = variable.value().value();
 		Instant now = clock.instant();
-		executor.execute(() -> onLocalChange(key, value, now, true));
+		executor.execute(() -> onLocalChange(key, value, now, true, false));
 	}
 
 	// --- executor thread -------------------------------------------------------------------------
 
-	void onLocalChange(String key, String value, Instant since) {
-		onLocalChange(key, value, since, false);
-	}
-
-	void onLocalChange(String key, String value, Instant since, boolean quiet) {
+	/** @param measured a value that changes all the time: no warning per change while the CCU is away */
+	private void onLocalChange(String key, String value, Instant since, boolean quiet, boolean measured) {
 		Pending previous = pending.get(key);
 		pending.put(key, new Pending(value, since, previous != null && previous.failedOnce(),
 				quiet && (previous == null || previous.quiet())));
@@ -226,7 +223,9 @@ public final class CcuSync implements CcuStatus, AutoCloseable {
 		}
 		if (!reachable) {
 			markFailed(key);
-			warn(key, "Changed while the CCU cannot be reached; the value is written when it is back.");
+			if (!measured) {
+				warn(key, "Changed while the CCU cannot be reached; the value is written when it is back.");
+			}
 			setStatus(key, State.NOT_SYNCHRONIZED, "Waiting for the CCU.");
 			return;
 		}
@@ -236,7 +235,9 @@ public final class CcuSync implements CcuStatus, AutoCloseable {
 		catch (CcuException e) {
 			lostConnection(e);
 			markFailed(key);
-			warn(key, "Changed while the CCU cannot be reached; the value is written when it is back.");
+			if (!measured) {
+				warn(key, "Changed while the CCU cannot be reached; the value is written when it is back.");
+			}
 		}
 	}
 
@@ -368,7 +369,7 @@ public final class CcuSync implements CcuStatus, AutoCloseable {
 		}
 		setStatus(key, State.SYNCHRONIZED, null);
 		if (p.quiet()) {
-			log.debug("Wrote '{}' = {} to the CCU again (keep-alive)", name, p.value());
+			log.debug("Wrote '{}' = {} to the CCU (keep-alive or measured)", name, p.value());
 		}
 		else {
 			log.info("Wrote '{}' = {} to the CCU", name, p.value());
